@@ -3,7 +3,7 @@ package com.pumppan.controlx2.ledger
 import com.pumppan.controlx2.bolus.BolusTerminalStatus
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,7 +32,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 通知页流水卡（第一刀：只做大剂量）。
+ * 通知页流水卡（第一刀：只做大剂量），拆成 header / 每笔行 / footer 三段，
+ * 由调用方放进同一个 LazyColumn 里逐条渲染（见 Notifications.kt）。
  *
  * 布局依据设计 §6 / §19.3：
  * - 进行中的笔**置顶**，不参与时间倒序；
@@ -42,12 +42,13 @@ import java.util.Locale
  *
  * 数据来自进程内 [BolusLedger]，不读数据库、不发任何泵请求。
  */
+
+/** 读流水并推进进行中笔的宽限期计时；多个调用点共享同一份快照。 */
 @Composable
-fun PumppanBolusLedgerCard(modifier: Modifier = Modifier) {
+fun rememberLedgerEntries(): List<LedgerEntry> {
     val version = BolusLedger.version.value
     val entries = remember(version) { BolusLedger.entries() }
     val ongoing = entries.filter { it.isOngoing }
-    val finished = entries.filterNot { it.isOngoing }
 
     // 有进行中的笔时每秒推进一次：宽限期到期要把笔收成「未确认结束」。
     LaunchedEffect(ongoing.isNotEmpty()) {
@@ -57,55 +58,91 @@ fun PumppanBolusLedgerCard(modifier: Modifier = Modifier) {
         }
     }
 
-    Surface(
+    return entries
+}
+
+@Composable
+private fun ledgerCardColor(): Color =
+    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+
+/** 卡片顶部：标题 + 说明，只有上面两个角是圆的。 */
+@Composable
+fun PumppanBolusLedgerHeader(count: Int, modifier: Modifier = Modifier) {
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            .padding(start = 12.dp, top = 8.dp, end = 12.dp)
+            .background(
+                ledgerCardColor(),
+                RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp),
+            )
+            .padding(horizontal = 12.dp)
+            .padding(top = 10.dp),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.ledger_bolus_title),
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.ledger_bolus_note),
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.ledger_bolus_title),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.ledger_bolus_note),
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
-            if (entries.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.ledger_bolus_empty),
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                return@Column
-            }
-
+        if (count == 0) {
+            Text(
+                text = stringResource(R.string.ledger_bolus_empty),
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        } else {
             HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
-
-            // 进行中置顶
-            ongoing.forEach { entry ->
-                LedgerRow(entry = entry, ongoing = true)
-            }
-
-            finished.forEach { entry ->
-                LedgerRow(entry = entry, ongoing = false)
-            }
         }
     }
 }
 
+/** 单笔流水：一行一条，由 LazyColumn 的 items 逐条调用。 */
+@Composable
+fun PumppanBolusLedgerRow(entry: LedgerEntry, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .background(ledgerCardColor())
+            .padding(horizontal = 12.dp),
+    ) {
+        LedgerRow(entry = entry, ongoing = entry.isOngoing)
+    }
+}
+
+/** 卡片底部：只留一条带下圆角的收口，避免行与行之间出现断层。 */
+@Composable
+fun PumppanBolusLedgerFooter(modifier: Modifier = Modifier) {
+    Spacer(
+        modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+            .height(10.dp)
+            .background(
+                ledgerCardColor(),
+                RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp),
+            ),
+    )
+}
+
 @Composable
 private fun LedgerRow(entry: LedgerEntry, ongoing: Boolean) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .padding(bottom = 2.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // 左侧色条：进行中 = 主色，已终态 = 描边色；不靠颜色单独表意，右侧仍有文字。
             Spacer(

@@ -1437,6 +1437,8 @@
     <string name="scheduled_bolus_channel_name">定时大剂量预约</string>
     <string name="scheduled_bolus_advance">还有 %1$d 分钟：预约大剂量 %2$s U — 到点需确认，确认前请先查看血糖趋势</string>
     <string name="scheduled_bolus_due">已到预约时间：%1$s U — 请先查看血糖趋势再确认</string>
+    <string name="scheduled_bolus_due_alert_title">第 %1$d 笔该输注了：%2$s U</string>
+    <string name="scheduled_bolus_due_alert_text">打开 App 确认；确认前请先查看血糖趋势。</string>
     <string name="scheduled_bolus_first_reminder">该输注第一笔：%1$s U</string>
     <string name="scheduled_bolus_started_title">定时大剂量已发起</string>
     <string name="scheduled_bolus_started_text">您有一次定时大剂量已发起，详情请在 App 内查看。</string>
@@ -1490,10 +1492,10 @@
     <string name="scheduled_row_planned_at">计划 %1$s</string>
     <string name="scheduled_row_due_at">预计 %1$s</string>
     <string name="scheduled_row_started_at">已开始 %1$s</string>
-    <string name="scheduled_tab_hint">三笔一次填完，下一步统一校验；执行时由本应用发第一笔，之后每笔到点前提醒。</string>
+    <string name="scheduled_tab_hint">三行一次校验。第 1 笔立即发出，第 2–3 笔到点提醒确认。</string>
     <string name="scheduled_mode_relative">相对时隔</string>
     <string name="scheduled_mode_absolute">绝对时刻</string>
-    <string name="scheduled_field_interval">距上一笔（分钟）</string>
+    <string name="scheduled_field_interval">间隔（分钟）</string>
     <string name="scheduled_field_time">时刻（HH:mm）</string>
     <string name="scheduled_next">下一步</string>
     <string name="scheduled_back">返回修改</string>

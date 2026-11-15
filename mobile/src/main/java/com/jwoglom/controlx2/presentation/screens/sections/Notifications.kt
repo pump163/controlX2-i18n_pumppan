@@ -14,12 +14,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.pullrefresh.PullRefreshIndicator
 import androidx.compose.material.pullrefresh.pullRefresh
 import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.material3.Divider
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,8 +36,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -44,7 +54,10 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.Observer
 import androidx.navigation.NavHostController
 import com.pumppan.controlx2.PumppanPrefs
-import com.pumppan.controlx2.ledger.PumppanBolusLedgerCard
+import com.pumppan.controlx2.ledger.PumppanBolusLedgerFooter
+import com.pumppan.controlx2.ledger.PumppanBolusLedgerHeader
+import com.pumppan.controlx2.ledger.PumppanBolusLedgerRow
+import com.pumppan.controlx2.ledger.rememberLedgerEntries
 import com.jwoglom.controlx2.LocalDataStore
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.dataStore
@@ -179,12 +192,40 @@ fun Notifications(
 
         val deviceModel = determinePumpModel(deviceName.value ?: "")
 
+        val showLedger = deviceModel == KnownDeviceModel.TSLIM_X2 && PumppanPrefs.ledgerCard(context)
+        // 流水卡拆成 header / 每笔行 / footer 三段，和报警列表同处一个 LazyColumn，滚动才连续。
+        val ledgerEntries = if (showLedger) rememberLedgerEntries() else emptyList()
+
+        // 隐藏式滚动条：滑动时淡入，松手 1.5s 后淡出，只有 3dp 宽，不占排版。
+        val listState = rememberLazyListState()
+        var scrollbarVisible by remember { mutableStateOf(false) }
+        val scrollbarAlpha by animateFloatAsState(
+            targetValue = if (scrollbarVisible) 1f else 0f,
+            label = "notifications-scrollbar",
+        )
+        LaunchedEffect(listState) {
+            snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+                if (scrolling) {
+                    scrollbarVisible = true
+                } else {
+                    delay(1500)
+                    scrollbarVisible = false
+                }
+            }
+        }
+
         LazyColumn(
+            state = listState,
             contentPadding = innerPadding,
             verticalArrangement = Arrangement.spacedBy(0.dp),
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 0.dp),
+                .padding(horizontal = 0.dp)
+                .softScrollbar(
+                    state = listState,
+                    alpha = scrollbarAlpha,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                ),
             content = {
                 item {
                     HeaderLine(stringResource(R.string.notifications_notifications))
@@ -194,12 +235,6 @@ fun Notifications(
                         Line(stringResource(R.string.notifications_cannot_dismiss_on_model, pumpModelDisplayName(deviceModel)))
                         Line("")
                     }
-                }
-
-                // 大剂量流水卡：报警区之后、通知列表之前；仅 X2 + 开关开启时出现（设计 §6 / §19.3）。
-                // 数据只来自进程内 BolusLedger，无历史库依赖，也不发任何泵请求。
-                if (deviceModel == KnownDeviceModel.TSLIM_X2 && PumppanPrefs.ledgerCard(context)) {
-                    item { PumppanBolusLedgerCard() }
                 }
 
                 Timber.i("Notifications fetched: ${notifications}")
@@ -227,9 +262,56 @@ fun Notifications(
                         }
                     }
                 }
+
+                // 大剂量流水卡排在报警区之后（设计 §6 / §19.3）：header → 每笔一行 → footer。
+                // 数据只来自进程内 BolusLedger，无历史库依赖，也不发任何泵请求。
+                if (showLedger) {
+                    item(key = "ledger-header") {
+                        PumppanBolusLedgerHeader(ledgerEntries.size)
+                    }
+                    items(ledgerEntries) { entry ->
+                        PumppanBolusLedgerRow(entry)
+                    }
+                    item(key = "ledger-footer") {
+                        PumppanBolusLedgerFooter()
+                    }
+                }
             }
         )
     }
+}
+
+/**
+ * 3dp 宽的浮层滚动条：不占布局宽度，随 [alpha] 淡入淡出。
+ * 位置按「首个可见项 / (总数 - 可见数)」等比映射，短列表不出条。
+ */
+private fun Modifier.softScrollbar(
+    state: LazyListState,
+    alpha: Float,
+    color: Color,
+): Modifier = drawWithContent {
+    drawContent()
+    if (alpha <= 0f) return@drawWithContent
+
+    val info = state.layoutInfo
+    val total = info.totalItemsCount
+    val visible = info.visibleItemsInfo
+    if (total <= 0 || visible.isEmpty()) return@drawWithContent
+
+    val thumbHeight = maxOf(size.height * visible.size / total, 40.dp.toPx())
+    val maxOffset = maxOf(size.height - thumbHeight, 0f)
+    val maxIndex = maxOf(total - visible.size, 1)
+    val top = maxOffset * (visible.first().index.toFloat() / maxIndex)
+    val barWidth = 3.dp.toPx()
+    val x = size.width - barWidth - 8.dp.toPx()
+
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(x, top),
+        size = Size(barWidth, thumbHeight),
+        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+        alpha = alpha,
+    )
 }
 
 fun notificationsApiVersion(): ApiVersion {

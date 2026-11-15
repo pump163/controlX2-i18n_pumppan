@@ -148,13 +148,18 @@ object ScheduledBolusRuntime {
         ScheduledBolusNotifications.cancel(context)
     }
 
-    /** 第一次确认；只在 ALERTING 有效。 */
+    /** 第一次确认；只在 ALERTING 有效。确认后撤掉这一笔的到点提醒。 */
     fun confirm(context: Context, now: Long = System.currentTimeMillis()) {
         val config = ScheduledBolusConfig.load(context)
+        var alertIndex = -1
         mutate(context) { snapshot ->
+            alertIndex = snapshot.index
             ScheduledBolusChain.confirm(snapshot, now, config).also { after ->
                 if (after.state == ScheduledBolusChain.State.WARNING) scheduleNext(context, now)
             }
+        }
+        if (alertIndex >= 0) {
+            ScheduledBolusNotifications.cancelDue(context, alertIndex)
         }
     }
 
@@ -281,6 +286,7 @@ object ScheduledBolusRuntime {
         ScheduledBolusStore.clear(context)
         ScheduledBolusAlarms.cancel(context)
         ScheduledBolusNotifications.cancel(context)
+        ScheduledBolusNotifications.cancelAllDue(context)
     }
 
     private inline fun mutate(
@@ -344,12 +350,28 @@ object ScheduledBolusRuntime {
             if (after.isTerminal) {
                 ScheduledBolusStore.clear(context)
                 ScheduledBolusAlarms.cancel(context)
+                ScheduledBolusNotifications.cancelAllDue(context)
                 notifyAbort(context, after, after.abortReason)
                 return
             }
 
-            // 用户 2026-11-13：整条链只要「一条」通知 —— 首笔发出时推一次，
-            // 后续到点/提前提醒不再重复弹（到点仍需在 App 内手动确认）。
+            // 用户 2026-11-14：到点的那一笔单独弹一条通知（「第 N 笔该输注了」），
+            // 确认后由 confirm() 撤掉；链上其余状态不重复弹。
+            val dueIndex = if (after.state == ScheduledBolusChain.State.ALERTING) after.index else -1
+            val beforeDueIndex = if (snapshot.state == ScheduledBolusChain.State.ALERTING) snapshot.index else -1
+            if (dueIndex >= 0 && dueIndex != beforeDueIndex) {
+                // runs[0] 是第 2 笔，所以人类可读序号 = index + 2。
+                val human = dueIndex + 2
+                ScheduledBolusNotifications.showDueAlert(
+                    context,
+                    dueIndex,
+                    context.getString(R.string.scheduled_bolus_due_alert_title, human, doseText(after.currentDoseMilliunits)),
+                    context.getString(R.string.scheduled_bolus_due_alert_text),
+                )
+            } else if (beforeDueIndex >= 0 && dueIndex < 0) {
+                ScheduledBolusNotifications.cancelDue(context, beforeDueIndex)
+            }
+
             scheduleNext(context, now)
         }
     }
@@ -480,6 +502,7 @@ object ScheduledBolusRuntime {
         // 单条通知策略：链结束时只撤回那条「已发起」的常驻通知，
         // 不再追加第二条（避免同 id 原地改字 + FLAG_ONLY_ALERT_ONCE 不弹的观感问题）。
         ScheduledBolusNotifications.cancel(context)
+        ScheduledBolusNotifications.cancelAllDue(context)
     }
 
     private fun doseText(milliunits: Long): String =

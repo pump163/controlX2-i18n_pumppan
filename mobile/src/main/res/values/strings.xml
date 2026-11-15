@@ -1442,6 +1442,8 @@
     <string name="scheduled_bolus_channel_name">Scheduled bolus</string>
     <string name="scheduled_bolus_advance">In %1$d min: scheduled bolus %2$s U — check your glucose trend before confirming</string>
     <string name="scheduled_bolus_due">Scheduled now: %1$s U — check your glucose trend before confirming</string>
+    <string name="scheduled_bolus_due_alert_title">Bolus %1$d is due: %2$s U</string>
+    <string name="scheduled_bolus_due_alert_text">Open the app to confirm — check your glucose trend first.</string>
     <string name="scheduled_bolus_first_reminder">Time to deliver the first bolus: %1$s U</string>
     <string name="scheduled_bolus_started_title">Timed bolus started</string>
     <string name="scheduled_bolus_started_text">A timed bolus has started. Open the app for details.</string>
@@ -1497,10 +1499,10 @@
     <string name="scheduled_row_planned_at">Planned %1$s</string>
     <string name="scheduled_row_due_at">Due %1$s</string>
     <string name="scheduled_row_started_at">Started %1$s</string>
-    <string name="scheduled_tab_hint">Fill all three rows, then Next validates them together. The app sends the first bolus; later ones are reminded before their time.</string>
+    <string name="scheduled_tab_hint">Three rows, one check. Bolus 1 sends now; 2–3 remind you when due.</string>
     <string name="scheduled_mode_relative">Relative interval</string>
     <string name="scheduled_mode_absolute">Absolute time</string>
-    <string name="scheduled_field_interval">Gap from previous (min)</string>
+    <string name="scheduled_field_interval">Interval (min)</string>
     <string name="scheduled_field_time">Time (HH:mm)</string>
     <string name="scheduled_next">Next</string>
     <string name="scheduled_back">Edit</string>
