@@ -545,7 +545,7 @@ object QueryPolicyLoader {
         "CARTRIDGE" to topic(60_000, 15_000, "P1_STATE", true),
         "PROFILE" to topic(60_000, 15_000, "P1_STATE", true),
         "CONTROL_IQ" to topic(300_000, 15_000, "P1_STATE", false, null, 300_000, "P0_FLOOR"),
-        "SAFETY_LIMITS" to topic(60_000, 15_000, "P1_STATE", true),
+        "SAFETY_LIMITS" to topic(900_000, 15_000, "P1_STATE", false),
         "PUMP_GLOBALS" to topic(60_000, 15_000, "P1_STATE", true),
         "CGM" to topic(300_000, 15_000, "P1_STATE", false, null, 300_000, "P0_FLOOR"),
         "HOME_MIRROR" to topic(60_000, 15_000, "P2_DECORATIVE", true),

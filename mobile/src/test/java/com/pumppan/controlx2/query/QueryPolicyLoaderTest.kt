@@ -143,6 +143,21 @@ class QueryPolicyLoaderTest {
     }
 
     @Test
+    fun safetyLimitsAreFifteenMinuteBackgroundTopic() {
+        val policy = loadAsset()
+        val topic = policy.topics.getValue("SAFETY_LIMITS")
+
+        // 已有的 SAFETY_LIMITS 域自建 15 分钟周期；不并入 HISTORY/CGM，也不新建域。
+        assertEquals(900_000L, topic.effectiveIntervalMs())
+        assertEquals(false, topic.onlyWhenVisible)
+
+        // 反向保护：HISTORY 仍是纯历史状态查询，不夹带安全上限请求。
+        val historyRequests = QueryDomainRequests.forDomain(QueryDomainRequests.HISTORY)
+            .map { it.javaClass.simpleName }
+        assertEquals(listOf("HistoryLogStatusRequest"), historyRequests)
+    }
+
+    @Test
     fun protectedPrioritiesAreOutOfDegradeOrder() {
         val policy = loadAsset()
 

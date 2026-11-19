@@ -138,7 +138,8 @@ object QueryDomainRequests {
             TimeSinceResetRequest(),
         )
 
-        // 安全限制：最大大剂量与基础率上限，设置页可见时查
+        // 安全限制：最大大剂量与基础率上限。
+        // 本域自建 900s 周期（后台也查），不并入 HISTORY/CGM 这类频率会变的域。
         SAFETY_LIMITS -> listOf(
             GlobalMaxBolusSettingsRequest(),
             BasalLimitSettingsRequest(),

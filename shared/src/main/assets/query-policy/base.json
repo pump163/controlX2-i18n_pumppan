@@ -16,7 +16,7 @@
       "CARTRIDGE":       { "intervalMs": 60000, "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": true },
       "PROFILE":         { "intervalMs": 60000, "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": true },
       "CONTROL_IQ":      { "intervalMs": 300000, "floorIntervalMs": 300000, "floorPriority": "P0_FLOOR", "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": false },
-      "SAFETY_LIMITS":   { "intervalMs": 60000, "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": true },
+      "SAFETY_LIMITS":   { "intervalMs": 900000, "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": false },
       "PUMP_GLOBALS":    { "intervalMs": 60000, "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": true },
       "PUMP_STATE":      { "intervalMs": 60000, "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": true },
       "CGM":             { "intervalMs": 300000, "floorIntervalMs": 300000, "floorPriority": "P0_FLOOR", "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": false },
