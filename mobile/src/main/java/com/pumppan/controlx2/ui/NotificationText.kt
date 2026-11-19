@@ -1,6 +1,8 @@
 package com.pumppan.controlx2.ui
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
+import com.jwoglom.controlx2.R
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.AlarmStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.AlertStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CGMAlertStatusResponse
@@ -18,6 +20,45 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ReminderStatusRes
  * 键名规则：`notif_enum_{alert|alarm|reminder|cgm_alert}_{name|desc}_{常量名小写}`
  */
 object NotificationText {
+
+    private const val KEY_PREFIX = "notif_enum_"
+
+    /**
+     * 资源 ID 只与 key 有关，与 locale 无关；启动时预生成一次。
+     * `@Volatile` + synchronized 保证 Application 与通知页并发首访时只构建一次。
+     */
+    @Volatile
+    private var stringIds: Map<String, Int>? = null
+
+    /** 在 `PumppanApplication.onCreate` 调用，避免通知页滚动时逐条反射查资源。 */
+    fun initialize() {
+        ensureStringIds()
+    }
+
+    @VisibleForTesting
+    internal fun cachedKeyCount(): Int = ensureStringIds().size
+
+    private fun ensureStringIds(): Map<String, Int> {
+        stringIds?.let { return it }
+        return synchronized(this) {
+            stringIds ?: buildStringIds().also { stringIds = it }
+        }
+    }
+
+    /**
+     * 只枚举 `notif_enum_*`，不碰其他字符串资源。
+     * R 字段在 release 中同样保留；相比 `Resources.getIdentifier` 的逐条名称查找，
+     * 启动时一次反射的成本固定且远小于滚动时重复查找。
+     */
+    private fun buildStringIds(): Map<String, Int> {
+        val ids = HashMap<String, Int>(256)
+        for (field in R.string::class.java.fields) {
+            if (!field.name.startsWith(KEY_PREFIX)) continue
+            val id = runCatching { field.getInt(null) }.getOrDefault(0)
+            if (id != 0) ids[field.name] = id
+        }
+        return ids
+    }
 
     fun alertName(context: Context, type: AlertStatusResponse.AlertResponseType): String =
         nameOr(context, "notif_enum_alert_name_", "notif_enum_undefined_alert", type.name)
@@ -69,13 +110,12 @@ object NotificationText {
     }
 
     private fun generic(context: Context, key: String, enumName: String): String? {
-        val id = context.resources.getIdentifier(key, "string", context.packageName)
-        if (id == 0) return null
+        val id = ensureStringIds()[key] ?: return null
         return context.getString(id, enumName.substringAfterLast('_'))
     }
 
     private fun stringOrNull(context: Context, key: String): String? {
-        val id = context.resources.getIdentifier(key, "string", context.packageName)
-        return if (id != 0) context.getString(id) else null
+        val id = ensureStringIds()[key] ?: return null
+        return context.getString(id)
     }
 }

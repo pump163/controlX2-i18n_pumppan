@@ -5,6 +5,7 @@
 | 路径 | 放什么 |
 |---|---|
 | `HANDOFF-pumppan.md` | 当前状态、下一步、环境与产物（接手先读这个） |
+| `feature/项目优化登记-pumppan.md` | 跨模块优化总登记（O1–O6，按 ROI 排序，只登记不动代码） |
 | `pumppan-审查修改意见.md` | 外部审查意见与阻断项（B1–B7） |
 | `upstream-pr-candidates.md` | 可提上游的英文通用改动候选 |
 | `组件目录规范.md` | UI 组件目录与命名规范 |

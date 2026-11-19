@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.AlarmStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.AlertStatusResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,6 +22,12 @@ import org.robolectric.annotation.Config
 class NotificationTextTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
+
+    @Test
+    fun `预生成资源 ID Map 覆盖 207 条通知枚举文案`() {
+        NotificationText.initialize()
+        assertEquals(207, NotificationText.cachedKeyCount())
+    }
 
     @Test
     fun `中文环境下报警名称与说明均为中文`() {

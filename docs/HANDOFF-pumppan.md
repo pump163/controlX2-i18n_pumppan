@@ -34,7 +34,7 @@
 
 #### 当前第一件事（2026-11-10）
 
-1. **切片 1（通知页流水账）**：`LedgerEntry` + `LedgerStore` + 只计数空实现。三条硬前提：不新增一条泵查询、不参与既有职责（角标/滑动消除/耗材拦截）、不是医疗记录。**设计已定稿（2026-11-12 改判 + 设置页开关）**：`docs/feature/通知页-流水账-设计.md` §1 = **同页两卡片**（报警卡置顶原样不动 + 流水卡在下，不做整页切换/Tab）；设置页开关「通知页显示大剂量流水」默认关闭（`pumppan-ledger-card`=false），开启后通知页才变两卡片；流水纯内存不落库（§10、§15）。
+1. **切片 1（通知页流水账）**：`LedgerEntry` + `LedgerStore` + 只计数空实现。三条硬前提：不新增一条泵查询、不参与既有职责（角标/滑动消除/耗材拦截）、不是医疗记录。**设计已定稿（2026-11-12 改判 + 设置页开关）**：`docs/feature/查询 通知 通知页/通知页-流水账-设计.md` §1 = **同页两卡片**（报警卡置顶原样不动 + 流水卡在下，不做整页切换/Tab）；设置页开关「通知页显示大剂量流水」默认关闭（`pumppan-ledger-card`=false），开启后通知页才变两卡片；流水纯内存不落库（§10、§15）。
 2. **状态闩锁修复已编译进包**（2026-11-10）：`BolusReconciler.finish()` else → `UNCONFIRMED`；`BolusSessionController.onCurrentBolusEmpty` 对 `UNKNOWN` 收空证据 → 自愈 `IDLE`。release 已出包并 `adb install -r`（`buildVersion=ce437f54`）。
 3. **查询层切片 0 已收口**：`PumpTopic` 映射补全，`UNKNOWN` 65% → **0%**；NOTIFICATIONS 从不可达变为最大单一消费者。
 4. **通知链路全链路实测通过**（2026-11-09）：大剂量超时触发 → 泵推 `[ALERT, HOME_SCREEN_CHANGE]` → `AlertStatusResponse[INCOMPLETE_BOLUS_ALERT]` → 通知页 `Notifications fetched` → 泵上取消 → 通知页消失。
@@ -62,7 +62,7 @@
 
 ## 一句话现状
 
-pumppan 分支已完成「只读表达改造 + 设置页/Debug 页重排 + 暗色可读性修复 + 声音设置/睡眠计划/充电图标改造 + 术语收敛」，`:mobile:compileDebugKotlin` 通过。2026-11-04 这批：术语收敛（历史记录 / 消息缓存 / 本地数据库，38 key 只改取值、key 未改、en/zh `1090/1084`，`9c392f0`）· 自动读取历史记录开关恢复并单独成组（`de763ef` `728ecb2`）· 首页三项开关在调试页已去重（`8309cee`，回退点 `FeatureFlags.kt :: settingsOnlyFlags`）· 本地数据库 **C 方案**定稿（`1791a54`）· TIR 多日汇总列为远期目标（`aa07d41`）· 工作清单出档（`ec97202`）。release 包对应提交 `438aa3f`（用 debug keystore 签名，可直接安装）；**2026-11-04 已重新出包**：`D:\Programming\apk\mobile-release_pumppan.apk`，22,641,133 字节，SHA-256 `6C76E8FCB761043F…422CE4`，11-04 01:26 编译（`assembleRelease`，签名证书与旧包一致）。11-04 后续：缓存查看器改名以区分拉取入口（`82710ea`）、工作清单归档进 `docs/old/` 并并入 lab `WORKLOG.md` §78。**2026-11-05**：设置/调试/控制页行组件统一为 `BaseRow`（`ActionRow` / `NavigationRow` / `ToggleRow` 全部改调，`fe8a887`），`:mobile:compileDebugKotlin` 通过、未出包；同日 HTTP 调试 API 真机实测（设备 `buildVersion=82710ea`）——只读命令全过，`46/-74` 有响应**证实 V2 可用**，`-94` 权限与 `-96` 取消通过，`-98` 大剂量被 `PumpCommHandler.isBolusCommand` 在 BULK 通道拦截（Timeout → HTTP 500，**未送达未输注**），`debug-write-bt-characteristic` 为 stub 不可用；取消后 `CurrentBolusStatus` / `ExtendedBolusStatusV2` 均 Idle、无残留，泵侧今日零异常（详见 `docs/old/HTTP取证与真机点检.md` §8 与 lab WORKLOG §80–§82）；用户另将 `docs/pumppan-审查修改意见.md` 归档到 `docs/old/`（`ec92377`）。**2026-11-09 ~ 11-10**：查询层切片 0 补 `PumpTopic` 映射（`shared/.../query/PumpTopic.kt`，`fromRequestSimpleName`/`fromResponseSimpleName` 两轮补全；`UNKNOWN` 65%→**0%`，NOTIFICATIONS 可达）· 大剂量超时取证全链路闭环（`alert_trigger_20261109b.log`：`[ALERT, HOME_SCREEN_CHANGE]` → `AlertStatusResponse[INCOMPLETE_BOLUS_ALERT, cargo[1]=0x08]` → 通知页有反应 → 泵上取消 → 通知页消失）· **状态闩锁自愈修复**（`BolusReconciler.finish()` else → `UNCONFIRMED`；`BolusSessionController.onCurrentBolusEmpty` 对 `UNKNOWN` 收空证据 → 自愈 `IDLE`；根因：重连后对账整体超时 5s 落 Unknown 且不自愈，导致首页误报「正在输注/断联」）· release 出包 + `adb install -r` 直装（`ce437f54`，23,219,323 bytes）。WORKLOG 已补记 §104；`docs/feature/通知页-流水账-设计.md` §3 已修正（`dispatchExternalMessage` 数据源系**错误**，真实源为 Dashboard 批通知响应 + 泵推送事件）。
+pumppan 分支已完成「只读表达改造 + 设置页/Debug 页重排 + 暗色可读性修复 + 声音设置/睡眠计划/充电图标改造 + 术语收敛」，`:mobile:compileDebugKotlin` 通过。2026-11-04 这批：术语收敛（历史记录 / 消息缓存 / 本地数据库，38 key 只改取值、key 未改、en/zh `1090/1084`，`9c392f0`）· 自动读取历史记录开关恢复并单独成组（`de763ef` `728ecb2`）· 首页三项开关在调试页已去重（`8309cee`，回退点 `FeatureFlags.kt :: settingsOnlyFlags`）· 本地数据库 **C 方案**定稿（`1791a54`）· TIR 多日汇总列为远期目标（`aa07d41`）· 工作清单出档（`ec97202`）。release 包对应提交 `438aa3f`（用 debug keystore 签名，可直接安装）；**2026-11-04 已重新出包**：`D:\Programming\apk\mobile-release_pumppan.apk`，22,641,133 字节，SHA-256 `6C76E8FCB761043F…422CE4`，11-04 01:26 编译（`assembleRelease`，签名证书与旧包一致）。11-04 后续：缓存查看器改名以区分拉取入口（`82710ea`）、工作清单归档进 `docs/old/` 并并入 lab `WORKLOG.md` §78。**2026-11-05**：设置/调试/控制页行组件统一为 `BaseRow`（`ActionRow` / `NavigationRow` / `ToggleRow` 全部改调，`fe8a887`），`:mobile:compileDebugKotlin` 通过、未出包；同日 HTTP 调试 API 真机实测（设备 `buildVersion=82710ea`）——只读命令全过，`46/-74` 有响应**证实 V2 可用**，`-94` 权限与 `-96` 取消通过，`-98` 大剂量被 `PumpCommHandler.isBolusCommand` 在 BULK 通道拦截（Timeout → HTTP 500，**未送达未输注**），`debug-write-bt-characteristic` 为 stub 不可用；取消后 `CurrentBolusStatus` / `ExtendedBolusStatusV2` 均 Idle、无残留，泵侧今日零异常（详见 `docs/old/HTTP取证与真机点检.md` §8 与 lab WORKLOG §80–§82）；用户另将 `docs/pumppan-审查修改意见.md` 归档到 `docs/old/`（`ec92377`）。**2026-11-09 ~ 11-10**：查询层切片 0 补 `PumpTopic` 映射（`shared/.../query/PumpTopic.kt`，`fromRequestSimpleName`/`fromResponseSimpleName` 两轮补全；`UNKNOWN` 65%→**0%`，NOTIFICATIONS 可达）· 大剂量超时取证全链路闭环（`alert_trigger_20261109b.log`：`[ALERT, HOME_SCREEN_CHANGE]` → `AlertStatusResponse[INCOMPLETE_BOLUS_ALERT, cargo[1]=0x08]` → 通知页有反应 → 泵上取消 → 通知页消失）· **状态闩锁自愈修复**（`BolusReconciler.finish()` else → `UNCONFIRMED`；`BolusSessionController.onCurrentBolusEmpty` 对 `UNKNOWN` 收空证据 → 自愈 `IDLE`；根因：重连后对账整体超时 5s 落 Unknown 且不自愈，导致首页误报「正在输注/断联」）· release 出包 + `adb install -r` 直装（`ce437f54`，23,219,323 bytes）。WORKLOG 已补记 §104；`docs/feature/查询 通知 通知页/通知页-流水账-设计.md` §3 已修正（`dispatchExternalMessage` 数据源系**错误**，真实源为 Dashboard 批通知响应 + 泵推送事件）。
 
 ---
 
@@ -197,7 +197,7 @@ pumppan 分支已完成「只读表达改造 + 设置页/Debug 页重排 + 暗�
 - **验证**：`QueryCoordinatorTest` 全绿；`mobile-release.apk` 23,278,968 B 装机后
   启动 4 分钟内 `HistoryLogStatusRequest` 的 `SENT-MESSAGE` **只有 1 条**（改前 3 条），
   `nextDueIn.HISTORY` 由负值恢复为正并正常倒数（+267s → +152s），首页数据正常刷新、无崩溃。
-- 细节与时间线：`docs/feature/查询器改造-推进计划.md` §7.14。
+- 细节与时间线：`docs/feature/查询 通知 通知页/查询器改造-推进计划.md` §7.14。
 - **顺带收敛**：`Dashboard.waitForLoaded` 的「等字段填满」补拉由无限循环改为
   `4 × 2.5s ≈ 10s` 上限（超限打 `gave up ... still null N/12` 后交回协调器周期域）；
   同时把触发点从 `refreshing` 改为独立的 `loadTrigger`（否则收尾置 `false` 会让 effect
@@ -214,7 +214,7 @@ pumppan 分支已完成「只读表达改造 + 设置页/Debug 页重排 + 暗�
 
 | 项 | 说明 |
 |----|------|
-| **定时大剂量（C 轮）** | **设计定稿 2026-11-12、零实现**：链 3 笔 / 预约池 6 条模板（R21）、外来大剂量按开始证据判 `CHAIN_ABORTED`（R22）、免确认超级开关（R23，默认关不持久化）、提前 2 min / 确认窗口 5 min、流水纯内存 + 单条链状态（§8.0）、参数全部可配（§3.1）。正本 `docs/feature/定时大剂量-设计.md`；C16/C17 已结案，仅余真机校默认值 |
+| **定时大剂量（C 轮）** | **设计定稿 2026-11-12、零实现**：链 3 笔 / 预约池 6 条模板（R21）、外来大剂量按开始证据判 `CHAIN_ABORTED`（R22）、免确认超级开关（R23，默认关不持久化）、提前 2 min / 确认窗口 5 min、流水纯内存 + 单条链状态（§8.0）、参数全部可配（§3.1）。正本 `docs/feature/大剂量V2/定时大剂量-设计.md`；C16/C17 已结案，仅余真机校默认值 |
 | 真机暗色复核 | `DebugPopupSurface` 只换了主题 token，浅色/暗色两套都要实机看：三查看器的 ✕/导出按钮、筛选框标签、条目计数条 |
 | 测试 | `:mobile:compileDebugKotlin` 通过，但**未跑单测 / roborazzi 截图测试** |
 | Debug 页遗留缺陷 | 同步泵时间失败走 5 秒静默降级；过滤框把输入直接当过滤值（非崩溃诱因，仅交互瑕疵）〔2026-11-04 复核：HTTP API 启停 / 资格事件 / 清除调试日志均已改用资源并带反馈（`be6a92e`）；同步进度条 50dp 空白已修，`HistoryLogSyncProgressBar.kt` 完成态提前 `return`〕 |

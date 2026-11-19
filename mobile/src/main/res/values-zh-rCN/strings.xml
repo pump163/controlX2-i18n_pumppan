@@ -893,7 +893,7 @@
     <string name="safety_limits_maximum_basal_rate">最大基础率</string>
     <string name="safety_limits_current_u_hr">当前：%1$s U/hr\n</string>
     <string name="safety_limits_default_u_hr">默认：%1$s U/hr\n</string>
-    <string name="safety_limits_range_1_15_u_hr">范围：1 - 15 U/hr</string>
+    <string name="safety_limits_range_u_hr">范围：%1$s - %2$s U/hr</string>
     <string name="safety_limits_set_maximum_bolus">设置最大大剂量</string>
     <string name="safety_limits_max_bolus_units_1_25">最大大剂量（U，1-25）</string>
     <string name="safety_limits_must_be_between_1_and_25_units">必须在 1 到 25 U 之间</string>
@@ -901,8 +901,8 @@
     <string name="safety_limits_apply">应用</string>
     <string name="safety_limits_cancel">取消</string>
     <string name="safety_limits_set_maximum_basal_rate">设置最大基础率</string>
-    <string name="safety_limits_max_basal_rate_u_hr_1_15">最大基础率（U/hr，1-15）</string>
-    <string name="safety_limits_must_be_between_1_and_15_u_hr">必须在 1 到 15 U/hr 之间</string>
+    <string name="safety_limits_max_basal_rate_u_hr_range">最大基础率（U/hr，%1$s-%2$s）</string>
+    <string name="safety_limits_must_be_between_u_hr">必须在 %1$s 到 %2$s U/hr 之间</string>
     <string name="cgm_sensor_expires">传感器到期</string>
     <string name="cgm_sensor_starting">传感器启动中</string>
     <string name="cgm_sensor_stopping">传感器停止中</string>
@@ -1191,6 +1191,9 @@
     <string name="temp_basal_duration_cannot_exceed_72_hours">时长不能超过 72 小时。</string>
     <string name="temp_basal_percent_between_0_and">有效百分比必须在 0 到 250 之间。</string>
     <string name="temp_basal_invalid_temp_basal_request">无效的临时基础率请求。</string>
+    <string name="temp_basal_auto_reduced_by_max_basal">超过泵的基础率上限 %1$s U/hr，临时基础率将自动降为 %2$s%%（%3$s U/hr）。</string>
+    <string name="temp_basal_auto_reduced_by_max_basal_and_cap">同时超过泵的基础率上限（%1$s U/hr）和 250%% 上限，临时基础率将自动降为 %2$s%%（%3$s U/hr）。</string>
+    <string name="temp_basal_auto_reduced_by_percent_cap">超过 250%% 上限，临时基础率将自动降为 %1$s%%（%2$s U/hr）。</string>
     <string name="cgm_3h">3h</string>
     <string name="cgm_6h">6h</string>
     <string name="cgm_12h">12h</string>

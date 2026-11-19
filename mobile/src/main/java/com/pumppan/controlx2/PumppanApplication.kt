@@ -10,6 +10,7 @@ import com.jwoglom.controlx2.shared.notification.NotificationPumpModel
 import com.pumppan.controlx2.bolus.send.BolusEvidenceLog
 import com.pumppan.controlx2.bolus.state.PumpCapabilities
 import com.pumppan.controlx2.query.QueryPolicyLoader
+import com.pumppan.controlx2.ui.NotificationText
 
 /**
  * pumppan: 全局 Application，挂三件事。
@@ -30,6 +31,7 @@ class PumppanApplication : Application() {
         PumppanPumpModel.apply(this)
         PumpCapabilities.initialize(this)
         QueryPolicyLoader.initialize(this)
+        NotificationText.initialize()
         NotificationPolicyLoader.initialize(
             this,
             NotificationPlatform.MOBILE,

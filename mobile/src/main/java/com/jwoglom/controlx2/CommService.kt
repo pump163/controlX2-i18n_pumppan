@@ -1037,7 +1037,9 @@ class CommService : Service(), CommServiceCallbacks {
         val channel = NotificationChannel(
             notificationChannelId,
             this.getString(R.string.notification_service_channel),
-            NotificationManager.IMPORTANCE_MIN
+            // LOW 仍然无声音、无震动、不打断；MIN 在 MIUI 上会被折叠成纯静默通知，
+            // 连“大剂量 / 临时基础率”快捷按钮都不展示。
+            NotificationManager.IMPORTANCE_LOW
         ).apply {
             description = this@CommService.getString(R.string.notification_service_channel_desc)
             setShowBadge(false)
@@ -1065,9 +1067,10 @@ class CommService : Service(), CommServiceCallbacks {
             .setSmallIcon(IconCompat.createWithResource(this, R.drawable.pump_notif_1d))
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            .setPriority(NotificationCompat.PRIORITY_MIN) // legacy pre-26, no heads-up
+            .setPriority(NotificationCompat.PRIORITY_LOW) // legacy pre-26，无 heads-up
             .setOnlyAlertOnce(true)
-            .setSilent(true)
+            // 不再调用 setSilent(true)：它会让系统把通知归入 silent 折叠组，
+            // 即使 addAction 成功也看不到按钮。静音改由通道 sound/vibration 控制。
             .setShowWhen(false)
             .setOngoing(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)

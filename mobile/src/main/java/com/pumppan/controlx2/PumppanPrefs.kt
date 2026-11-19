@@ -33,6 +33,10 @@ internal object PumppanPrefs {
     private const val KEY_SCHEDULED_PRESETS_JSON = "pumppan-scheduled-presets-json"
     /** 执行前置检查：最近一条成功报文的最大年龄（容忍度）。 */
     private const val KEY_SCHEDULED_LINK_FRESH_MS = "pumppan-scheduled-link-fresh-ms"
+    /** 泵侧安全上限缓存：只在 App 启动与进入安全限制页时刷新。 */
+    private const val KEY_PUMP_MAX_BOLUS_MILLIUNITS = "pumppan-pump-max-bolus-milliunits"
+    private const val KEY_PUMP_MAX_BASAL_MILLIUNITS = "pumppan-pump-max-basal-milliunits"
+    private const val KEY_PUMP_SAFETY_LIMITS_UPDATED_AT = "pumppan-pump-safety-limits-updated-at"
 
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -203,4 +207,32 @@ internal object PumppanPrefs {
 
     fun setScheduledLinkFreshMs(context: Context, ms: Long) =
         prefs(context).edit().putLong(KEY_SCHEDULED_LINK_FRESH_MS, ms).apply()
+
+    // ── 泵侧安全上限缓存 ────────────────────────────────────────────────────────
+    // 读取时 <=0 一律当“没有缓存”，避免 0 被误当成合法上限。
+
+    fun pumpMaxBolusMilliunits(context: Context): Int? =
+        prefs(context).getInt(KEY_PUMP_MAX_BOLUS_MILLIUNITS, -1).takeIf { it > 0 }
+
+    fun setPumpMaxBolusMilliunits(context: Context, value: Int) {
+        if (value <= 0) return
+        prefs(context).edit()
+            .putInt(KEY_PUMP_MAX_BOLUS_MILLIUNITS, value)
+            .putLong(KEY_PUMP_SAFETY_LIMITS_UPDATED_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun pumpMaxBasalMilliunits(context: Context): Long? =
+        prefs(context).getLong(KEY_PUMP_MAX_BASAL_MILLIUNITS, -1L).takeIf { it > 0 }
+
+    fun setPumpMaxBasalMilliunits(context: Context, value: Long) {
+        if (value <= 0) return
+        prefs(context).edit()
+            .putLong(KEY_PUMP_MAX_BASAL_MILLIUNITS, value)
+            .putLong(KEY_PUMP_SAFETY_LIMITS_UPDATED_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun pumpSafetyLimitsUpdatedAt(context: Context): Long =
+        prefs(context).getLong(KEY_PUMP_SAFETY_LIMITS_UPDATED_AT, 0L)
 }

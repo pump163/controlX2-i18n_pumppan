@@ -158,6 +158,54 @@ class QueryPolicyLoaderTest {
     }
 
     @Test
+    fun settingsPagesStartAtOneMinuteAndStayPageGated() {
+        val policy = loadAsset()
+
+        // 配置类一级子页只在可见时查；冷启动由 PageSettingsPrewarm 预热一次。
+        // 可见期间先按 60s 查稳，连续几次值不变后由 SettingsQueryBackoff 退到 15min。
+        listOf("PROFILE", "PUMP_GLOBALS", "CONTROL_IQ_SETTINGS").forEach { domain ->
+            val topic = policy.topics.getValue(domain)
+            assertEquals("$domain base interval", 60_000L, topic.effectiveIntervalMs())
+            assertTrue("$domain must stay page-gated", topic.onlyWhenVisible)
+        }
+    }
+
+    @Test
+    fun settingsBackoffUsesFifteenMinutesAfterRepeatedUnchangedValues() {
+        val domain = QueryDomainRequests.PROFILE
+        SettingsQueryBackoff.resetAll()
+
+        // 首次回包只建立基线。
+        SettingsQueryBackoff.observe(domain, "sig", 0L)
+        assertEquals(60_000L, SettingsQueryBackoff.intervalFor(domain, 60_000L))
+        // 再连续两次相同 → 退到 15 分钟。间隔必须大于 30s 的同一轮去重闸。
+        SettingsQueryBackoff.observe(domain, "sig", 30_000L)
+        assertEquals(60_000L, SettingsQueryBackoff.intervalFor(domain, 60_000L))
+        SettingsQueryBackoff.observe(domain, "sig", 60_000L)
+        assertEquals(900_000L, SettingsQueryBackoff.intervalFor(domain, 60_000L))
+        // 任意一次变化 → 立刻回到基准。
+        SettingsQueryBackoff.observe(domain, "sig2", 90_000L)
+        assertEquals(60_000L, SettingsQueryBackoff.intervalFor(domain, 60_000L))
+        // 页面重新进入 / 主动 kick 也回到基准。
+        SettingsQueryBackoff.observe(domain, "sig2", 120_000L)
+        SettingsQueryBackoff.observe(domain, "sig2", 150_000L)
+        SettingsQueryBackoff.observe(domain, "sig2", 180_000L)
+        assertEquals(900_000L, SettingsQueryBackoff.intervalFor(domain, 60_000L))
+        SettingsQueryBackoff.reset(domain)
+        assertEquals(60_000L, SettingsQueryBackoff.intervalFor(domain, 60_000L))
+        // reset 后第一包只重建基线，不能沿用上一轮的签名直接算一次「没变」。
+        SettingsQueryBackoff.observe(domain, "sig3", 210_000L)
+        assertEquals(60_000L, SettingsQueryBackoff.intervalFor(domain, 60_000L))
+    }
+
+    @Test
+    fun nonAdaptiveDomainKeepsPolicyInterval() {
+        val domain = "CGM"
+        SettingsQueryBackoff.resetAll()
+        assertEquals(300_000L, SettingsQueryBackoff.intervalFor(domain, 300_000L))
+    }
+
+    @Test
     fun protectedPrioritiesAreOutOfDegradeOrder() {
         val policy = loadAsset()
 

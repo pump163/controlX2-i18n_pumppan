@@ -191,7 +191,11 @@ class QueryCoordinator(
         if (!visible) pendingFrom.remove(domain)
         // 订阅时把「上次计划时刻」拨到当下：页面 onStart 自己已经拉过一批，
         // 不这样做协调器会在下一拍立刻再发一次（只是被 15s 节流挡住，等于白撞两拍）。
-        if (visible && changed) lastPlannedAt[domain] = clock()
+        if (visible && changed) {
+            lastPlannedAt[domain] = clock()
+            // 用户重新打开页面：先给几拍短周期，把首帧之外的变化也拿准，再退到 15 分钟。
+            SettingsQueryBackoff.reset(domain)
+        }
         if (changed) Timber.d("query visibility: domain=%s visible=%s", domain, visible)
     }
 
@@ -214,6 +218,8 @@ class QueryCoordinator(
         if (domain !in activeDomains || domain !in dispatchedDomains) return 0
         if (!QueryDomainRequests.isSupported(domain)) return 0
         val topic = policy.topics[domain] ?: return 0
+        // 主动 kick（页面进入 / 用户操作）视为重新开始：清掉退避计数。
+        SettingsQueryBackoff.reset(domain)
 
         val lastKick = lastKickAt[domain]
         if (lastKick != null && now - lastKick < coalesceMs) return 0
@@ -302,7 +308,7 @@ class QueryCoordinator(
 
             val last = lastPlannedAt[domain]
             // 还有上一拍没发完的尾巴时，不受周期约束：否则要等一整个 60s 才能把剩下的补上。
-            if (last != null && now - last < topic.effectiveIntervalMs() && !pendingFrom.containsKey(domain)) {
+            if (last != null && now - last < intervalFor(domain, topic) && !pendingFrom.containsKey(domain)) {
                 skipped[domain] = SkipReason.NOT_DUE
                 continue
             }
@@ -458,7 +464,7 @@ class QueryCoordinator(
             // 窗口域没开窗时不存在「下次到期」：它本来就不该发。
             if (topic.maxWindowMs != null && !isWindowOpen(domain, now)) continue
             val last = lastPlannedAt[domain] ?: 0L
-            out[domain] = last + topic.effectiveIntervalMs() - now
+            out[domain] = last + intervalFor(domain, topic) - now
         }
         return out
     }
@@ -471,6 +477,12 @@ class QueryCoordinator(
         pendingKick.clear()
         recent.clear()
     }
+
+    /**
+     * 实际周期：普通域取策略值；设置页三个域由 [SettingsQueryBackoff] 按「值是否变化」动态决定。
+     */
+    private fun intervalFor(domain: String, topic: TopicPolicy): Long =
+        SettingsQueryBackoff.intervalFor(domain, topic.effectiveIntervalMs())
 
     private fun rankOf(topic: TopicPolicy): Int = when (topic.floorPriority ?: topic.priority) {
         "P0_FLOOR" -> 0

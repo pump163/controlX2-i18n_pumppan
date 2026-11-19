@@ -897,7 +897,7 @@
     <string name="safety_limits_maximum_basal_rate">Maximum Basal Rate</string>
     <string name="safety_limits_current_u_hr">Current: %1$s U/hr\n</string>
     <string name="safety_limits_default_u_hr">Default: %1$s U/hr\n</string>
-    <string name="safety_limits_range_1_15_u_hr">Range: 1 - 15 U/hr</string>
+    <string name="safety_limits_range_u_hr">Range: %1$s - %2$s U/hr</string>
     <string name="safety_limits_set_maximum_bolus">Set Maximum Bolus</string>
     <string name="safety_limits_max_bolus_units_1_25">Max bolus (units, 1-25)</string>
     <string name="safety_limits_must_be_between_1_and_25_units">Must be between 1 and 25 units</string>
@@ -905,8 +905,8 @@
     <string name="safety_limits_apply">Apply</string>
     <string name="safety_limits_cancel">Cancel</string>
     <string name="safety_limits_set_maximum_basal_rate">Set Maximum Basal Rate</string>
-    <string name="safety_limits_max_basal_rate_u_hr_1_15">Max basal rate (U/hr, 1-15)</string>
-    <string name="safety_limits_must_be_between_1_and_15_u_hr">Must be between 1 and 15 U/hr</string>
+    <string name="safety_limits_max_basal_rate_u_hr_range">Max basal rate (U/hr, %1$s-%2$s)</string>
+    <string name="safety_limits_must_be_between_u_hr">Must be between %1$s and %2$s U/hr</string>
     <string name="cgm_sensor_expires">Sensor Expires</string>
     <string name="cgm_sensor_starting">Sensor Starting</string>
     <string name="cgm_sensor_stopping">Sensor Stopping</string>
@@ -1196,6 +1196,9 @@
     <string name="temp_basal_duration_cannot_exceed_72_hours">Duration cannot exceed 72 hours.</string>
     <string name="temp_basal_percent_between_0_and">Effective percent must be between 0 and 250.</string>
     <string name="temp_basal_invalid_temp_basal_request">Invalid temp basal request.</string>
+    <string name="temp_basal_auto_reduced_by_max_basal">Exceeds the pump\'s Max Basal of %1$s U/hr. The temp rate will be reduced to %2$s%% (%3$s U/hr).</string>
+    <string name="temp_basal_auto_reduced_by_max_basal_and_cap">Exceeds both the pump\'s Max Basal (%1$s U/hr) and the 250%% limit. The temp rate will be reduced to %2$s%% (%3$s U/hr).</string>
+    <string name="temp_basal_auto_reduced_by_percent_cap">Exceeds the 250%% limit. The temp rate will be reduced to %1$s%% (%2$s U/hr).</string>
     <string name="cgm_3h">3h</string>
     <string name="cgm_6h">6h</string>
     <string name="cgm_12h">12h</string>

@@ -85,6 +85,13 @@ class DataStore {
     val controlIQWeightUnit = MutableLiveData<String>()
     val controlIQTotalDailyInsulin = MutableLiveData<Int>()
     val basalRate = MutableLiveData<String>()
+    /**
+     * 当前 Personal Profile 段的基础率（不是被 Temp Rate / Control-IQ 调整后的实际输注率）。
+     *
+     * Temp Rate 的百分比口径是“相对 programmed basal rate”，所以临基校验必须优先用它；
+     * [basalRate] 保留给页面展示“当前实际基础率”，两者不能混用。
+     */
+    val profileBasalRate = MutableLiveData<String>()
     var basalStatus = MutableLiveData<BasalStatus>()
     var tempRateActive = MutableLiveData<Boolean>()
     var tempRateDetails = MutableLiveData<TempRateResponse>()

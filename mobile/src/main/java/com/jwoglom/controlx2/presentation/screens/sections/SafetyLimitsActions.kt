@@ -64,6 +64,7 @@ import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.controlx2.shared.util.canControlPump
 
 import com.jwoglom.controlx2.shared.util.determinePumpModel
+import com.pumppan.controlx2.bolus.state.PumpCapabilities
 import com.pumppan.controlx2.pumpModelDisplayName
 import com.pumppan.controlx2.query.QueryCoordinatorHolder
 
@@ -91,8 +92,10 @@ fun SafetyLimitsActions(
     val context = LocalContext.current
     val ds = LocalDataStore.current
     val deviceName = ds.setupDeviceName.observeAsState()
+    val pumpModel = determinePumpModel(deviceName.value ?: "")
+    val capability = PumpCapabilities.forModel(pumpModel)
     // X2 只能远程操作大剂量，安全限制无法写入（数值仍照常显示）
-    val canControl = canControlPump(determinePumpModel(deviceName.value ?: ""), Capability.SET_SAFETY_LIMITS)
+    val canControl = canControlPump(pumpModel, Capability.SET_SAFETY_LIMITS)
 
     val maxBolusSettings = ds.globalMaxBolusSettingsResponse.observeAsState()
     val basalLimitSettings = ds.basalLimitSettingsResponse.observeAsState()
@@ -148,12 +151,14 @@ fun SafetyLimitsActions(
         QueryCoordinatorHolder.setVisible("SAFETY_LIMITS", false)
         refreshScope.cancel()
     }) {
+        // 安全限制页只在进入时读一次（BUST_CACHE 保证拿到泵当前值）；
+        // 后台 15 分钟刷新由 SAFETY_LIMITS 域自身周期完成，本页不单独注册周期。
         Timber.i("reloading SafetyLimitsActions from onStart lifecyclestate")
-        QueryCoordinatorHolder.setVisible("SAFETY_LIMITS", true)
-        fetchDataStoreFields(SendType.STANDARD)
+        fetchDataStoreFields(SendType.BUST_CACHE)
     }
 
-    // 周期刷新交给 QueryCoordinator（SAFETY_LIMITS 域）；页面只保留进页面首刷与下拉刷新。
+    // 本页不单独注册周期：Max Bolus / Max Basal 随 SAFETY_LIMITS 域 15 分钟周期刷新，
+    // 进页 / 下拉仍用 BUST_CACHE 保证看到泵当前值。
 
     LaunchedEffect(refreshing) {
         waitForLoaded()
@@ -231,7 +236,11 @@ fun SafetyLimitsActions(
                                 Text(
                                     context.getString(R.string.safety_limits_current_u_hr, InsulinUnit.from1000To1(basal.basalLimit)) +
                                     context.getString(R.string.safety_limits_default_u_hr, InsulinUnit.from1000To1(basal.basalLimitDefault)) +
-                                    context.getString(R.string.safety_limits_range_1_15_u_hr)
+                                    context.getString(
+                                        R.string.safety_limits_range_u_hr,
+                                        InsulinUnit.from1000To1(capability.minBasalLimitMilliunits.toLong()),
+                                        InsulinUnit.from1000To1(capability.maxBasalLimitMilliunits.toLong())
+                                    )
                                 )
                             } else {
                                 Text(context.getString(R.string.safety_limits_loading))
@@ -338,7 +347,15 @@ fun SafetyLimitsActions(
                     OutlinedTextField(
                         value = maxBasalText,
                         onValueChange = { maxBasalText = it },
-                        label = { Text(stringResource(R.string.safety_limits_max_basal_rate_u_hr_1_15)) },
+                        label = {
+                            Text(
+                                stringResource(
+                                    R.string.safety_limits_max_basal_rate_u_hr_range,
+                                    InsulinUnit.from1000To1(capability.minBasalLimitMilliunits.toLong()),
+                                    InsulinUnit.from1000To1(capability.maxBasalLimitMilliunits.toLong())
+                                )
+                            )
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -351,10 +368,10 @@ fun SafetyLimitsActions(
                     val units = maxBasalText.toDoubleOrNull()
                     if (units != null) {
                         val milliunits = (units * 1000).toInt()
-                        if (milliunits in SetMaxBasalLimitRequest.MIN_BASAL_LIMIT_MILLIUNITS..SetMaxBasalLimitRequest.MAX_BASAL_LIMIT_MILLIUNITS) {
+                        if (milliunits in capability.minBasalLimitMilliunits..capability.maxBasalLimitMilliunits) {
                             sendPumpCommands(
                                 SendType.STANDARD,
-                                listOf(SetMaxBasalLimitRequest(milliunits.toLong()))
+                                listOf(buildSetMaxBasalLimitRequest(milliunits.toLong()))
                             )
                             showMaxBasalDialog = false
                             refreshScope.launch {
@@ -362,7 +379,15 @@ fun SafetyLimitsActions(
                                 refresh()
                             }
                         } else {
-                            Toast.makeText(context, context.getString(R.string.safety_limits_must_be_between_1_and_15_u_hr), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                context.getString(
+                                    R.string.safety_limits_must_be_between_u_hr,
+                                    InsulinUnit.from1000To1(capability.minBasalLimitMilliunits.toLong()),
+                                    InsulinUnit.from1000To1(capability.maxBasalLimitMilliunits.toLong())
+                                ),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     } else {
                         Toast.makeText(context, context.getString(R.string.safety_limits_enter_valid_number), Toast.LENGTH_SHORT).show()
@@ -379,6 +404,23 @@ fun SafetyLimitsActions(
         )
     }
 }
+
+/**
+ * 构造 Basal Rate Limit 写回请求。
+ *
+ * X2 / Mobi 说明书均允许 0.2–15 U/hr，但 pumpx2 1.9.3 的
+ * `SetMaxBasalLimitRequest(long)` 构造器把下限误写成 1.0 U/hr。
+ * 对 0.2–0.999 U/hr 走无参构造 + `parse(buildCargo())`：只复用其
+ * 公开的 cargo 编码与字段解析路径，不修改上游库，也不绕过签名流程。
+ */
+private fun buildSetMaxBasalLimitRequest(milliunits: Long): SetMaxBasalLimitRequest =
+    if (milliunits >= SetMaxBasalLimitRequest.MIN_BASAL_LIMIT_MILLIUNITS) {
+        SetMaxBasalLimitRequest(milliunits)
+    } else {
+        SetMaxBasalLimitRequest().apply {
+            parse(SetMaxBasalLimitRequest.buildCargo(milliunits))
+        }
+    }
 
 val safetyLimitsCommands = listOf(
     GlobalMaxBolusSettingsRequest(),

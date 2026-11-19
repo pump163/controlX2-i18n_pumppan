@@ -64,6 +64,7 @@ import com.pumppan.controlx2.bolus.state.BolusTabSession
 import com.pumppan.controlx2.presentation.screens.sections.ScheduledBolusTab
 import com.pumppan.controlx2.bolus.state.PumpCapabilities
 import com.pumppan.controlx2.bolus.state.PumpCapabilityProfile
+import com.pumppan.controlx2.bolus.state.PumpSafetyLimits
 import com.pumppan.controlx2.bolus.state.presentBolusStatus
 import com.pumppan.controlx2.bolus.wizard.BolusWizardRuntime
 import com.pumppan.controlx2.query.QueryCoordinatorHolder
@@ -138,8 +139,17 @@ fun BolusV2Section(
     val dataStore = LocalDataStore.current
     val deviceName by dataStore.setupDeviceName.observeAsState()
     val model = remember(deviceName) { determinePumpModel(deviceName.orEmpty()) }
-    // 型号决定输注步进：X2/Mobi 按 50，未知型号按默认 25（见 BolusLimits.forModel）。
-    val limits = remember(model) { BolusLimits.forModel(model) }
+    // 三个入口（大剂量 / 向导 / 定时）共用同一套有效上限：
+    // 机型能力档案 + 泵侧 Max Bolus 缓存（启动 / 安全限制页刷新）。
+    // 页面不再各自发 GlobalMaxBolusSettingsRequest，只读 DataStore 的最近一次响应作即时值。
+    val maxBolusResponse by dataStore.globalMaxBolusSettingsResponse.observeAsState()
+    val limits = remember(model, maxBolusResponse?.maxBolus) {
+        PumpSafetyLimits.effectiveBolusLimits(
+            context = context,
+            base = BolusLimits.forModel(model),
+            liveMaxBolus = maxBolusResponse?.maxBolus,
+        )
+    }
     // 能力闸门唯一来源：发送前二次校验也查它（不依赖按钮置灰）。
     val profile: PumpCapabilityProfile = remember(model) { PumpCapabilities.forModel(model) }
 

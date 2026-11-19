@@ -41,6 +41,10 @@ data class PumpCapabilityProfile(
     /** 延展时长下限（秒）；UI 以分钟展示（默认 15 分钟）。 */
     val minExtendedSeconds: Int,
     val maxBolusMilliunits: Int,
+    /** Basal Rate Limit 下限（milliunits/hr）；X2 与 Mobi 说明书均为 0.2 U/hr。 */
+    val minBasalLimitMilliunits: Int = 200,
+    /** Basal Rate Limit 上限（milliunits/hr）；X2 与 Mobi 说明书均为 15 U/hr。 */
+    val maxBasalLimitMilliunits: Int = 15_000,
     val maxExtendedSecondsCiq: Int,
     val maxExtendedSecondsNonCiq: Int,
     /**
@@ -121,6 +125,8 @@ object PumpCapabilities {
         clientMinExtendedCheckMilliunits = 400,
         minExtendedSeconds = 900,
         maxBolusMilliunits = 25_000,
+        minBasalLimitMilliunits = 200,
+        maxBasalLimitMilliunits = 15_000,
         maxExtendedSecondsCiq = 7_200,
         maxExtendedSecondsNonCiq = 28_800,
         unsupportedHint = null,
@@ -255,6 +261,12 @@ object PumpCapabilities {
                 ?: base.minExtendedSeconds,
             maxBolusMilliunits = limits?.optInt("maxBolusMilliunits", base.maxBolusMilliunits)
                 ?: base.maxBolusMilliunits,
+            minBasalLimitMilliunits = limits
+                ?.optInt("minBasalLimitMilliunits", base.minBasalLimitMilliunits)
+                ?: base.minBasalLimitMilliunits,
+            maxBasalLimitMilliunits = limits
+                ?.optInt("maxBasalLimitMilliunits", base.maxBasalLimitMilliunits)
+                ?: base.maxBasalLimitMilliunits,
             unsupportedHint = readNullableString(ui, "unsupportedHint", base.unsupportedHint),
             maxExtendedSecondsCiq = limits
                 ?.optInt("maxExtendedSecondsCiq", base.maxExtendedSecondsCiq)

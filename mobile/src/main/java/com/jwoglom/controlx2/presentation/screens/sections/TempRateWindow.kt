@@ -55,11 +55,14 @@ import com.jwoglom.controlx2.presentation.util.LifecycleStateObserver
 import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.request.control.SetTempRateRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.BasalLimitSettingsRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.TempRateRequest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import timber.log.Timber
+import kotlin.math.floor
 import kotlin.math.roundToInt
+import com.pumppan.controlx2.bolus.state.PumpSafetyLimits
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 
@@ -81,6 +84,8 @@ fun TempRateWindow(
     val hoursRawValue = dataStore.tempRateHoursRawValue.observeAsState()
     val minutesRawValue = dataStore.tempRateMinutesRawValue.observeAsState()
     val currentBasalRateRaw = dataStore.basalRate.observeAsState()
+    val profileBasalRateRaw = dataStore.profileBasalRate.observeAsState()
+    val basalLimitResponse = dataStore.basalLimitSettingsResponse.observeAsState()
 
     val focusManager = LocalFocusManager.current
     val durationHoursFocusRequester = remember { FocusRequester() }
@@ -100,20 +105,36 @@ fun TempRateWindow(
     var tempRateButtonEnabled by remember { mutableStateOf(false) }
     var tempRate by remember { mutableStateOf<SetTempRateRequest?>(null) }
     var tempRateError by remember { mutableStateOf<String?>(null) }
+    var tempRateNotice by remember { mutableStateOf<String?>(null) }
     var effectiveBasalPreview by remember { mutableStateOf<String?>(null) }
     var effectivePercentPreview by remember { mutableStateOf<String?>(null) }
     var pendingPrefill by remember(prefill) { mutableStateOf(prefill) }
 
     var showPermissionCheckDialog by remember { mutableStateOf(false) }
 
-    val commands = listOf(
-        TempRateRequest()
-    )
+    // Max Basal 平时走启动缓存；只有缓存和 DataStore 响应都缺失时才补查一次。
+    // 不把安全上限变成周期查询，也不在每次临基提交前重复发请求。
+    val needsBasalLimitQuery =
+        PumpSafetyLimits.maxBasalMilliunits(context) == null &&
+            basalLimitResponse.value == null
+    val commands = if (needsBasalLimitQuery) {
+        listOf(TempRateRequest(), BasalLimitSettingsRequest())
+    } else {
+        listOf(TempRateRequest())
+    }
 
-    val baseFields = listOf(
-        dataStore.tempRateActive,
-        dataStore.tempRateDetails
-    )
+    val baseFields = if (needsBasalLimitQuery) {
+        listOf(
+            dataStore.tempRateActive,
+            dataStore.tempRateDetails,
+            dataStore.basalLimitSettingsResponse,
+        )
+    } else {
+        listOf(
+            dataStore.tempRateActive,
+            dataStore.tempRateDetails,
+        )
+    }
 
     @Synchronized
     fun waitForLoaded() = refreshScope.launch {
@@ -184,11 +205,27 @@ fun TempRateWindow(
         unitsHumanEntered = if (unitsRawValue != null) unitsRawValue?.toDoubleOrNull() else null
     }
 
-    fun parseCurrentBasalRate(): Double? {
-        val raw = currentBasalRateRaw.value ?: return null
+    fun parseBasalRateValue(raw: String?): Double? {
+        if (raw == null) return null
         val numeric = raw.filter { it.isDigit() || it == '.' }
         return numeric.toDoubleOrNull()
     }
+
+    /**
+     * Temp Rate 的 100% 基准是 Personal Profile 基础率。
+     *
+     * 旧字段 [DataStore.basalRate] 是当前实际输注率，叠加 Temp Rate 后会被改写；
+     * 只在 profile 字段还没到达时兜底，避免把“已有临基”当成新的 100% 基准。
+     */
+    fun parseProfileBasalRate(): Double? =
+        parseBasalRateValue(profileBasalRateRaw.value)?.takeIf { it > 0.0 }
+            ?: parseBasalRateValue(currentBasalRateRaw.value)?.takeIf { it > 0.0 }
+
+    fun parseMaxBasalRate(): Double? =
+        PumpSafetyLimits.effectiveMaxBasalMilliunits(
+            context,
+            basalLimitResponse.value?.basalLimit,
+        )?.div(1000.0)
 
     fun buildTempRateValidationResult(
         mode: TempRateInputMode,
@@ -196,17 +233,18 @@ fun TempRateWindow(
         rawUnits: Double?,
         rawHours: Int?,
         rawMinutes: Int?,
-        currentBasalRate: Double?
+        profileBasalRate: Double?,
+        maxBasalRate: Double?,
     ): TempRateValidationResult {
         val derivedPercent = when (mode) {
             TempRateInputMode.PERCENT -> rawPercent
             TempRateInputMode.UNITS -> {
                 if (rawUnits == null) {
                     null
-                } else if (currentBasalRate == null || currentBasalRate <= 0.0) {
+                } else if (profileBasalRate == null || profileBasalRate <= 0.0) {
                     return TempRateValidationResult(error = context.getString(R.string.temp_basal_current_profile_rate_unavailable))
                 } else {
-                    ((rawUnits / currentBasalRate) * 100.0).roundToInt()
+                    ((rawUnits / profileBasalRate) * 100.0).roundToInt()
                 }
             }
         }
@@ -230,9 +268,6 @@ fun TempRateWindow(
             if (rawUnits != 0.0 && rawUnits < 0.05) {
                 return TempRateValidationResult(error = context.getString(R.string.temp_basal_units_min_0_05_or_zero))
             }
-            if (derivedPercent == null || derivedPercent > 250) {
-                return TempRateValidationResult(error = context.getString(R.string.temp_basal_percent_max))
-            }
         }
 
         val hours = rawHours ?: 0
@@ -252,18 +287,83 @@ fun TempRateWindow(
             return TempRateValidationResult(error = context.getString(R.string.temp_basal_duration_cannot_exceed_72_hours))
         }
 
-        if (derivedPercent == null || derivedPercent < 0 || derivedPercent > 250) {
+        var effectivePercent = derivedPercent
+            ?: return TempRateValidationResult(error = context.getString(R.string.temp_basal_percent_between_0_and))
+        if (effectivePercent < 0) {
             return TempRateValidationResult(error = context.getString(R.string.temp_basal_percent_between_0_and))
+        }
+
+        var adjustedByPercentCap = false
+        // U/hr 输入允许被自动收敛；百分比输入超过 250 仍按协议错误处理。
+        if (mode == TempRateInputMode.UNITS && effectivePercent > 250) {
+            effectivePercent = 250
+            adjustedByPercentCap = true
+        }
+
+        var adjustedByMaxBasal = false
+        if (profileBasalRate != null && profileBasalRate > 0.0 &&
+            maxBasalRate != null && maxBasalRate > 0.0
+        ) {
+            if (maxBasalRate + 0.0001 < profileBasalRate) {
+                // 泵不允许把 Basal Limit 设得低于已有 profile 基础率；出现这种情况只可能是
+                // 缓存来自另一台泵或读取异常。此时不要据此下调，避免把临基压到 0。
+                Timber.w(
+                    "TempRateWindow: ignored stale Max Basal %.3f < profile basal %.3f",
+                    maxBasalRate,
+                    profileBasalRate,
+                )
+            } else {
+                // 请求只接受整数百分比，所以取“不超过 Max Basal 的最大整数百分比”。
+                val maxPercentByBasal = floor(
+                    (maxBasalRate / profileBasalRate) * 100.0 + 1e-9
+                ).toInt().coerceIn(0, 250)
+                if (effectivePercent > maxPercentByBasal) {
+                    effectivePercent = maxPercentByBasal
+                    adjustedByMaxBasal = true
+                }
+            }
         }
 
         return try {
             TempRateValidationResult(
-                request = SetTempRateRequest(totalMinutes, derivedPercent),
-                effectivePercent = derivedPercent.toDouble(),
-                effectiveBasalRate = currentBasalRate?.times(derivedPercent / 100.0)
+                request = SetTempRateRequest(totalMinutes, effectivePercent),
+                effectivePercent = effectivePercent.toDouble(),
+                effectiveBasalRate = profileBasalRate?.times(effectivePercent / 100.0),
+                adjustedByMaxBasal = adjustedByMaxBasal,
+                adjustedByPercentCap = adjustedByPercentCap,
+                maxBasalRate = maxBasalRate,
             )
         } catch (e: IllegalArgumentException) {
             TempRateValidationResult(error = context.getString(R.string.temp_basal_invalid_temp_basal_request))
+        }
+    }
+
+    fun adjustmentNotice(result: TempRateValidationResult): String? {
+        val percent = result.effectivePercent?.toInt() ?: return null
+        val effectiveRate = result.effectiveBasalRate?.let { "%.2f".format(it) } ?: "—"
+        val maxBasal = result.maxBasalRate?.let { "%.2f".format(it) } ?: "—"
+        return when {
+            result.adjustedByMaxBasal && result.adjustedByPercentCap ->
+                context.getString(
+                    R.string.temp_basal_auto_reduced_by_max_basal_and_cap,
+                    maxBasal,
+                    percent,
+                    effectiveRate,
+                )
+            result.adjustedByMaxBasal ->
+                context.getString(
+                    R.string.temp_basal_auto_reduced_by_max_basal,
+                    maxBasal,
+                    percent,
+                    effectiveRate,
+                )
+            result.adjustedByPercentCap ->
+                context.getString(
+                    R.string.temp_basal_auto_reduced_by_percent_cap,
+                    percent,
+                    effectiveRate,
+                )
+            else -> null
         }
     }
 
@@ -274,17 +374,28 @@ fun TempRateWindow(
             rawUnits = unitsHumanEntered,
             rawHours = hoursHumanEntered,
             rawMinutes = minutesHumanEntered,
-            currentBasalRate = parseCurrentBasalRate()
+            profileBasalRate = parseProfileBasalRate(),
+            maxBasalRate = parseMaxBasalRate(),
         )
         tempRateError = result.error
         tempRate = result.request
+        tempRateNotice = adjustmentNotice(result)
         if (result.request != null) {
             showPermissionCheckDialog = true
             focusManager.clearFocus()
         }
     }
 
-    LaunchedEffect (percentRawValue.value, unitsRawValue, hoursRawValue.value, minutesRawValue.value, inputMode, currentBasalRateRaw.value) {
+    LaunchedEffect (
+        percentRawValue.value,
+        unitsRawValue,
+        hoursRawValue.value,
+        minutesRawValue.value,
+        inputMode,
+        currentBasalRateRaw.value,
+        profileBasalRateRaw.value,
+        basalLimitResponse.value,
+    ) {
         recalculate()
         val result = buildTempRateValidationResult(
             mode = inputMode,
@@ -292,10 +403,12 @@ fun TempRateWindow(
             rawUnits = unitsHumanEntered,
             rawHours = hoursHumanEntered,
             rawMinutes = minutesHumanEntered,
-            currentBasalRate = parseCurrentBasalRate()
+            profileBasalRate = parseProfileBasalRate(),
+            maxBasalRate = parseMaxBasalRate(),
         )
         tempRateButtonEnabled = result.request != null
         tempRateError = result.error
+        tempRateNotice = adjustmentNotice(result)
         effectiveBasalPreview = result.effectiveBasalRate?.let { "Effective basal rate: ${"%.2f".format(it)} U/hr" }
         effectivePercentPreview = result.effectivePercent?.let { "Effective percent: ${"%.0f".format(it)}%" }
     }
@@ -431,6 +544,18 @@ fun TempRateWindow(
         )
     }
 
+    // 自动收敛不是错误：用正文色提示，红色只留给真正无法提交的校验错误。
+    tempRateNotice?.let {
+        Text(
+            text = it,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp)
+        )
+    }
+
 
     Box(
         Modifier
@@ -496,6 +621,9 @@ fun TempRateWindow(
                     Modifier.size(ButtonDefaults.IconSize)
                 )
             },
+            text = {
+                tempRateNotice?.let { Text(it) }
+            },
             dismissButton = {
                 TextButton(
                     onClick = {
@@ -554,7 +682,10 @@ private data class TempRateValidationResult(
     val request: SetTempRateRequest? = null,
     val error: String? = null,
     val effectiveBasalRate: Double? = null,
-    val effectivePercent: Double? = null
+    val effectivePercent: Double? = null,
+    val adjustedByMaxBasal: Boolean = false,
+    val adjustedByPercentCap: Boolean = false,
+    val maxBasalRate: Double? = null,
 )
 
 @Preview

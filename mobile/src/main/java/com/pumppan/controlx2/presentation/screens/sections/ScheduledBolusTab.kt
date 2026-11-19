@@ -35,7 +35,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,7 +57,6 @@ import com.pumppan.controlx2.PumppanPrefs
 import com.pumppan.controlx2.bolus.BolusDeliveryEvidence
 import com.pumppan.controlx2.bolus.bolusDeliveryEvidence
 import com.pumppan.controlx2.bolus.state.BolusLimits
-import com.pumppan.controlx2.bolus.state.withPumpMaxBolus
 import com.pumppan.controlx2.ledger.BolusLedger
 import com.pumppan.controlx2.ledger.deliveryEvidence
 import com.pumppan.controlx2.scheduled.PlanIssue
@@ -78,7 +76,6 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import com.jwoglom.pumpx2.pump.messages.Message
-import com.jwoglom.pumpx2.pump.messages.request.currentStatus.GlobalMaxBolusSettingsRequest
 
 /**
  * 「定时」标签页（用户 2026-11-12 拍板的最终形态）。
@@ -99,20 +96,8 @@ fun ScheduledBolusTab(
     val scope = rememberCoroutineScope()
     val clock = remember { DateTimeFormatter.ofPattern("HH:mm") }
 
-    // ---- 泵侧 Max Bolus：真正的硬上限 ----
-    // 能力档案里的 25U 只是机型兜底；泵自己的设置（如 20U）更严，必须取两者较小值，
-    // 否则 20–25U 的剂量会一路通过校验，等到发不出去才被泵拒绝。
-    val maxBolusState = dataStore.globalMaxBolusSettingsResponse.observeAsState()
-    val pumpMaxBolus = maxBolusState.value?.maxBolus
-    val hardLimits = remember(limits, pumpMaxBolus) {
-        limits.withPumpMaxBolus(pumpMaxBolus)
-
-    }
-    LaunchedEffect(maxBolusState.value) {
-        if (maxBolusState.value == null) {
-            sendPumpCommands(SendType.STANDARD, listOf(GlobalMaxBolusSettingsRequest()))
-        }
-    }
+    // 有效上限（机型档案 + 泵侧 Max Bolus 缓存）由 BolusV2Section 统一注入；
+    // 本页不再单独 observe / 查询，三个入口共用同一来源。
 
     // ---- 表单状态（三行，第一行只有剂量） ----
     val doses = remember { mutableStateListOf("", "", "") }
@@ -228,7 +213,7 @@ fun ScheduledBolusTab(
             fatalText = context.getString(R.string.scheduled_ui_incomplete)
             return
         }
-        val found = plan.validate(config, hardLimits, now)
+        val found = plan.validate(config, limits, now)
         if (found.isNotEmpty()) {
             issues = found
             return
@@ -242,7 +227,7 @@ fun ScheduledBolusTab(
         val plan = confirmPlan ?: return
         val now = System.currentTimeMillis()
         val refreshed = plan.copy(firstAtMillis = now)
-        val found = refreshed.validate(config, hardLimits, now)
+        val found = refreshed.validate(config, limits, now)
         if (found.isNotEmpty()) {
             issues = found
             confirming = false
@@ -405,14 +390,35 @@ fun ScheduledBolusTab(
                 snap.state == ScheduledBolusChain.State.COUNTING ||
                 snap.state == ScheduledBolusChain.State.NOTIFIED
 
-            /** 提交一笔修改：未开始时只改表单；已 arm 时同步改链（负数/非法量忽略）。 */
+            /** 提交一笔修改：未开始时只改表单；已 arm 时同步改链（越界/非步进值会被回退并提示）。 */
             fun commitDose(linkIndex: Int, text: String) {
                 val dose = parseDose(text)
                 if (snap != null && dose != null) {
-                    ScheduledBolusRuntime.editPending(
+                    val outOfRange = dose > limits.maxBolusMilliunits.toLong() ||
+                        dose < limits.minBolusMilliunits.toLong()
+                    val badStep = dose % limits.bolusIncrementMilliunits.toLong() != 0L
+                    val accepted = ScheduledBolusRuntime.editPending(
                         context, linkIndex, doseMilliunits = dose,
                     )
                     snapshot = ScheduledBolusRuntime.currentSnapshot()
+                    if (!accepted && (outOfRange || badStep)) {
+                        // 运行时拒绝后把输入框拉回链里的真实值，避免“界面显示 21U、实际计划 20U”。
+                        val restored = ScheduledBolusRuntime.currentPlan()
+                            ?.resolvedLinks()
+                            ?.getOrNull(linkIndex)
+                            ?.doseMilliunits
+                        doses[linkIndex + 1] = restored?.let { uPlain(it) } ?: ""
+                        toastText = when {
+                            outOfRange ->
+                                context.getString(R.string.scheduled_issue_dose_range, linkIndex + 2)
+                            else ->
+                                context.getString(
+                                    R.string.scheduled_issue_dose_step,
+                                    linkIndex + 2,
+                                    uPlain(limits.bolusIncrementMilliunits.toLong()),
+                                )
+                        }
+                    }
                 }
             }
 
@@ -524,7 +530,7 @@ fun ScheduledBolusTab(
             }
             if (snap == null) {
                 if (issues.isNotEmpty()) {
-                    item { IssueList(issues, hardLimits) }
+                    item { IssueList(issues, limits) }
                 }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

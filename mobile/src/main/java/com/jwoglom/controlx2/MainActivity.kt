@@ -127,8 +127,15 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.PumpGlobalsRespon
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TempRateResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetResponse
 import com.pumppan.controlx2.bolus.state.PumpCapabilities
+import com.pumppan.controlx2.bolus.state.PumpSafetyLimits
+import com.pumppan.controlx2.query.PageSettingsPrewarm
+import com.pumppan.controlx2.query.QueryDomainRequests
+import com.pumppan.controlx2.query.SettingsQueryBackoff
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -177,6 +184,7 @@ class MainActivity : ComponentActivity() {
     private var notificationPermissionRequestInFlight = false
 
     private val applicationScope = CoroutineScope(SupervisorJob())
+    private var pageSettingsPrewarmJob: Job? = null
 
     // S1/S2 收敛：泵侧大剂量报文消费与对账全部在协调器内部完成（LEGACY 下零请求、零 timer）；
     // 开关判断只在 BolusRouter，本 Activity 不含任何 v2 条件分支。
@@ -279,6 +287,19 @@ class MainActivity : ComponentActivity() {
             }
         }
         messageBus.addMessageListener(messageListener)
+        // 泵侧安全上限（Max Bolus / Max Basal）只在 App 启动且泵已连接时读一次；
+        // 三个大剂量入口只读本地缓存，不再各自发请求。未连接时不消耗这次额度。
+        dataStore.pumpConnected.observe(
+            this,
+            object : androidx.lifecycle.Observer<Boolean> {
+                override fun onChanged(value: Boolean) {
+                    if (value) {
+                        refreshPumpSafetyLimitsOnStartup()
+                        schedulePageSettingsPrewarmOnStartup()
+                    }
+                }
+            },
+        )
         // Show warning dialog if Play Services missing (non-blocking)
         checkPlayServicesAndInitialize()
 
@@ -480,6 +501,96 @@ class MainActivity : ComponentActivity() {
             }
         }
         sendMessage("${MessagePaths.PREFIX_TO_PUMP}${type.slug}", PumpMessageSerializer.toBulkBytes(msgs))
+    }
+
+    /**
+     * App 启动时只读一次泵侧安全上限。
+     *
+     * 必须等 `pumpConnected == true` 才发；`sendPumpCommands` 在断连时会直接丢弃。
+     * 进程内只允许一次（[PumpSafetyLimits.consumeStartupRefresh]），旋转屏幕不重复。
+     */
+    private fun refreshPumpSafetyLimitsOnStartup() {
+        if (dataStore.pumpConnected.value != true) return
+        if (!PumpSafetyLimits.consumeStartupRefresh()) return
+        Timber.i("startup refresh of pump safety limits")
+        sendPumpCommands(
+            SendType.BUST_CACHE,
+            QueryDomainRequests.forDomain(QueryDomainRequests.SAFETY_LIMITS),
+        )
+    }
+
+    /**
+     * 控制页三个只读设置子页的冷启动预热。
+     *
+     * 与安全限制的区别：
+     * - 安全限制立即读：大剂量入口随时可能用到上限，不能等；
+     * - 这三个页面延时 [PageSettingsPrewarm.DELAY_MS] 读：避开启动首屏查询与 BLE 建链，
+     *   只为首帧缓存服务，晚一分钟不影响任何可执行动作。
+     *
+     * 页面已经加载过的域会跳过，避免用户在 1 分钟内打开页面后又被重复查一遍。
+     * 一次进程只做一轮；连接中途断开则本次放弃，等下一次连接回调再重新计时。
+     */
+    private fun schedulePageSettingsPrewarmOnStartup() {
+        if (PageSettingsPrewarm.isWarmed()) return
+        if (pageSettingsPrewarmJob?.isActive == true) return
+        pageSettingsPrewarmJob = applicationScope.launch {
+            delay(PageSettingsPrewarm.DELAY_MS)
+            if (PageSettingsPrewarm.isWarmed()) return@launch
+            if (dataStore.pumpConnected.value != true) return@launch
+            val pending = PageSettingsPrewarm.domains.filterNot { domain ->
+                when (domain) {
+                    QueryDomainRequests.PROFILE ->
+                        dataStore.idpManager.value?.isComplete == true
+                    QueryDomainRequests.PUMP_GLOBALS ->
+                        dataStore.pumpGlobalsResponse.value != null
+                    QueryDomainRequests.CONTROL_IQ_SETTINGS ->
+                        dataStore.controlIQEnabled.value != null &&
+                            dataStore.controlIQSleepScheduleResponse.value != null
+                    else -> false
+                }
+            }
+            if (pending.isEmpty()) {
+                PageSettingsPrewarm.markWarmed()
+                return@launch
+            }
+            Timber.i("startup prewarm of settings pages: %s", pending)
+            // 逐域发送：一个域最多 2 条请求，域间留 1s 让回包窗口合上，
+            // 避免把三个慢变配置域在同一个 bulk 里打成一次尖峰。
+            for (domain in pending) {
+                if (dataStore.pumpConnected.value != true) return@launch
+                sendPumpCommands(
+                    SendType.BUST_CACHE,
+                    QueryDomainRequests.forDomain(domain),
+                )
+                delay(PageSettingsPrewarm.BATCH_GAP_MS)
+            }
+            PageSettingsPrewarm.markWarmed()
+        }
+    }
+
+    /**
+     * PROFILE 域的稳定签名：只在完整加载后调用。
+     *
+     * 只看泵回包 cargo（设置 + 每个分段），另外带上槽位与「是否激活」，
+     * 这样切换激活配置也会被当成变化，不会误退到 15 分钟。
+     */
+    private fun profileSignature(manager: IDPManager): String? {
+        if (!manager.isComplete) return null
+        return manager.profiles.joinToString("|") { profile ->
+            val settingsCargo = profile.idpSettingsResponse.getCargo()?.contentToString().orEmpty()
+            val segmentsCargo = profile.segments.joinToString(",") {
+                it.getCargo()?.contentToString().orEmpty()
+            }
+            "${profile.profileIndex}:${profile.isActiveProfile}:$settingsCargo:$segmentsCargo"
+        }
+    }
+
+    /** CONTROL_IQ_SETTINGS 域的稳定签名：CIQ 配置 + 睡眠时段两份都到齐才算完整。 */
+    private fun ciqSettingsSignature(): String? {
+        val info = dataStore.controlIQInfoResponse.value ?: return null
+        val sleep = dataStore.controlIQSleepScheduleResponse.value ?: return null
+        return "${info.getCargo()?.contentToString().orEmpty()}|" +
+            sleep.getCargo()?.contentToString().orEmpty()
     }
 
     private fun sendServiceBolusRequest(bolusId: Int, params: BolusParameters, unitBreakdown: BolusCalcUnits, dataSnapshot: BolusCalcDataSnapshotResponse, timeSinceReset: TimeSinceResetResponse) {
@@ -939,6 +1050,10 @@ class MainActivity : ComponentActivity() {
 
                 // Upload profile to Nightscout when all profile data is loaded
                 if (newIdpManager.isComplete) {
+                    SettingsQueryBackoff.observe(
+                        QueryDomainRequests.PROFILE,
+                        profileSignature(newIdpManager),
+                    )
                     com.jwoglom.controlx2.sync.nightscout.NightscoutSyncWorker
                         .uploadProfileIfRunning(newIdpManager)
                 }
@@ -979,12 +1094,21 @@ class MainActivity : ComponentActivity() {
                     ControlIQInfoAbstractResponse.WeightUnit.KILOGRAMS -> this.getString(R.string.app_kg)
                     else -> ""
                 }
+                SettingsQueryBackoff.observe(
+                    QueryDomainRequests.CONTROL_IQ_SETTINGS,
+                    ciqSettingsSignature(),
+                )
             }
             is ControlIQSleepScheduleResponse -> {
                 dataStore.controlIQSleepScheduleResponse.value = message
+                SettingsQueryBackoff.observe(
+                    QueryDomainRequests.CONTROL_IQ_SETTINGS,
+                    ciqSettingsSignature(),
+                )
             }
             is BasalLimitSettingsResponse -> {
                 dataStore.basalLimitSettingsResponse.value = message
+                PumpSafetyLimits.recordMaxBasal(this, message)
             }
             is InsulinStatusResponse -> {
                 dataStore.cartridgeRemainingUnits.value = message.currentInsulinAmount
@@ -1059,6 +1183,8 @@ class MainActivity : ComponentActivity() {
             }
             is CurrentBasalStatusResponse -> {
                 dataStore.basalRate.value = "${twoDecimalPlaces1000Unit(message.currentBasalRate)}u"
+                // Temp Rate 的百分比基准是 Personal Profile 基础率，不是已叠加 Temp Rate 后的实际值。
+                dataStore.profileBasalRate.value = "${twoDecimalPlaces1000Unit(message.profileBasalRate)}u"
             }
             is TempRateResponse -> {
                 dataStore.tempRateActive.value = message.active
@@ -1121,10 +1247,15 @@ class MainActivity : ComponentActivity() {
             }
             is PumpGlobalsResponse -> {
                 dataStore.pumpGlobalsResponse.value = message
+                SettingsQueryBackoff.observe(
+                    QueryDomainRequests.PUMP_GLOBALS,
+                    message.getCargo()?.contentToString(),
+                )
             }
             is GlobalMaxBolusSettingsResponse -> {
                 dataStore.maxBolusAmount.value = message.maxBolus
                 dataStore.globalMaxBolusSettingsResponse.value = message
+                PumpSafetyLimits.recordMaxBolus(this, message)
             }
             is HistoryLogStatusResponse -> {
                 dataStore.historyLogStatus.value = message

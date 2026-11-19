@@ -50,7 +50,6 @@ import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CGMStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBasalStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentEGVGuiDataRequest
-import com.jwoglom.pumpx2.pump.messages.request.currentStatus.GlobalMaxBolusSettingsRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HomeScreenMirrorRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.InsulinStatusRequest
 import com.jwoglom.controlx2.LocalDataStore
@@ -351,8 +350,8 @@ val dashboardCommands: List<Message>
     ControlIQInfoRequestBuilder.create(apiVersion()),
     CurrentBasalStatusRequest(),
     CGMStatusRequest(),
-    CurrentEGVGuiDataRequest(),
-    GlobalMaxBolusSettingsRequest()
+    CurrentEGVGuiDataRequest()
+    // 2026-11-19：Max Bolus 改为启动 App / 安全限制页各读一次，不再由 Dashboard 周期查询。
     // 2026-11-12：历史日志状态已由协调器 `HISTORY` 域（300s）独占下发。
     // 这里再带一条会在每次进页 / 连接建立 / 下拉刷新时抢先发一遍，把协调器那一拍
     // 挤成 THROTTLED，表现为「每 5s 计划一次、每 5s 被拒一次」的空转（真机复现见 §7.14）。
@@ -380,13 +379,13 @@ val dashboardNotificationCommands: List<Message>
 // 首页这里只留保底域没覆盖的两条，避免同一 opCode 每拍发两遍。
 
 /**
- * 第二档（120s）：底栏状态 / 最大大剂量。
+ * 第二档（120s）：底栏状态。
  * 都是「一条事件才变一次」的量，降到 2 分钟一次不会影响可读性。
+ * Max Bolus 已于 2026-11-19 移出本档，改为启动 App / 安全限制页各读一次。
  */
 val dashboardTier2Commands: List<Message>
     get() = listOf(
         HomeScreenMirrorRequest(),
-        GlobalMaxBolusSettingsRequest(),
     ).filter { msg -> !msg.props().minApi.get().greaterThan(apiVersion()) }
 
 /**

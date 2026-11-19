@@ -4,6 +4,7 @@ import android.content.Context
 import com.jwoglom.controlx2.R
 import com.pumppan.controlx2.PumppanPrefs
 import com.pumppan.controlx2.bolus.state.BolusLimits
+import com.pumppan.controlx2.bolus.state.PumpSafetyLimits
 import com.pumppan.controlx2.ledger.BolusStartObservation
 import java.util.Locale
 import java.util.UUID
@@ -217,8 +218,23 @@ object ScheduledBolusRuntime {
             }
             if (now + config.advanceNoticeMs >= dueOfLink) return false
 
+            // 已 arm 的计划也必须重新守上限：界面/预设/外部调用传进来的剂量
+            // 不能绕过泵实际 Max Bolus（如 20U），也要守机型最小剂量与输注步进。
+            val limits = limitsFor(context)
+            if (doseMilliunits != null) {
+                if (doseMilliunits <= 0L) return false
+                if (doseMilliunits < limits.minBolusMilliunits.toLong() ||
+                    doseMilliunits > limits.maxBolusMilliunits.toLong()
+                ) {
+                    return false
+                }
+                if (doseMilliunits % limits.bolusIncrementMilliunits.toLong() != 0L) {
+                    return false
+                }
+            }
+
             var updatedPlan = plan
-            if (doseMilliunits != null && doseMilliunits > 0) {
+            if (doseMilliunits != null) {
                 updatedPlan = updatedPlan.withDose(linkIndex, doseMilliunits)
             }
             if (intervalMs != null && intervalMs >= 0) {
@@ -509,5 +525,8 @@ object ScheduledBolusRuntime {
         String.format(Locale.US, "%.2f", milliunits / 1000.0)
 
     private fun limitsFor(context: Context): BolusLimits =
-        BolusLimits.forModel(PumppanPrefs.pumpModel(context).model)
+        PumpSafetyLimits.effectiveBolusLimits(
+            context,
+            BolusLimits.forModel(PumppanPrefs.pumpModel(context).model),
+        )
 }

@@ -19,6 +19,8 @@
       "clientMinExtendedCheck": 400,
       "minExtendedSeconds": 900,
       "maxBolusMilliunits": 25000,
+      "minBasalLimitMilliunits": 200,
+      "maxBasalLimitMilliunits": 15000,
       "maxExtendedSecondsCiq": 7200,
       "maxExtendedSecondsNonCiq": 28800,
       "scheduledMaxChainCount": 3,
@@ -143,6 +145,7 @@
         "bolusPermissionRelease": "unverified：本轮未发送 -16，不写死可用或不可用。",
         "minImmediateMilliunits": "50：total=0 纯方波全被 statusTypeId=1 拒；total=50 被当立即量执行。Mobi 才接受 total=0。见 §9.9.3。",
         "bolusIncrementMilliunits": "50：用户 2026-11-05 已核实 0.05U。",
+        "basalLimit": "0.2–15 U/hr：t:slim X2 用户指南 §4.10（默认 3 U/hr）；Temp Rate 同样受此上限约束。",
         "units": "wire duration 秒（46 duration=3600 对应 60 分钟）；历史 extendedDurationRequested 分钟（280 dur=60）。",
         "historyBolusTypeBitmask": "实测 6852 为 1=NOW；真实语义 1/2/4/8/16，v1.9.0 库枚举为误读。"
       },
@@ -162,6 +165,8 @@
         "minImmediateMilliunits": 50,
         "clientMinExtendedCheck": 400,
         "maxBolusMilliunits": 25000,
+        "minBasalLimitMilliunits": 200,
+        "maxBasalLimitMilliunits": 15000,
         "maxExtendedSecondsCiq": 7200,
         "maxExtendedSecondsNonCiq": 28800
       },
@@ -205,6 +210,7 @@
         "clientMinExtendedCheck": "400：仅客户端兜底校验，不是泵下限。Mobi 手册没有任何「延展段最小剂量」；唯一下限是整次大剂量 0.05U，且 Deliver Now 可设 0U（全部进 Later）。501 延展段 0.25U 也被泵接受。",
         "maxExtendedSeconds": "按 CIQ 版本分叉：Control-IQ 1.0 = 7200s（2h）、Control-IQ+ 1.5 = 28800s（8h）。28800 只是观测最大值，不是协议上限；本地校验按版本取。",
         "bolusIncrementMilliunits": "50：Mobi 手册 §32.4 大剂量 0.05–25U，0.05U 以上 0.01U 步进（wire 50 / 10 milliunits）；未经真机核实，若确认不同只改本字段。",
+        "basalLimit": "0.2–15 U/hr：Mobi 用户指南 §6.3（默认 3 U/hr）；Temp Rate 超过 Basal Rate Limit 时泵会降到最大允许速率，并可能触发 Max Basal Alert。",
         "minImmediateMilliunits": "0：Mobi 接受 total=0 纯方波（与 X2 的 50 不同）。校正量只进 totalVolume（Now），绝不进 extendedVolume。"
       },
       "commands": {
@@ -225,6 +231,8 @@
         "clientMinExtendedCheck": 400,
         "minExtendedSeconds": 900,
         "maxBolusMilliunits": 25000,
+        "minBasalLimitMilliunits": 200,
+        "maxBasalLimitMilliunits": 15000,
         "maxExtendedSecondsCiq": 7200,
         "maxExtendedSecondsNonCiq": 28800
       },

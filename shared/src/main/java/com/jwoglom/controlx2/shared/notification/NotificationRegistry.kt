@@ -10,7 +10,10 @@ package com.jwoglom.controlx2.shared.notification
 object NotificationRegistry {
 
     // ---- 现有通道（改动前先确认没有第二条创建路径） ----
-    const val SERVICE_CHANNEL_ID = "controlx2.service.v2"
+    // v2 建成了 IMPORTANCE_MIN，系统/MIUI 会把常驻通知折叠成纯“静默”样式，
+    // 快捷按钮虽然已经 addAction 也点不出来。通道重要级别创建后不可改，
+    // 因此升到 v3 并用 LOW：仍然不响不震，但保留展开与动作按钮。
+    const val SERVICE_CHANNEL_ID = "controlx2.service.v3"
     const val CLIENT_SERVICE_CHANNEL_ID = "ControlX2 Client Service"
     const val LEGACY_BACKGROUND_CHANNEL_ID = "ControlX2 Background Notification"
     const val BOLUS_LEGACY_CHANNEL_ID = "Confirm Bolus"
