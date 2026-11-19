@@ -45,6 +45,7 @@ import com.jwoglom.controlx2.presentation.navigation.SheetLaunchRequest
 import com.jwoglom.controlx2.presentation.navigation.SheetLaunchTarget
 import com.jwoglom.controlx2.presentation.navigation.TempRateInputPrefill
 import com.jwoglom.controlx2.presentation.screens.PumpSetupStage
+import com.jwoglom.controlx2.presentation.screens.LandingSection
 import com.jwoglom.controlx2.presentation.screens.sections.messagePairToJson
 import com.jwoglom.controlx2.presentation.screens.sections.verbosePumpMessage
 import com.jwoglom.controlx2.presentation.util.ShouldLogToFile
@@ -144,6 +145,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_OPEN_BOLUS = "com.jwoglom.controlx2.action.OPEN_BOLUS"
         const val ACTION_OPEN_TEMP_RATE = "com.jwoglom.controlx2.action.OPEN_TEMP_RATE"
+        /** 临床通知只做门铃：点按直接落到 App 通知页，不在系统通知里重复处理细节。 */
+        const val ACTION_OPEN_NOTIFICATIONS = "com.jwoglom.controlx2.action.OPEN_NOTIFICATIONS"
         const val EXTRA_OPEN_BOLUS = "open_bolus"
         const val EXTRA_OPEN_TEMP_RATE = "open_temp_rate"
         const val EXTRA_BOLUS_UNITS = "units"
@@ -164,6 +167,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var messageBus: MessageBus
     private lateinit var messageListener: MessageListener
     private val sheetLaunchRequestState = mutableStateOf<SheetLaunchRequest?>(null)
+
+    /** 通知门铃的落点：默认首页，临床通知点按后跳到通知页。 */
+    private val landingSectionState = mutableStateOf(LandingSection.DASHBOARD)
     private var btPermissionsRequestInFlight = false
     // 蓝牙关闭时只在本次进程内主动请求一次开启。否则用户按 15 分钟提示关掉蓝牙后，
     // 每次 onResume 都会重新弹系统「请求开启蓝牙」，把层级提示盖住并形成死循环。
@@ -218,6 +224,9 @@ class MainActivity : ComponentActivity() {
         val startDestination = determineStartDestination()
         Timber.d("startDestination=%s", startDestination)
         logIncomingIntent("onCreate", intent)
+        if (intent?.action == ACTION_OPEN_NOTIFICATIONS) {
+            landingSectionState.value = LandingSection.NOTIFICATIONS
+        }
         if (startDestination == Screen.Landing.route) {
             sheetLaunchRequestState.value = parseSheetLaunchRequest(intent, "onCreate")
         }
@@ -243,6 +252,7 @@ class MainActivity : ComponentActivity() {
                     )
                 },
                 historyLogViewModel = historyLogViewModel,
+                landingSection = landingSectionState.value,
                 sheetLaunchRequest = sheetLaunchRequestState.value,
                 onSheetLaunchHandled = { handledRequestId ->
                     if (sheetLaunchRequestState.value?.requestId == handledRequestId) {
@@ -286,6 +296,11 @@ class MainActivity : ComponentActivity() {
 
         if (determineStartDestination() != Screen.Landing.route) {
             Timber.i("Ignoring sheet launch while app is not in Landing flow")
+            return
+        }
+
+        if (intent.action == ACTION_OPEN_NOTIFICATIONS) {
+            landingSectionState.value = LandingSection.NOTIFICATIONS
             return
         }
 

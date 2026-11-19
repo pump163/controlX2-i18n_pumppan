@@ -21,6 +21,7 @@ import androidx.core.graphics.drawable.IconCompat
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.shared.enums.DeviceRole
+import com.jwoglom.controlx2.shared.notification.NotificationRegistry
 import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
 import com.jwoglom.controlx2.messaging.MessageBusFactory
 import com.jwoglom.controlx2.presentation.util.ShouldLogToFile
@@ -65,7 +66,6 @@ import com.jwoglom.controlx2.shared.messaging.MessageListener
 import com.jwoglom.controlx2.shared.util.registerAppReloadShutdownHook
 import com.jwoglom.controlx2.shared.util.setupTimber
 import com.jwoglom.controlx2.shared.util.triggerAppReload
-import com.jwoglom.controlx2.shared.util.shortTime
 import com.jwoglom.controlx2.shared.util.unregisterAppReloadShutdownHook
 import com.jwoglom.controlx2.util.AppVersionCheck
 import com.pumppan.controlx2.bolus.BolusRouter
@@ -768,7 +768,7 @@ class CommService : Service(), CommServiceCallbacks {
             currentPumpData.statusText = statusText
         }
         var notification = createNotification()
-        startForegroundWrapped(1, notification)
+        startForegroundWrapped(NotificationRegistry.SERVICE_NOTIFICATION_ID, notification)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -820,7 +820,9 @@ class CommService : Service(), CommServiceCallbacks {
 
         if (changed) {
             currentPumpData.lastMessageTime = Instant.now()
-            updateNotification()
+            // The foreground notification is intentionally static. Pump data is
+            // still kept for the debug JSON callback, but it no longer rebuilds
+            // the notification on every battery/IOB/cartridge update.
         }
     }
 
@@ -1027,19 +1029,21 @@ class CommService : Service(), CommServiceCallbacks {
     }
 
     private fun createNotification(): Notification {
-        val notificationChannelId = "ControlX2 Background Notification"
+        // New channel ID on purpose: Android channel importance cannot be changed
+        // after creation. The legacy channel was surfaced as LOW by the system.
+        val notificationChannelId = NotificationRegistry.SERVICE_CHANNEL_ID
 
-        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager;
+        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             notificationChannelId,
-            this.getString(R.string.comm_endless_service_notice_channel),
-            NotificationManager.IMPORTANCE_NONE
-        ).let {
-            it.description = this.getString(R.string.comm_endless_service_channel)
-            it.setShowBadge(false)
-            it.lockscreenVisibility = 0
-
-            it
+            this.getString(R.string.notification_service_channel),
+            NotificationManager.IMPORTANCE_MIN
+        ).apply {
+            description = this@CommService.getString(R.string.notification_service_channel_desc)
+            setShowBadge(false)
+            lockscreenVisibility = Notification.VISIBILITY_SECRET
+            setSound(null, null)
+            enableVibration(false)
         }
         notificationManager.createNotificationChannel(channel)
 
@@ -1054,38 +1058,19 @@ class CommService : Service(), CommServiceCallbacks {
             notificationChannelId
         )
 
-        var title = "${currentPumpData.statusText}"
-        var atTime = currentPumpData.lastMessageTime
-        currentPumpData.connectionTime?.let {
-            if (atTime == null || it.isAfter(atTime)) atTime = it
-        }
-        atTime?.let {
-            title += this.getString(R.string.comm_at_stime, shortTime(it))
-        }
-
-        var contentText = ""
-        if (currentPumpData.batteryPercent != null) {
-            contentText += this.getString(R.string.comm_battery, currentPumpData.batteryPercent)
-        }
-        if (currentPumpData.iobUnits != null) {
-            contentText += this.getString(R.string.comm_iob_u, currentPumpData.iobUnits)
-        }
-        if (currentPumpData.cartridgeRemainingUnits != null) {
-            contentText += this.getString(R.string.comm_cartridge_u, currentPumpData.cartridgeRemainingUnits)
-        }
-        currentPumpData.connectionTime?.let {
-            contentText += this.getString(R.string.comm_conn_established_at_stime, shortTime(it))
-        }
-
         builder
-            .setContentTitle(title)
-            .setContentText(contentText)
+            .setContentTitle(getString(R.string.notification_service_title))
+            .setContentText(getString(R.string.notification_service_text))
             .setContentIntent(pendingIntent)
-            .setFullScreenIntent(pendingIntent, false)
             .setSmallIcon(IconCompat.createWithResource(this, R.drawable.pump_notif_1d))
-            .setTicker(currentPumpData.statusText)
-            .setPriority(NotificationCompat.PRIORITY_MAX) // for under android 26 compatibility
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setPriority(NotificationCompat.PRIORITY_MIN) // legacy pre-26, no heads-up
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setShowWhen(false)
             .setOngoing(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
         // Optional quick-action buttons that deep-link into the bolus / temp-rate
         // entry screens (issue #152). Each is gated by its own preference and reuses

@@ -106,6 +106,26 @@ fun PumppanBolusLedgerHeader(count: Int, modifier: Modifier = Modifier) {
     }
 }
 
+/** 流水内部分区标题：待处理 / 历史，沿用卡片底色保持连续。 */
+@Composable
+fun PumppanBolusLedgerSectionLabel(text: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .background(ledgerCardColor())
+            .padding(horizontal = 12.dp),
+    ) {
+        Text(
+            text = text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 6.dp),
+        )
+    }
+}
+
 /** 单笔流水：一行一条，由 LazyColumn 的 items 逐条调用。 */
 @Composable
 fun PumppanBolusLedgerRow(entry: LedgerEntry, modifier: Modifier = Modifier) {

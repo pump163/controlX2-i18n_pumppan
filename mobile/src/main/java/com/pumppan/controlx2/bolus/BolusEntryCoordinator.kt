@@ -180,6 +180,8 @@ class BolusEntryCoordinator(
     init {
         // 先恢复，再挂回调：恢复本身不应触发一次「重复落盘」。
         restorePersistedSession()
+        // 启动对账：没有可恢复的活跃会话时，撤掉上一次进程留下的 3001，避免孤儿通知。
+        reconcileStartupNotification()
         controller.holder.onSessionChanged = { delivery ->
             if (mode() == BolusControllerMode.V2) {
                 val meta = if (sendMeta != null && delivery?.bolusId == sendMetaBolusId) {
@@ -231,6 +233,14 @@ class BolusEntryCoordinator(
             }
             lastObservedState = delivery?.state
         }
+    }
+
+    /** 进程启动时的一次性通知对账：只处理「没有活跃会话」的孤儿通知。 */
+    private fun reconcileStartupNotification() {
+        val ctx = notificationContext ?: return
+        val session = sessionState.value
+        val hasActiveSession = session != null && !session.isFinished && session.bolusId != null
+        PumppanBolusNotifier.reconcileStale(ctx, hasActiveSession)
     }
 
     /**

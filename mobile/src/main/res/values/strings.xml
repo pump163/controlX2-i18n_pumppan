@@ -1318,8 +1318,22 @@
     <string name="bolus_notif_body_failed_cancel">Cancel was not confirmed; the bolus may still be running. Check your pump.</string>
     <string name="bolus_notif_body_unknown">Pump status not received yet; the bolus may still be running.</string>
     <string name="bolus_notif_body_unknown_disconnected">Pump disconnected — delivery cannot be confirmed.</string>
+    <string name="bolus_notif_title_unknown_acknowledged">Bolus status unknown (checked)</string>
+    <string name="bolus_notif_body_unknown_acknowledged">Checked; waiting for pump confirmation. You can dismiss this reminder; it updates automatically if the status changes.</string>
+    <string name="bolus_notif_action_ack_unknown">I\'ve checked</string>
     <string name="bolus_notif_action_cancel">Cancel bolus</string>
     <string name="bolus_notif_action_dismiss">Dismiss</string>
+
+    <!-- 临床提醒（P5）：系统通知只做门铃，详情与处理在通知页 -->
+    <string name="bolus_clinical_channel_name">Bolus alerts</string>
+    <string name="bolus_clinical_channel_description">Pump rejection, delivery failure, or unknown status. Tap to review in the app.</string>
+    <string name="bolus_clinical_failure_title">Bolus alert: unable to deliver</string>
+    <string name="bolus_clinical_failure_body">Tap to review the notification page and check your pump.</string>
+    <string name="bolus_clinical_unknown_warning_title">Bolus status needs review</string>
+    <string name="bolus_clinical_unknown_warning_body">Pump confirmation is overdue; delivery may still be running. Tap to review the notification page.</string>
+    <string name="bolus_clinical_unknown_critical_title">Bolus status unknown</string>
+    <string name="bolus_clinical_unknown_critical_body">No pump confirmation for an extended period. Tap to review the notification page and check your pump.</string>
+    <string name="bolus_clinical_action_review">Review notifications</string>
 
     <!-- 向导（大剂量计算器） -->
     <string name="bolus_v2_wizard_title">Bolus calculator</string>
@@ -1424,6 +1438,8 @@
     <string name="ledger_bolus_extended_title">Extended bolus</string>
     <string name="ledger_bolus_note">Kept for 72 hours; cleared on restart</string>
     <string name="ledger_bolus_empty">No boluses recorded yet</string>
+    <string name="ledger_bolus_section_pending">Pending</string>
+    <string name="ledger_bolus_section_history">History</string>
     <string name="ledger_bolus_phase_requesting">Requesting</string>
     <string name="ledger_bolus_phase_delivering">Delivering</string>
     <string name="ledger_bolus_phase_unknown">End not confirmed</string>
@@ -1555,4 +1571,8 @@
     <string name="scheduled_abort_pump_aborted">Pump stopped this bolus</string>
     <string name="scheduled_abort_send_failed">Send was rejected</string>
     <string name="scheduled_abort_send_unknown">No start evidence after send</string>
+    <string name="notification_service_title">ControlX2 is running</string>
+    <string name="notification_service_text">Tap to open ControlX2</string>
+    <string name="notification_service_channel">Background service</string>
+    <string name="notification_service_channel_desc">Keeps ControlX2 connected to your pump. Silent and minimized.</string>
 </resources>

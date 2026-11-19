@@ -11,6 +11,7 @@ import com.android.volley.Request
 import com.android.volley.toolbox.JsonObjectRequest
 import com.google.common.base.Strings
 import com.jwoglom.controlx2.R
+import com.jwoglom.controlx2.shared.notification.NotificationRegistry
 import org.json.JSONObject
 import timber.log.Timber
 import java.util.*
@@ -90,13 +91,16 @@ fun getDeviceUuid(context: Context): String {
 }
 
 fun notifyForUpdate(context: Context, description: String, newVersion: String) {
-    val notificationChannelId = "ControlX2 App Updates"
+    // 更新提示属于 GENERAL：沿用既有通道（避免丢失用户的通道设置），
+    // 但去掉 ticker / 高优先级，尽量不打断；通道本身若仍是 HIGH，系统可能仍抬升，
+    // 彻底降级需要新通道，按 P3「不整体迁移通道」的约束本轮不做。
+    val notificationChannelId = NotificationRegistry.APP_UPDATE_CHANNEL_ID
 
-    val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager;
+    val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     val channel = NotificationChannel(
         notificationChannelId,
         context.getString(R.string.app_notice_channel_for_app_update),
-        NotificationManager.IMPORTANCE_HIGH
+        NotificationManager.IMPORTANCE_LOW
     ).let {
         it.description = context.getString(R.string.app_ctrl_x2_app_updates)
         it.setShowBadge(false)
@@ -113,11 +117,13 @@ fun notifyForUpdate(context: Context, description: String, newVersion: String) {
     val notif = NotificationCompat.Builder(context, notificationChannelId)
         .setSmallIcon(R.drawable.pump)
         .setContentTitle(context.getString(R.string.app_ctrl_x2_update_available_new_version, newVersion))
-        .setTicker(context.getString(R.string.app_ctrl_x2_update_available_new_version, newVersion))
         .setContentText(description)
         .setContentIntent(pendingIntent)
-        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setPriority(NotificationCompat.PRIORITY_LOW)
+        .setSilent(true)
+        .setOnlyAlertOnce(true)
+        .setAutoCancel(true)
         .build()
 
-    notificationManager.notify(100, notif)
+    notificationManager.notify(NotificationRegistry.APP_UPDATE_NOTIFICATION_ID, notif)
 }

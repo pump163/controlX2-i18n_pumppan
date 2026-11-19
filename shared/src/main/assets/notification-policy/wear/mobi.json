@@ -1,0 +1,4 @@
+{
+  "schemaVersion": 1,
+  "note": "通知策略 · wear × Mobi 覆盖层。当前无差异，只保留四格位置；wear 侧尚未接入 NotificationPolicyLoader，后续只写需要覆盖的键。"
+}

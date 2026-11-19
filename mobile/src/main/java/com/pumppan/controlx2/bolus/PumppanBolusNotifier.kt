@@ -16,6 +16,8 @@ import com.jwoglom.controlx2.R
 import com.jwoglom.controlx2.shared.util.pumpTimeToLocalTz
 import com.jwoglom.controlx2.shared.util.shortTime24
 import com.jwoglom.controlx2.shared.util.twoDecimalPlaces1000Unit
+import com.jwoglom.controlx2.shared.notification.NotificationPolicyLoader
+import com.jwoglom.controlx2.shared.notification.NotificationRegistry
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.helpers.Dates
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
@@ -69,6 +71,8 @@ data class PumppanBolusSnapshot(
     val dismissed: Boolean,
     /** 已点过一次「取消」，正在等第二次确认；此时不再直接发 `-96`。 */
     val awaitingCancelConfirm: Boolean,
+    /** UNKNOWN 下用户已点「我已核对」：只停止升级，仍保留通知直到拿到确认 / 终态。 */
+    val unknownAcknowledged: Boolean = false,
 )
 
 /**
@@ -80,6 +84,12 @@ internal fun PumppanBolusSnapshot.toContent(outcome: BolusOutcome): BolusNotific
         return BolusNotificationContent(
             R.string.bolus_v2_notif_cancel_confirm_title,
             R.string.bolus_v2_notif_cancel_confirm_body,
+        )
+    }
+    if (phase == BolusDeliveryState.UNKNOWN && unknownAcknowledged) {
+        return BolusNotificationContent(
+            R.string.bolus_notif_title_unknown_acknowledged,
+            R.string.bolus_notif_body_unknown_acknowledged,
         )
     }
     val deliveryForContent = BolusDelivery(
@@ -135,6 +145,23 @@ class PumppanBolusNotifier(
 
     private var dismissedBolusId: Int? = null
     private var terminalShown = false
+
+    /** UNKNOWN 已点「我已核对」的 bolusId；换会话或拿到终态即清空。 */
+    private var unknownAcknowledgedBolusId: Int? = null
+
+    /**
+     * P5 临床提醒。它只负责“泵拒绝/失败/中止立即 Critical、UNKNOWN 60s/3min 升级”；
+     * `evaluate()` 返回 true 时，本进度通知必须撤掉，避免同一会话挂两条。
+     */
+    private val clinical = BolusClinicalNotifier(
+        context = appContext,
+        enabled = enabled,
+        delivery = delivery,
+        outcome = outcome,
+        unknownAcknowledged = { current ->
+            current.bolusId != null && current.bolusId == unknownAcknowledgedBolusId
+        },
+    )
 
     /** 只用于「取消二次确认」：已武装的 bolusId。 */
     private var armedCancelBolusId: Int? = null
@@ -205,8 +232,18 @@ class PumppanBolusNotifier(
         if (!enabled()) return
         dismissedBolusId = delivery()?.bolusId
         armedCancelBolusId = null
+        unknownAcknowledgedBolusId = null
         cancelNotification()
         hasPosted = false
+    }
+
+    /** UNKNOWN 下点「我已核对」：只停止升级，不撤销通知，也不代表输注成功。 */
+    internal fun onUnknownAcknowledged() {
+        val current = delivery() ?: return
+        if (current.state != BolusDeliveryState.UNKNOWN) return
+        unknownAcknowledgedBolusId = current.bolusId
+        lastSnapshot = null
+        sync()
     }
 
     /** 第一次点「取消」：只进入确认态，不发任何泵指令。 */
@@ -229,26 +266,73 @@ class PumppanBolusNotifier(
         // V2 关闭即停止：撤掉通知，不再有任何后续刷新。
         if (!enabled()) {
             armedCancelBolusId = null
+            unknownAcknowledgedBolusId = null
             hasPosted = false
             lastSnapshot = null
+            clinical.clear()
             cancelNotification()
             return
         }
 
         val current = delivery()
         if (current == null) {
+            val previousPhase = lastSnapshot?.phase
             armedCancelBolusId = null
+            unknownAcknowledgedBolusId = null
             lastSnapshot = null
-            if (!terminalShown) cancelNotification()
+            clinical.clear()
+            // UNKNOWN 闩锁一旦没有对应会话，必须撤掉，不能留下永久通知。
+            if (!terminalShown || previousPhase == BolusDeliveryState.UNKNOWN) {
+                cancelNotification()
+            }
+            return
+        }
+
+        // P5：临床异常优先接管。只要它已经展示（失败/UNKNOWN 升级），
+        // 就撤掉 3001，保证同一会话只有一条系统通知；点按统一去通知页。
+        if (clinical.evaluate()) {
+            armedCancelBolusId = null
+            hasPosted = false
+            lastSnapshot = null
+            cancelNotification()
+            return
+        }
+
+        // 策略驱动：进度与「未知」分属两个 key，分别可被配置关闭。
+        val policy = NotificationPolicyLoader.current()
+        val policyKey = if (current.state == BolusDeliveryState.UNKNOWN) {
+            NotificationRegistry.KEY_BOLUS_UNKNOWN
+        } else {
+            NotificationRegistry.KEY_BOLUS_PROGRESS
+        }
+        if (!policy.spec(policyKey).enabled) {
+            armedCancelBolusId = null
+            unknownAcknowledgedBolusId = null
+            hasPosted = false
+            lastSnapshot = null
+            cancelNotification()
             return
         }
 
         if (current.bolusId != dismissedBolusId) dismissedBolusId = null
         if (armedCancelBolusId != current.bolusId) armedCancelBolusId = null
+        if (current.state != BolusDeliveryState.UNKNOWN ||
+            unknownAcknowledgedBolusId != current.bolusId
+        ) {
+            unknownAcknowledgedBolusId = null
+        }
 
         val terminal = current.isFinished
         if (!terminal) terminalShown = false
         if (terminal && current.bolusId == dismissedBolusId) {
+            cancelNotification()
+            return
+        }
+        // 已核对过的 UNKNOWN 允许用户手动关掉；同一笔不再重绘，直到状态变化。
+        if (!terminal &&
+            current.state == BolusDeliveryState.UNKNOWN &&
+            current.bolusId == dismissedBolusId
+        ) {
             cancelNotification()
             return
         }
@@ -268,6 +352,9 @@ class PumppanBolusNotifier(
             terminal = terminal,
             dismissed = false,
             awaitingCancelConfirm = armed,
+            unknownAcknowledged = current.state == BolusDeliveryState.UNKNOWN &&
+                current.bolusId != null &&
+                current.bolusId == unknownAcknowledgedBolusId,
         )
 
         if (snapshot == lastSnapshot && outcome() == lastOutcome) {
@@ -315,7 +402,9 @@ class PumppanBolusNotifier(
             appContext.getString(content.textRes, *content.textArgs.toTypedArray<Any>())
         }
 
-        val ongoing = isLiveState(snapshot.phase)
+        val unknown = snapshot.phase == BolusDeliveryState.UNKNOWN
+        // 未核对的 UNKNOWN 保持常驻；已核对后降为普通可关闭提醒。
+        val ongoing = isLiveState(snapshot.phase) || (unknown && !snapshot.unknownAcknowledged)
         val builder = NotificationCompat.Builder(appContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.bolus_icon)
             .setContentTitle(title)
@@ -327,6 +416,22 @@ class PumppanBolusNotifier(
             .setAutoCancel(!ongoing)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSilent(true)
+
+        // 进行中：用系统 chronometer 显示已过时长，避免每秒 notify。
+        if (ongoing && !unknown) {
+            current.startedAtMillis?.let { startedAt ->
+                builder.setWhen(startedAt)
+                builder.setUsesChronometer(true)
+            }
+        }
+
+        if (unknown && !snapshot.unknownAcknowledged) {
+            builder.addAction(
+                R.drawable.confirm,
+                appContext.getString(R.string.bolus_notif_action_ack_unknown),
+                selfPendingIntent(ACTION_ACK_UNKNOWN, 2043),
+            )
+        }
 
         if (snapshot.awaitingCancelConfirm) {
             builder.addAction(
@@ -353,10 +458,17 @@ class PumppanBolusNotifier(
                 appContext.getString(R.string.bolus_notif_action_dismiss),
                 selfPendingIntent(ACTION_DISMISS, 2042),
             )
+            // 终态按策略保留一段可见时间；UNKNOWN 是闩锁态，不设 TTL。
+            if (!unknown) {
+                val ttl = NotificationPolicyLoader.current()
+                    .spec(NotificationRegistry.KEY_BOLUS_PROGRESS)
+                    .terminalTtlMs ?: 0L
+                if (ttl > 0) builder.setTimeoutAfter(ttl)
+            }
         }
 
         val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(BolusNotifications.NOTIFICATION_ID, builder.build())
+        manager.notify(NotificationRegistry.BOLUS_V2_NOTIFICATION_ID, builder.build())
     }
 
     private fun ensureChannel() {
@@ -382,6 +494,7 @@ class PumppanBolusNotifier(
                     addAction(ACTION_ARM_CANCEL)
                     addAction(ACTION_ARM_ABORT)
                     addAction(ACTION_DISMISS)
+                    addAction(ACTION_ACK_UNKNOWN)
                 },
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
@@ -391,7 +504,7 @@ class PumppanBolusNotifier(
 
     private fun cancelNotification() {
         val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.cancel(BolusNotifications.NOTIFICATION_ID)
+        manager.cancel(NotificationRegistry.BOLUS_V2_NOTIFICATION_ID)
         hasPosted = false
     }
 
@@ -489,17 +602,33 @@ class PumppanBolusNotifier(
                 ACTION_ARM_CANCEL -> notifier.onCancelArmRequested()
                 ACTION_ARM_ABORT -> notifier.onCancelArmAborted()
                 ACTION_DISMISS -> notifier.dismiss()
+                ACTION_ACK_UNKNOWN -> notifier.onUnknownAcknowledged()
             }
         }
     }
 
     companion object {
         /** 独立渠道：低优先级，不与 legacy 的 `Confirm Bolus`（IMPORTANCE_HIGH）共用。 */
-        const val CHANNEL_ID = "pumppan_bolus_v2"
+        const val CHANNEL_ID = NotificationRegistry.BOLUS_PROGRESS_CHANNEL_ID
+
+        /**
+         * 启动对账：没有可恢复的活跃会话时，撤掉上一进程留下的 3001。
+         * 只清理自己的大剂量进度通知，不碰服务常驻通知 / 定时链通知。
+         */
+        fun reconcileStale(context: Context, hasActiveSession: Boolean) {
+            if (hasActiveSession) return
+            val manager = context.applicationContext
+                .getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.cancel(NotificationRegistry.BOLUS_V2_NOTIFICATION_ID)
+            // P5 临床提醒同样按会话对账；没有可恢复会话时不能留下跨进程的旧门铃。
+            manager.cancel(NotificationRegistry.BOLUS_CLINICAL_NOTIFICATION_ID)
+            Timber.d("bolus-v2-notif: 启动对账撤销无会话的 3001/3100")
+        }
 
         private const val ACTION_ARM_CANCEL = "com.pumppan.controlx2.bolus.V2_CANCEL_ARM"
         private const val ACTION_ARM_ABORT = "com.pumppan.controlx2.bolus.V2_CANCEL_ABORT"
         private const val ACTION_DISMISS = "com.pumppan.controlx2.bolus.V2_DISMISS"
+        private const val ACTION_ACK_UNKNOWN = "com.pumppan.controlx2.bolus.V2_ACK_UNKNOWN"
 
         private val RECEIVER_LOCK = Any()
         @Volatile

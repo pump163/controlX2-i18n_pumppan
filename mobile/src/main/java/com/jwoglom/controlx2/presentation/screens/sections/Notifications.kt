@@ -54,9 +54,11 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.Observer
 import androidx.navigation.NavHostController
 import com.pumppan.controlx2.PumppanPrefs
+import com.pumppan.controlx2.ledger.BolusLedgerPhase
 import com.pumppan.controlx2.ledger.PumppanBolusLedgerFooter
 import com.pumppan.controlx2.ledger.PumppanBolusLedgerHeader
 import com.pumppan.controlx2.ledger.PumppanBolusLedgerRow
+import com.pumppan.controlx2.ledger.PumppanBolusLedgerSectionLabel
 import com.pumppan.controlx2.ledger.rememberLedgerEntries
 import com.jwoglom.controlx2.LocalDataStore
 import com.jwoglom.controlx2.Prefs
@@ -266,11 +268,34 @@ fun Notifications(
                 // 大剂量流水卡排在报警区之后（设计 §6 / §19.3）：header → 每笔一行 → footer。
                 // 数据只来自进程内 BolusLedger，无历史库依赖，也不发任何泵请求。
                 if (showLedger) {
+                    val pending = ledgerEntries.filter {
+                        it.isOngoing || it.phase == BolusLedgerPhase.UNKNOWN
+                    }
+                    val history = ledgerEntries.filterNot {
+                        it.isOngoing || it.phase == BolusLedgerPhase.UNKNOWN
+                    }
                     item(key = "ledger-header") {
                         PumppanBolusLedgerHeader(ledgerEntries.size)
                     }
-                    items(ledgerEntries) { entry ->
-                        PumppanBolusLedgerRow(entry)
+                    if (pending.isNotEmpty()) {
+                        item(key = "ledger-pending") {
+                            PumppanBolusLedgerSectionLabel(
+                                stringResource(R.string.ledger_bolus_section_pending)
+                            )
+                        }
+                        items(pending) { entry ->
+                            PumppanBolusLedgerRow(entry)
+                        }
+                    }
+                    if (history.isNotEmpty()) {
+                        item(key = "ledger-history") {
+                            PumppanBolusLedgerSectionLabel(
+                                stringResource(R.string.ledger_bolus_section_history)
+                            )
+                        }
+                        items(history) { entry ->
+                            PumppanBolusLedgerRow(entry)
+                        }
                     }
                     item(key = "ledger-footer") {
                         PumppanBolusLedgerFooter()

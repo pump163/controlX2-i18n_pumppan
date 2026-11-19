@@ -20,6 +20,7 @@ import com.jwoglom.controlx2.presentation.navigation.SheetLaunchRequest
 import com.jwoglom.controlx2.presentation.screens.AppSetup
 import com.jwoglom.controlx2.presentation.screens.FirstLaunch
 import com.jwoglom.controlx2.presentation.screens.Landing
+import com.jwoglom.controlx2.presentation.screens.LandingSection
 import com.jwoglom.controlx2.presentation.screens.PumpSetup
 import com.jwoglom.controlx2.presentation.screens.SettingsSelfCheck
 import com.jwoglom.controlx2.presentation.theme.ControlX2Theme
@@ -34,6 +35,7 @@ fun MobileApp(
     sendServiceBolusRequest: (Int, BolusParameters, BolusCalcUnits, BolusCalcDataSnapshotResponse, TimeSinceResetResponse) -> Unit,
     sendServiceBolusCancel: () -> Unit,
     historyLogViewModel: HistoryLogViewModel? = null,
+    landingSection: LandingSection = LandingSection.DASHBOARD,
     sheetLaunchRequest: SheetLaunchRequest? = null,
     onSheetLaunchHandled: (Long) -> Unit = {},
 ) {
@@ -77,6 +79,7 @@ fun MobileApp(
                     sendServiceBolusRequest = sendServiceBolusRequest,
                     sendServiceBolusCancel = sendServiceBolusCancel,
                     historyLogViewModel = historyLogViewModel,
+                    sectionState = landingSection,
                     sheetLaunchRequest = sheetLaunchRequest,
                     onSheetLaunchHandled = onSheetLaunchHandled,
                 )

@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.Context
 import com.jwoglom.controlx2.shared.FeatureFlag
 import com.jwoglom.controlx2.shared.diag.DiagMonitor
+import com.jwoglom.controlx2.shared.notification.NotificationPlatform
+import com.jwoglom.controlx2.shared.notification.NotificationPolicyLoader
+import com.jwoglom.controlx2.shared.notification.NotificationPumpModel
 import com.pumppan.controlx2.bolus.send.BolusEvidenceLog
 import com.pumppan.controlx2.bolus.state.PumpCapabilities
 import com.pumppan.controlx2.query.QueryPolicyLoader
@@ -27,6 +30,16 @@ class PumppanApplication : Application() {
         PumppanPumpModel.apply(this)
         PumpCapabilities.initialize(this)
         QueryPolicyLoader.initialize(this)
+        NotificationPolicyLoader.initialize(
+            this,
+            NotificationPlatform.MOBILE,
+            when (PumppanPrefs.pumpModel(this)) {
+                PumppanPumpModel.MOBI -> NotificationPumpModel.MOBI
+                PumppanPumpModel.SLIM_X2,
+                PumppanPumpModel.AUTO,
+                -> NotificationPumpModel.SLIMX2
+            },
+        )
         BolusEvidenceLog.initialize(this)
         FeatureFlag.initState(this)
         DiagMonitor.initialize(this) // DIAG-TEMP：断连临时监控，用完即删

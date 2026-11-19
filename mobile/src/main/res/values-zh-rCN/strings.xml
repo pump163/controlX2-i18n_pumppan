@@ -1313,8 +1313,22 @@
     <string name="bolus_notif_body_failed_cancel">取消未确认，可能仍在输注，请检查泵。</string>
     <string name="bolus_notif_body_unknown">暂未收到泵状态，可能仍在输注。</string>
     <string name="bolus_notif_body_unknown_disconnected">泵连接已断开，无法确认是否仍在输注。</string>
+    <string name="bolus_notif_title_unknown_acknowledged">输注状态未知（已核对）</string>
+    <string name="bolus_notif_body_unknown_acknowledged">已核对；继续等待泵确认，可手动关闭；状态变化后会自动更新。</string>
+    <string name="bolus_notif_action_ack_unknown">我已核对</string>
     <string name="bolus_notif_action_cancel">取消大剂量</string>
     <string name="bolus_notif_action_dismiss">关闭通知</string>
+
+    <!-- 临床提醒（P5）：系统通知只做门铃，详情与处理在通知页 -->
+    <string name="bolus_clinical_channel_name">输注报警</string>
+    <string name="bolus_clinical_channel_description">泵拒绝、输注失败或状态未知时提醒；点按前往通知页查看处理。</string>
+    <string name="bolus_clinical_failure_title">输注异常：无法输注</string>
+    <string name="bolus_clinical_failure_body">点按前往通知页查看，并核对泵状态。</string>
+    <string name="bolus_clinical_unknown_warning_title">输注状态待核对</string>
+    <string name="bolus_clinical_unknown_warning_body">超过预期时间未收到泵确认，可能仍在输注。点按前往通知页查看。</string>
+    <string name="bolus_clinical_unknown_critical_title">输注状态未知</string>
+    <string name="bolus_clinical_unknown_critical_body">长时间未收到泵确认，可能仍在输注。点按前往通知页查看，并核对泵状态。</string>
+    <string name="bolus_clinical_action_review">查看通知</string>
 
     <!-- 向导（大剂量计算器） -->
     <string name="bolus_v2_wizard_title">大剂量计算器</string>
@@ -1419,6 +1433,8 @@
     <string name="ledger_bolus_extended_title">延展大剂量</string>
     <string name="ledger_bolus_note">仅保留 72 小时，重启后清空</string>
     <string name="ledger_bolus_empty">尚无记录</string>
+    <string name="ledger_bolus_section_pending">待处理</string>
+    <string name="ledger_bolus_section_history">历史</string>
     <string name="ledger_bolus_phase_requesting">请求中</string>
     <string name="ledger_bolus_phase_delivering">输注中</string>
     <string name="ledger_bolus_phase_unknown">未确认结束</string>
@@ -1548,4 +1564,8 @@
     <string name="scheduled_abort_pump_aborted">泵中止了这笔</string>
     <string name="scheduled_abort_send_failed">发送被拒绝</string>
     <string name="scheduled_abort_send_unknown">发出后没有开始证据</string>
+    <string name="notification_service_title">ControlX2 正在运行</string>
+    <string name="notification_service_text">点按打开 ControlX2</string>
+    <string name="notification_service_channel">后台服务</string>
+    <string name="notification_service_channel_desc">保持 ControlX2 与泵的连接，静默且最小化。</string>
 </resources>
