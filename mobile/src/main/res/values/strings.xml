@@ -1479,6 +1479,21 @@
     <string name="scheduled_bolus_first_reminder">Time to deliver the first bolus: %1$s U</string>
     <string name="scheduled_bolus_started_title">Timed bolus started</string>
     <string name="scheduled_bolus_started_text">A timed bolus has started. Open the app for details.</string>
+    <!-- Single chain notification: text follows the chain state -->
+    <string name="scheduled_notif_counting_title">Timed bolus · dose %1$d/%2$d</string>
+    <string name="scheduled_notif_counting_text">%1$s: %2$s U. You can still edit it before the countdown starts.</string>
+    <string name="scheduled_notif_locked_title">Timed bolus · dose %1$d/%2$d locked</string>
+    <string name="scheduled_notif_auto_text">Locked at %1$s. %2$s U will be delivered automatically; no action needed at the scheduled time. You can cancel the chain here.</string>
+    <string name="scheduled_notif_confirm_title">Timed bolus · dose %1$d/%2$d needs confirmation</string>
+    <string name="scheduled_notif_confirm_text">Confirm twice before %1$s. If it is not confirmed by then, the whole chain is cancelled.</string>
+    <string name="scheduled_notif_warning_title">Timed bolus · confirm dose %1$d again</string>
+    <string name="scheduled_notif_warning_text">Confirmed once. Confirm %2$s U again before %1$s.</string>
+    <string name="scheduled_notif_armed_title">Timed bolus · dose %1$d confirmed</string>
+    <string name="scheduled_notif_armed_text">Confirmed. %2$s U will be delivered automatically at %1$s.</string>
+    <string name="scheduled_notif_sending_title">Timed bolus · sending dose %1$d</string>
+    <string name="scheduled_notif_sending_text">Sending %1$s U automatically…</string>
+    <string name="scheduled_notif_active_title">Timed bolus · dose %1$d started</string>
+    <string name="scheduled_notif_active_text">Delivering %1$s U; the next dose follows when this one completes.</string>
     <string name="scheduled_bolus_aborted">Appointment cancelled: %1$s</string>
     <string name="scheduled_bolus_abort_foreign">another bolus started on the pump</string>
     <string name="scheduled_bolus_abort_timeout">not confirmed in time</string>

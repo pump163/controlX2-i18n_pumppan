@@ -1474,6 +1474,21 @@
     <string name="scheduled_bolus_first_reminder">该输注第一笔：%1$s U</string>
     <string name="scheduled_bolus_started_title">定时大剂量已发起</string>
     <string name="scheduled_bolus_started_text">您有一次定时大剂量已发起，详情请在 App 内查看。</string>
+    <!-- 单条链级通知：随状态切换文案 -->
+    <string name="scheduled_notif_counting_title">定时大剂量 · 第 %1$d/%2$d 笔</string>
+    <string name="scheduled_notif_counting_text">将在 %1$s 输注 %2$s U；进入倒计时前仍可修改。</string>
+    <string name="scheduled_notif_locked_title">定时大剂量 · 第 %1$d/%2$d 笔已锁定</string>
+    <string name="scheduled_notif_auto_text">已在 %1$s 锁定，将自动输注 %2$s U；到点无需再操作，可直接取消本链。</string>
+    <string name="scheduled_notif_confirm_title">定时大剂量 · 第 %1$d/%2$d 笔待确认</string>
+    <string name="scheduled_notif_confirm_text">请在 %1$s 前完成两次确认；到点仍未确认，整链作废。</string>
+    <string name="scheduled_notif_warning_title">定时大剂量 · 请再次确认第 %1$d 笔</string>
+    <string name="scheduled_notif_warning_text">已确认一次，请在 %1$s 前再次确认 %2$s U。</string>
+    <string name="scheduled_notif_armed_title">定时大剂量 · 第 %1$d 笔已确认</string>
+    <string name="scheduled_notif_armed_text">已确认，将在 %1$s 自动输注 %2$s U。</string>
+    <string name="scheduled_notif_sending_title">定时大剂量 · 正在发送第 %1$d 笔</string>
+    <string name="scheduled_notif_sending_text">正在自动发送 %1$s U…</string>
+    <string name="scheduled_notif_active_title">定时大剂量 · 第 %1$d 笔已开始</string>
+    <string name="scheduled_notif_active_text">已开始输注 %1$s U；完成后继续下一笔。</string>
     <string name="scheduled_bolus_aborted">预约已作废：%1$s</string>
     <string name="scheduled_bolus_abort_foreign">泵上已开始另一笔输注</string>
     <string name="scheduled_bolus_abort_timeout">未在时限内确认</string>

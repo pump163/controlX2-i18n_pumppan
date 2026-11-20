@@ -8,27 +8,35 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.jwoglom.controlx2.R
 import com.jwoglom.controlx2.MainActivity
+import com.jwoglom.controlx2.R
+import com.jwoglom.controlx2.shared.notification.NotificationRegistry
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
- * 定时大剂量的常驻/提醒通知。
+ * 定时大剂量的**单条链级通知**（2026-11-20 简化口径）。
  *
- * 口径（R9/R16/R23）：通知必须带**一键取消**，且「取消」在锁屏也能用；
- * 确认只能回 App 做，通知的正文只负责把信息说清，绝不把「点通知」等于「已确认」。
+ * - 整条链只用一个固定 ID（[NOTIFICATION_ID]），状态变化时原地改文案，不再为每笔另发通知；
+ * - 始终带「取消预约」动作，锁屏也能用；
+ * - 点通知只回 App 的定时页，**不把点通知等同于确认**。
  *
- * 方案 A（单条到点提醒）：
- * - 链首笔仍用常驻通知 NOTIFICATION_ID（4102），带一键取消；
- * - 第 2、3 笔到点时各发一条**一次性**提醒，id = [DUE_ALERT_ID_BASE] + linkIndex，
- *   点击只是回到 App 的预约页，确认仍要在 App 里手动完成；
- * - 该笔确认后 [cancelDue]，链终止时 [cancelAllDue]。
+ * 先做最小版本：文案随状态切换 + 直接取消。确认按钮、锁屏发声等后续再加。
  */
 object ScheduledBolusNotifications {
 
-    const val CHANNEL_ID = "scheduled_bolus"
-    const val NOTIFICATION_ID = 4102
-    const val DUE_ALERT_ID_BASE = 4300
-    private const val MAX_LINKS = 8
+    // 旧通道 `scheduled_bolus` 实测在部分 ROM 上不展示，改用登记过的定时进度通道。
+    // LOW：不响不震，但保留展开样式和动作按钮；后续“锁定时发声”走独立临床通道。
+    const val CHANNEL_ID = NotificationRegistry.SCHEDULED_PROGRESS_CHANNEL_ID
+    const val NOTIFICATION_ID = NotificationRegistry.SCHEDULED_CHAIN_NOTIFICATION_ID
+
+    /** 旧版每笔到点通知的 ID 基数；保留只用于清理升级前的残留通知。 */
+    private const val LEGACY_DUE_ALERT_ID_BASE = 4300
+    private const val LEGACY_MAX_LINKS = 8
+
+    private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -36,7 +44,7 @@ object ScheduledBolusNotifications {
         val channel = NotificationChannel(
             CHANNEL_ID,
             context.getString(R.string.scheduled_bolus_channel_name),
-            NotificationManager.IMPORTANCE_HIGH,
+            NotificationManager.IMPORTANCE_LOW,
         ).apply {
             description = context.getString(R.string.scheduled_bolus_channel_name)
             setShowBadge(true)
@@ -44,13 +52,65 @@ object ScheduledBolusNotifications {
         manager.createNotificationChannel(channel)
     }
 
-    fun show(
-        context: Context,
-        title: String,
-        text: String,
-        cancellable: Boolean = true,
-        ongoing: Boolean = true,
-    ) {
+    /**
+     * 按链快照渲染唯一一条通知。
+     *
+     * `IDLE`/终态不渲染：`IDLE` 还没发起，终态由 [cancel] 统一撤掉，避免留下过期文案。
+     */
+    fun showChain(context: Context, snapshot: ScheduledBolusChain.Snapshot) {
+        if (snapshot.state == ScheduledBolusChain.State.IDLE || snapshot.isTerminal) {
+            cancel(context)
+            return
+        }
+
+        val human = snapshot.index + 2
+        val total = snapshot.runs.size + 1
+        val dose = doseText(snapshot.currentDoseMilliunits)
+        val due = clockText(snapshot.dueAtMillis)
+
+        val (title, text) = when (snapshot.state) {
+            ScheduledBolusChain.State.COUNTING -> {
+                context.getString(R.string.scheduled_notif_counting_title, human, total) to
+                    context.getString(R.string.scheduled_notif_counting_text, due, dose)
+            }
+
+            ScheduledBolusChain.State.NOTIFIED -> {
+                context.getString(R.string.scheduled_notif_locked_title, human, total) to
+                    context.getString(R.string.scheduled_notif_auto_text, due, dose)
+            }
+
+            ScheduledBolusChain.State.ALERTING -> {
+                context.getString(R.string.scheduled_notif_confirm_title, human, total) to
+                    context.getString(R.string.scheduled_notif_confirm_text, due)
+            }
+
+            ScheduledBolusChain.State.WARNING -> {
+                context.getString(R.string.scheduled_notif_warning_title, human) to
+                    context.getString(R.string.scheduled_notif_warning_text, due, dose)
+            }
+
+            ScheduledBolusChain.State.ARMED -> {
+                context.getString(R.string.scheduled_notif_armed_title, human) to
+                    context.getString(R.string.scheduled_notif_armed_text, due, dose)
+            }
+
+            ScheduledBolusChain.State.SENDING -> {
+                context.getString(R.string.scheduled_notif_sending_title, human) to
+                    context.getString(R.string.scheduled_notif_sending_text, dose)
+            }
+
+            ScheduledBolusChain.State.ACTIVE -> {
+                context.getString(R.string.scheduled_notif_active_title, human) to
+                    context.getString(R.string.scheduled_notif_active_text, dose)
+            }
+
+            else -> return
+        }
+
+        show(context, title, text)
+    }
+
+    private fun show(context: Context, title: String, text: String) {
         ensureChannel(context)
         val open = PendingIntent.getActivity(
             context,
@@ -75,14 +135,12 @@ object ScheduledBolusNotifications {
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
-            .setOngoing(ongoing)
+            .setOngoing(true)
             .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-
-        if (cancellable) {
-            builder.addAction(0, context.getString(R.string.scheduled_bolus_action_cancel), cancel)
-        }
+            .addAction(0, context.getString(R.string.scheduled_bolus_action_cancel), cancel)
 
         runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build()) }
     }
@@ -91,53 +149,21 @@ object ScheduledBolusNotifications {
         runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
     }
 
-    /** 第 [linkIndex] 笔到点提醒的独立通知 id。 */
-    fun dueAlertId(linkIndex: Int): Int = DUE_ALERT_ID_BASE + linkIndex
-
-    /**
-     * 发一条“到点了”的一次性提醒。不带取消动作（取消整链仍在常驻通知上），
-     * 点击只回 App；确认与否由用户在主界面决定。
-     */
-    fun showDueAlert(context: Context, linkIndex: Int, title: String, text: String) {
-        ensureChannel(context)
-        val id = dueAlertId(linkIndex)
-        val open = PendingIntent.getActivity(
-            context,
-            id,
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(EXTRA_OPEN_SCHEDULED, true)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.bolus_icon)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(open)
-            .setOngoing(false)
-            .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setOnlyAlertOnce(false)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
-
-        runCatching { NotificationManagerCompat.from(context).notify(id, builder.build()) }
-    }
-
-    /** 该笔已确认/作废：撤掉它自己的到点提醒。 */
-    fun cancelDue(context: Context, linkIndex: Int) {
-        runCatching { NotificationManagerCompat.from(context).cancel(dueAlertId(linkIndex)) }
-    }
-
-    /** 链结束（完成/取消/中止）：清掉所有到点提醒。 */
-    fun cancelAllDue(context: Context) {
-        for (i in 0 until MAX_LINKS) {
-            cancelDue(context, i)
+    /** 清理旧版「每笔到点」通知的残留；新实现不再创建这些 ID。 */
+    fun cancelLegacyDue(context: Context) {
+        for (i in 0 until LEGACY_MAX_LINKS) {
+            runCatching {
+                NotificationManagerCompat.from(context)
+                    .cancel(LEGACY_DUE_ALERT_ID_BASE + i)
+            }
         }
     }
+
+    private fun clockText(atMillis: Long): String =
+        Instant.ofEpochMilli(atMillis).atZone(ZoneId.systemDefault()).format(clockFormat)
+
+    private fun doseText(milliunits: Long): String =
+        String.format(Locale.US, "%.2f", milliunits / 1000.0)
 
     /** 从通知进入 App 时用于定位到预约界面；当前只作标记，不改变导航。 */
     const val EXTRA_OPEN_SCHEDULED = "pumppan.open_scheduled"
