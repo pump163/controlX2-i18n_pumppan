@@ -8,11 +8,11 @@ import org.junit.Test
 
 class BolusFormTest {
 
-    /** 型号分档：X2=50、Mobi=50（暂按 0.05，未真机核实）、未知=25、老泵=10。 */
+    /** 型号分档：X2=50、Mobi=50（暂按 0.05，未真机核实）、未知=50、老泵=10。 */
     private val pumpTiers = listOf(
         "X2(50)" to BolusLimits.forModel(KnownDeviceModel.TSLIM_X2),
         "Mobi(50)" to BolusLimits.forModel(KnownDeviceModel.MOBI),
-        "unknown(25)" to BolusLimits.forModel(null),
+        "unknown(50)" to BolusLimits.forModel(null),
         "old-pump(10)" to BolusLimits(bolusIncrementMilliunits = 10),
     )
 
@@ -56,7 +56,7 @@ class BolusFormTest {
     @Test
     fun splitByPercent_alwaysOnIncrementGrid() {
         val increment = BolusLimits.BOLUS_INCREMENT_MILLIUNITS
-        for (total in listOf(50, 100, 400, 1_000, 24_975, 25_000)) {
+        for (total in listOf(50, 100, 400, 1_000, 24_950, 25_000)) {
             for (percent in 0..100) {
                 val split = BolusForm.splitByPercent(total, percent)
                 assertEquals(0, split.nowMilliunits % increment)
@@ -100,9 +100,10 @@ class BolusFormTest {
         assertEquals(50, BolusLimits.incrementFor(KnownDeviceModel.TSLIM_X2))
         // Mobi 未真机核实，暂按 0.05U（50）；若核实为 0.025U 只改配置 models.MOBI。
         assertEquals(50, BolusLimits.incrementFor(KnownDeviceModel.MOBI))
-        // 未知型号走 default 25：25 网格是 50 的超集，不误拦现役机型的合法剂量。
-        assertEquals(25, BolusLimits.incrementFor(null))
-        assertEquals(25, BolusLimits.forModel(null).bolusIncrementMilliunits)
+        // 未知型号走 default 50：与现役 X2/Mobi 的 0.05U 网格一致；
+        // 25 只留给明确识别出的 0.025U 设备，不再作为未知兜底。
+        assertEquals(50, BolusLimits.incrementFor(null))
+        assertEquals(50, BolusLimits.forModel(null).bolusIncrementMilliunits)
     }
 
     @Test
@@ -173,8 +174,8 @@ class BolusFormTest {
     @Test
     fun quantizeToIncrement_halfUp() {
         assertEquals(0, BolusForm.quantizeToIncrement(0))
-        assertEquals(25, BolusForm.quantizeToIncrement(13))
-        assertEquals(25, BolusForm.quantizeToIncrement(25))
+        assertEquals(0, BolusForm.quantizeToIncrement(13))
+        assertEquals(50, BolusForm.quantizeToIncrement(25))
         assertEquals(50, BolusForm.quantizeToIncrement(38))
         assertEquals(400, BolusForm.quantizeToIncrement(400))
     }
@@ -184,7 +185,7 @@ class BolusFormTest {
         val minimum = BolusDraft(nowMilliunits = 50)
         assertTrue(BolusForm.isValid(minimum, ciqEnabled = false))
 
-        val below = BolusDraft(nowMilliunits = 25)
+        val below = BolusDraft(nowMilliunits = 0)
         assertEquals(
             listOf(BolusValidationError.AMOUNT_BELOW_MINIMUM),
             BolusForm.validate(below, ciqEnabled = false),
@@ -195,9 +196,9 @@ class BolusFormTest {
     fun validate_acceptsMaximumAndRejectsAbove() {
         val maximum = BolusDraft(nowMilliunits = 25_000)
         assertTrue(BolusForm.isValid(maximum, ciqEnabled = false))
-        assertTrue(BolusForm.isValid(BolusDraft(nowMilliunits = 24_975), ciqEnabled = false))
+        assertTrue(BolusForm.isValid(BolusDraft(nowMilliunits = 24_950), ciqEnabled = false))
 
-        val above = BolusDraft(nowMilliunits = 25_025)
+        val above = BolusDraft(nowMilliunits = 25_050)
         assertEquals(
             listOf(BolusValidationError.AMOUNT_ABOVE_MAXIMUM),
             BolusForm.validate(above, ciqEnabled = false),
@@ -234,7 +235,7 @@ class BolusFormTest {
         )
         assertTrue(BolusForm.isValid(minimum, ciqEnabled = false, limits = mobiLike))
 
-        val below = minimum.copy(laterMilliunits = 375)
+        val below = minimum.copy(laterMilliunits = 350)
         assertEquals(
             listOf(BolusValidationError.EXTENDED_TOTAL_BELOW_MINIMUM),
             BolusForm.validate(below, ciqEnabled = false, limits = mobiLike),

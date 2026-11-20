@@ -1,6 +1,7 @@
 package com.pumppan.controlx2.bolus.send
 
 import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
+import com.pumppan.controlx2.bolus.state.BolusDoseRules
 import com.pumppan.controlx2.bolus.state.BolusDraft
 import com.pumppan.controlx2.bolus.state.BolusForm
 import com.pumppan.controlx2.bolus.state.BolusLimits
@@ -77,6 +78,12 @@ object BolusSender {
         }
         val errors = BolusForm.validate(draft, ciqEnabled, limits, ciqVersion)
         if (errors.isNotEmpty()) return BolusPrepareResult.Blocked(errors)
+
+        // 最后一道统一剂量闸门：即使某个入口绕过 UI，也不把网格外的数值发到泵上。
+        // 日常路径上一条已经能拦住，这里只补「表单没覆盖到、但规则认为非法」的缺口。
+        BolusDoseRules.firstInvalid(draft, limits)?.let { check ->
+            return BolusPrepareResult.Blocked(listOf(BolusDoseRules.toValidationError(check)))
+        }
 
         val extended = draft.shape != BolusShape.NORMAL
         // 延展掩码用配置里的实测值（Mobi=12），普通大剂量沿用既有 FOOD2 行为。

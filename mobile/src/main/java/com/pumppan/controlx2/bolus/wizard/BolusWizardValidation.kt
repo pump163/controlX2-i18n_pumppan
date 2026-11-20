@@ -1,5 +1,9 @@
 package com.pumppan.controlx2.bolus.wizard
 
+import com.pumppan.controlx2.bolus.state.BolusDoseCheck
+import com.pumppan.controlx2.bolus.state.BolusDoseIssue
+import com.pumppan.controlx2.bolus.state.BolusDoseRules
+import com.pumppan.controlx2.bolus.state.BolusDoseSegment
 import com.pumppan.controlx2.bolus.state.BolusLimits
 import com.pumppan.controlx2.bolus.state.WizardConfig
 import kotlin.math.roundToInt
@@ -35,6 +39,8 @@ data class WizardField(
     /** 仅 VALID 有值；EMPTY / INVALID 一律 null，避免把「空」当成 0。 */
     val value: Int?,
     val issue: WizardFieldIssue? = null,
+    /** 非法时保留统一判定结果，供界面显示「请改为 1.95 或 2.00」；合法/空为 null。 */
+    val doseCheck: BolusDoseCheck? = null,
 )
 
 object BolusWizardValidation {
@@ -61,17 +67,18 @@ object BolusWizardValidation {
         val units = text.trim().toDoubleOrNull()
             ?: return WizardField(WizardFieldStatus.INVALID, null, WizardFieldIssue.NOT_A_NUMBER)
         val milliunits = (units * 1000.0).roundToInt()
-        return when {
-            milliunits < limits.minBolusMilliunits ->
-                WizardField(WizardFieldStatus.INVALID, null, WizardFieldIssue.BELOW_MIN)
-
-            milliunits > limits.maxBolusMilliunits ->
-                WizardField(WizardFieldStatus.INVALID, null, WizardFieldIssue.ABOVE_MAX)
-
-            milliunits % limits.bolusIncrementMilliunits != 0 ->
-                WizardField(WizardFieldStatus.INVALID, null, WizardFieldIssue.NOT_ALIGNED)
-
-            else -> WizardField(WizardFieldStatus.VALID, milliunits)
+        val check = BolusDoseRules.check(milliunits, BolusDoseSegment.TOTAL, limits)
+        val issue = when (check.issue) {
+            null -> return WizardField(WizardFieldStatus.VALID, milliunits)
+            BolusDoseIssue.NEGATIVE, BolusDoseIssue.BELOW_MINIMUM -> WizardFieldIssue.BELOW_MIN
+            BolusDoseIssue.ABOVE_MAXIMUM -> WizardFieldIssue.ABOVE_MAX
+            BolusDoseIssue.NOT_ALIGNED -> WizardFieldIssue.NOT_ALIGNED
         }
+        return WizardField(
+            status = WizardFieldStatus.INVALID,
+            value = null,
+            issue = issue,
+            doseCheck = check,
+        )
     }
 }

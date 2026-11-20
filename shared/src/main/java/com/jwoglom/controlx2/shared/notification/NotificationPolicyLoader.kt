@@ -155,7 +155,14 @@ object NotificationPolicyLoader {
         val text = readString(
             obj, "textKey", defaults.textKey, diag, "service.textKey",
         )
-        return ServiceNotificationPolicy(titleKey = title, textKey = text)
+        return ServiceNotificationPolicy(
+            titleKey = title,
+            textKey = text,
+            bolusStatusTtlMs = readLong(
+                obj, "bolusStatusTtlMs", defaults.bolusStatusTtlMs, 0L, 600_000L,
+                diag, "service.bolusStatusTtlMs",
+            ),
+        )
     }
 
     private fun parseThresholds(obj: JSONObject?, diag: Diag): NotificationThresholds {

@@ -110,7 +110,7 @@ object PumpCapabilities {
     private const val MOBI = "MOBI"
     private const val DEFAULT = "default"
 
-    /** 兜底：与配置 `default` 一致（步进 25，扩展发起按未知处理为 true）。 */
+    /** 兜底：与配置 `default` 一致（步进 50，扩展发起按未知处理为 true）。 */
     private val FALLBACK_DEFAULT = PumpCapabilityProfile(
         modelKey = DEFAULT,
         initiateNormalBolus = true,
@@ -119,7 +119,7 @@ object PumpCapabilities {
         extendedBolusStatusRead = true,
         extendedBolusCancel = true,
         permissionRelease = CommandCapability("unverified", "2026-11-06 未发 -16，保持未知语义"),
-        bolusIncrementMilliunits = 25,
+        bolusIncrementMilliunits = 50,
         minBolusMilliunits = 50,
         minImmediateMilliunits = 50,
         clientMinExtendedCheckMilliunits = 400,

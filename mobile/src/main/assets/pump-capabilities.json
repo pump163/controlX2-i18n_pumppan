@@ -13,7 +13,7 @@
       }
     },
     "limits": {
-      "bolusIncrementMilliunits": 25,
+      "bolusIncrementMilliunits": 50,
       "minBolusMilliunits": 50,
       "minImmediateMilliunits": 50,
       "clientMinExtendedCheck": 400,

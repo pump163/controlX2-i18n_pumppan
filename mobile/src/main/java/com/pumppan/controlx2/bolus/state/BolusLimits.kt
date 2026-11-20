@@ -41,7 +41,7 @@ data class BolusLimits(
     /**
      * 输注步进（milliunits），按泵型号分档（[incrementFor] / [forModel]）。
      * t:slim X2 = 0.05U（50，用户已核实 2026-11-05）；
-     * Mobi 暂按 0.05U（50）；未知型号走默认 25；均以配置为准。
+     * Mobi 暂按 0.05U（50）；未知型号兜底 50；均以配置为准。
      */
     val bolusIncrementMilliunits: Int = BOLUS_INCREMENT_MILLIUNITS,
     val maxBolusMilliunits: Int = MAX_BOLUS_MILLIUNITS,
@@ -123,12 +123,13 @@ data class BolusLimits(
         const val MIN_IMMEDIATE_MILLIUNITS = 50
 
         /**
-         * 未知型号 / 外置配置 `default` 的步进：25。
+         * 未知型号 / 外置配置 `default` 的步进：50。
          *
-         * 为什么不取 50：25 网格是 50 的超集，识别不出型号时不会误拦现役机型的合法剂量；
-         * 50 网格会在将来出现 0.025U 设备时直接拒掉合法值。识别到型号后再按 [incrementFor] 收紧。
+         * 用户 2026-11-19 定案：未知型号也按 0.05U 兜底，避免向导/预设生成泵无法执行的
+         * 0.01U 数值；25 只留给明确识别出的 0.025U 设备（目前没有在售的 T 泵）。
+         * 识别到型号后仍按 [incrementFor] 收紧。
          */
-        const val BOLUS_INCREMENT_MILLIUNITS = 25
+        const val BOLUS_INCREMENT_MILLIUNITS = 50
 
         /** t:slim X2 的 bolus 精度 0.05U（用户核实，2026-11-05）。 */
         const val TSLIM_X2_INCREMENT_MILLIUNITS = 50

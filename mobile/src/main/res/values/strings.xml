@@ -559,6 +559,9 @@
     <string name="bolus_v2_prior_extended_with_end">Another bolus is still running, expected to end at %1$s</string>
     <string name="bolus_v2_notif_channel_name">Bolus progress (V2)</string>
     <string name="bolus_v2_notif_channel_description">Silent progress updates for an active bolus</string>
+    <string name="bolus_v2_service_bolus_running">Bolus delivering: %1$s U</string>
+    <string name="bolus_v2_service_bolus_done">Bolus completed: %1$s U</string>
+    <string name="bolus_v2_service_bolus_done_no_dose">Bolus completed</string>
     <string name="bolus_v2_notif_cancel_confirm_title">Cancel bolus?</string>
     <string name="bolus_v2_notif_cancel_confirm_body">Tap “Confirm cancel” to stop the bolus on the pump.</string>
     <string name="bolus_v2_notif_action_confirm_cancel">Confirm cancel</string>
@@ -602,6 +605,11 @@
     <string name="bolus_v2_percent_immediate_full">Immediate share is 100%, switched back to a standard bolus.</string>
     <string name="bolus_v2_field_duration">Duration in minutes (15–%1$d)</string>
     <string name="bolus_v2_error_negative">Dose cannot be negative.</string>
+    <string name="bolus_v2_dose_invalid_step">%1$s is not a valid value. Use %2$s or %3$s.</string>
+    <string name="bolus_v2_dose_below_min">%1$s is not a valid value. The minimum is %2$s.</string>
+    <string name="bolus_v2_dose_above_max">%1$s is not a valid value. The maximum is %2$s.</string>
+    <string name="bolus_v2_dose_invalid_title">Invalid dose</string>
+    <string name="bolus_v2_preset_dose_blocked_text">Cannot apply preset “%1$s”: %2$s</string>
     <string name="bolus_v2_error_below_min">Dose is below this model\'s minimum.</string>
     <string name="bolus_v2_error_above_max">Dose exceeds this model\'s maximum.</string>
     <string name="bolus_v2_error_extended_total">Extended part is below the configured minimum.</string>

@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.jwoglom.controlx2.R
 import com.pumppan.controlx2.bolus.preset.BolusPreset
 import com.pumppan.controlx2.bolus.preset.BolusPresetSpec
+import com.pumppan.controlx2.bolus.state.BolusDoseRules
 import com.pumppan.controlx2.bolus.state.BolusFlowState
 import com.pumppan.controlx2.bolus.state.BolusForm
 import com.pumppan.controlx2.bolus.state.BolusLimits
@@ -58,6 +59,13 @@ fun BolusPresetEditDialog(
         )
     }
 
+    // 0 U 是「未填写」允许保存；一旦填了量，就必须落在泵的网格与上下限内。
+    val doseCheck = BolusDoseRules.firstInvalid(state.draft(), limits)
+    val doseError = doseCheck
+        ?.takeIf { state.totalMilliunits > 0 }
+        ?.let { BolusDoseRules.toValidationError(it) }
+    val doseBlocking = doseError != null
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.bolus_v2_preset_edit_title)) },
@@ -67,7 +75,7 @@ fun BolusPresetEditDialog(
                 Spacer(Modifier.height(8.dp))
                 BolusShapePanel(
                     state = state,
-                    errors = emptyList(),
+                    errors = listOfNotNull(doseError),
                     ciqEnabled = null,
                     limits = limits,
                     ciqVersion = null,
@@ -86,6 +94,7 @@ fun BolusPresetEditDialog(
         },
         confirmButton = {
             TextButton(
+                enabled = !doseBlocking,
                 onClick = {
                     val extended = state.shape != BolusShape.NORMAL
                     onSave(

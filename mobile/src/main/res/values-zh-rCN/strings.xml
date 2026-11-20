@@ -555,6 +555,9 @@
     <string name="bolus_v2_prior_extended_with_end">另有一笔大剂量在输注，预计 %1$s 结束</string>
     <string name="bolus_v2_notif_channel_name">大剂量进度（V2）</string>
     <string name="bolus_v2_notif_channel_description">静默显示进行中大剂量的进度</string>
+    <string name="bolus_v2_service_bolus_running">大剂量输注中 %1$s U</string>
+    <string name="bolus_v2_service_bolus_done">大剂量已完成 %1$s U</string>
+    <string name="bolus_v2_service_bolus_done_no_dose">大剂量已完成</string>
     <string name="bolus_v2_notif_cancel_confirm_title">取消大剂量？</string>
     <string name="bolus_v2_notif_cancel_confirm_body">点「确认取消」才会停止泵上的输注。</string>
     <string name="bolus_v2_notif_action_confirm_cancel">确认取消</string>
@@ -598,6 +601,11 @@
     <string name="bolus_v2_percent_immediate_full">立即段为 100%，已切回普通大剂量。</string>
     <string name="bolus_v2_field_duration">时长（分钟，15–%1$d）</string>
     <string name="bolus_v2_error_negative">剂量不能为负数。</string>
+    <string name="bolus_v2_dose_invalid_step">%1$s 不是合法数值，请改为 %2$s 或 %3$s</string>
+    <string name="bolus_v2_dose_below_min">%1$s 不是合法数值，最小为 %2$s</string>
+    <string name="bolus_v2_dose_above_max">%1$s 不是合法数值，最大为 %2$s</string>
+    <string name="bolus_v2_dose_invalid_title">剂量不合法</string>
+    <string name="bolus_v2_preset_dose_blocked_text">预设「%1$s」无法应用：%2$s</string>
     <string name="bolus_v2_error_below_min">剂量低于该型号的最小值。</string>
     <string name="bolus_v2_error_above_max">剂量超过该型号的上限。</string>
     <string name="bolus_v2_error_extended_total">延展段低于当前配置的最小值。</string>

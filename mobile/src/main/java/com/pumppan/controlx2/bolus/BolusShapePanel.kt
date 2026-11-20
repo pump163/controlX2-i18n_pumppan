@@ -39,6 +39,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.R
+import com.pumppan.controlx2.bolus.state.BolusDoseCheck
+import com.pumppan.controlx2.bolus.state.BolusDoseIssue
+import com.pumppan.controlx2.bolus.state.BolusDoseRules
+import com.pumppan.controlx2.bolus.state.BolusDraft
 import com.pumppan.controlx2.bolus.state.BolusFlowState
 import com.pumppan.controlx2.bolus.state.BolusForm
 import com.pumppan.controlx2.bolus.state.BolusLimits
@@ -278,7 +282,7 @@ fun BolusShapePanel(
         errors.forEach { error ->
             Spacer(Modifier.height(6.dp))
             Text(
-                text = errorText(error, ciqEnabled, ciqVersion, limits),
+                text = errorText(error, ciqEnabled, ciqVersion, limits, draft = state.draft()),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -367,7 +371,20 @@ internal fun errorText(
     ciqEnabled: Boolean?,
     ciqVersion: CiqVersion? = null,
     limits: BolusLimits = BolusLimits.Default,
-): String = when (error) {
+    draft: BolusDraft? = null,
+): String {
+    if (error == BolusValidationError.INCREMENT_NOT_ALIGNED && draft != null) {
+        val check = BolusDoseRules.firstInvalid(draft, limits)
+        if (check?.issue == BolusDoseIssue.NOT_ALIGNED) {
+            return stringResource(
+                R.string.bolus_v2_dose_invalid_step,
+                BolusDoseRules.format(check.milliunits),
+                BolusDoseRules.format(check.lower),
+                BolusDoseRules.format(check.upper),
+            )
+        }
+    }
+    return when (error) {
     BolusValidationError.NEGATIVE_AMOUNT -> stringResource(R.string.bolus_v2_error_negative)
     BolusValidationError.AMOUNT_BELOW_MINIMUM -> stringResource(R.string.bolus_v2_error_below_min)
     BolusValidationError.AMOUNT_ABOVE_MAXIMUM -> stringResource(R.string.bolus_v2_error_above_max)
@@ -389,6 +406,7 @@ internal fun errorText(
         stringResource(R.string.bolus_v2_error_immediate_leg_running)
     BolusValidationError.EXTENDED_RUNNING_REQUIRES_NORMAL ->
         stringResource(R.string.bolus_v2_error_extended_running)
+    }
 }
 
 /** 数值字段：模型存整型 milliunits，输入按配置的步进量化，显示位数随步进自适应。 */
@@ -510,6 +528,34 @@ private fun doseDecimals(increment: Int): Int {
  */
 internal fun formatDose(milliunits: Int, increment: Int): String =
     String.format(Locale.US, "%.${doseDecimals(increment)}f", milliunits / 1000.0)
+
+/** 统一剂量判定的展示文案：非法值 + 最近的合法值，不自动替换用户输入。 */
+@Composable
+internal fun doseCheckText(check: BolusDoseCheck, increment: Int): String {
+    val actual = formatDose(check.milliunits, increment)
+    return when (check.issue) {
+        BolusDoseIssue.NOT_ALIGNED -> stringResource(
+            R.string.bolus_v2_dose_invalid_step,
+            actual,
+            formatDose(check.lower, increment),
+            formatDose(check.upper, increment),
+        )
+
+        BolusDoseIssue.BELOW_MINIMUM, BolusDoseIssue.NEGATIVE -> stringResource(
+            R.string.bolus_v2_dose_below_min,
+            actual,
+            formatDose(check.lower, increment),
+        )
+
+        BolusDoseIssue.ABOVE_MAXIMUM -> stringResource(
+            R.string.bolus_v2_dose_above_max,
+            actual,
+            formatDose(check.upper, increment),
+        )
+
+        null -> ""
+    }
+}
 
 private fun formatScaled(value: Int, scale: Int, increment: Int): String {
     if (scale == 1000) return formatDose(value, increment)

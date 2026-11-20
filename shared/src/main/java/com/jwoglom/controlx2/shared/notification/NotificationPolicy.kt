@@ -41,6 +41,8 @@ data class NotificationThresholds(
 data class ServiceNotificationPolicy(
     val titleKey: String = "notification_service_title",
     val textKey: String = "notification_service_text",
+    /** 大剂量终态副标题在常驻通知上停留的时长；0 = 不显示。 */
+    val bolusStatusTtlMs: Long = 30_000L,
 )
 
  /** 解析诊断；与 QueryPolicyLoader 一样，坏字段不阻断启动。 */

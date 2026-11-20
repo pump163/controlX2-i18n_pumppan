@@ -73,6 +73,10 @@ data class PumppanBolusSnapshot(
     val awaitingCancelConfirm: Boolean,
     /** UNKNOWN 下用户已点「我已核对」：只停止升级，仍保留通知直到拿到确认 / 终态。 */
     val unknownAcknowledged: Boolean = false,
+    /** 本次是否含立即段（纯方波为 false）。 */
+    val hasImmediateLeg: Boolean = true,
+    /** 延展段是否真的在跑；用于渲染「延后段正在输注」专项文案。 */
+    val extendedRunning: Boolean = false,
 )
 
 /**
@@ -95,10 +99,13 @@ internal fun PumppanBolusSnapshot.toContent(outcome: BolusOutcome): BolusNotific
     val deliveryForContent = BolusDelivery(
         state = phase,
         bolusId = bolusId,
-        hasImmediateLeg = true,
+        hasImmediateLeg = hasImmediateLeg,
         startedAtMillis = null,
         expectedEndAtMillis = null,
         lastEvidenceAtMillis = 0L,
+        // 合成快照只服务于文案：把「延展在跑」翻译成 BolusDelivery 的判据，
+        // 不要用 expectedEndAtMillis（它只是展示值，不是运行证据）。
+        immediateLegDoneAtMillis = if (extendedRunning) 0L else null,
         finishedAtMillis = if (terminal) 0L else null,
     )
     return contentFor(
@@ -145,6 +152,9 @@ class PumppanBolusNotifier(
 
     private var dismissedBolusId: Int? = null
     private var terminalShown = false
+
+    /** 普通/向导终态已写入常驻副标题的 bolusId；避免每次刷新重置 30 秒计时。 */
+    private var serviceTerminalBolusId: Int? = null
 
     /** UNKNOWN 已点「我已核对」的 bolusId；换会话或拿到终态即清空。 */
     private var unknownAcknowledgedBolusId: Int? = null
@@ -270,6 +280,7 @@ class PumppanBolusNotifier(
             hasPosted = false
             lastSnapshot = null
             clinical.clear()
+            BolusServiceNotice.setActive(null)
             cancelNotification()
             return
         }
@@ -281,6 +292,7 @@ class PumppanBolusNotifier(
             unknownAcknowledgedBolusId = null
             lastSnapshot = null
             clinical.clear()
+            BolusServiceNotice.setActive(null)
             // UNKNOWN 闩锁一旦没有对应会话，必须撤掉，不能留下永久通知。
             if (!terminalShown || previousPhase == BolusDeliveryState.UNKNOWN) {
                 cancelNotification()
@@ -294,9 +306,29 @@ class PumppanBolusNotifier(
             armedCancelBolusId = null
             hasPosted = false
             lastSnapshot = null
+            BolusServiceNotice.setActive(null)
             cancelNotification()
             return
         }
+
+        // 普通大剂量 / 向导的成功终态：不依赖 3001 是否启用，统一撤掉 3001 并写入常驻副标题。
+        // 延展（双波延展段、纯方波）继续走 3001，并在策略 TTL 后自动关闭。
+        if (current.isFinished && outcome() == BolusOutcome.Success && !current.hasExtendedSession()) {
+            if (current.bolusId != serviceTerminalBolusId) {
+                serviceTerminalBolusId = current.bolusId ?: -1
+                BolusServiceNotice.setActive(null)
+                cancelNotification()
+                BolusServiceNotice.showTerminal(
+                    serviceDoneText(current),
+                    NotificationPolicyLoader.current().service.bolusStatusTtlMs,
+                )
+                lastSnapshot = null
+                hasPosted = false
+                terminalShown = true
+            }
+            return
+        }
+        if (!current.isFinished) serviceTerminalBolusId = null
 
         // 策略驱动：进度与「未知」分属两个 key，分别可被配置关闭。
         val policy = NotificationPolicyLoader.current()
@@ -310,6 +342,7 @@ class PumppanBolusNotifier(
             unknownAcknowledgedBolusId = null
             hasPosted = false
             lastSnapshot = null
+            BolusServiceNotice.setActive(null)
             cancelNotification()
             return
         }
@@ -355,6 +388,8 @@ class PumppanBolusNotifier(
             unknownAcknowledged = current.state == BolusDeliveryState.UNKNOWN &&
                 current.bolusId != null &&
                 current.bolusId == unknownAcknowledgedBolusId,
+            hasImmediateLeg = current.hasImmediateLeg,
+            extendedRunning = current.isExtendedRunning,
         )
 
         if (snapshot == lastSnapshot && outcome() == lastOutcome) {
@@ -373,6 +408,7 @@ class PumppanBolusNotifier(
             return
         }
 
+        // 走到这里的终态只可能是延展会话：保留 3001，由 timeoutAfter 在策略 TTL 后自动关闭。
         try {
             post(snapshot, content, current)
         } catch (e: Exception) {
@@ -387,8 +423,21 @@ class PumppanBolusNotifier(
         if (terminal) {
             terminalShown = true
             armedCancelBolusId = null
+            BolusServiceNotice.setActive(null)
+        } else {
+            BolusServiceNotice.setActive(
+                snapshot.doseText?.let { appContext.getString(R.string.bolus_v2_service_bolus_running, it) }
+            )
         }
     }
+
+    /** 有延展事实（双波或纯方波）才把终态留在 3001。 */
+    private fun BolusDelivery.hasExtendedSession(): Boolean =
+        extendedMilliunits != null || !hasImmediateLeg
+
+    private fun serviceDoneText(current: BolusDelivery): String =
+        doseTextFor(current)?.let { appContext.getString(R.string.bolus_v2_service_bolus_done, it) }
+            ?: appContext.getString(R.string.bolus_v2_service_bolus_done_no_dose)
 
     private fun post(
         snapshot: PumppanBolusSnapshot,

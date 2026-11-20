@@ -48,6 +48,8 @@ import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBReques
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentEGVGuiDataRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ExtendedBolusStatusRequest
+import com.pumppan.controlx2.bolus.state.BolusDoseRules
+import com.pumppan.controlx2.bolus.state.BolusDoseSegment
 import com.pumppan.controlx2.bolus.state.BolusFlowState
 import com.pumppan.controlx2.bolus.state.BolusFlowStep
 import com.pumppan.controlx2.bolus.state.BolusLimits
@@ -646,7 +648,10 @@ private fun WizardResultPage(
     val increment = limits.bolusIncrementMilliunits
     val suggested = result.totalMilliunits
     val actual = actualTotalMilliunits
-    val deliverable = actual > 0
+    // 建议剂量本身也可能落在网格外（计算器只保证毫单位整型，不做步进量化）。
+    // 未改写时同样要拦，否则「下一步」会把 1.99 带进后续流程。
+    val actualDoseCheck = BolusDoseRules.check(actual, BolusDoseSegment.TOTAL, limits)
+    val deliverable = actual > 0 && actualDoseCheck.isValid
     val editedValid = editedField.status == WizardFieldStatus.EMPTY ||
         editedField.status == WizardFieldStatus.VALID
 
@@ -796,6 +801,8 @@ private fun WizardResultPage(
             Text(
                 if (editedField.status == WizardFieldStatus.INVALID) {
                     doseHint(editedField, limits)
+                } else if (!actualDoseCheck.isValid) {
+                    doseCheckText(actualDoseCheck, increment)
                 } else {
                     stringResource(R.string.bolus_v2_wizard_actual_hint)
                 },
@@ -1102,24 +1109,27 @@ private fun timeText(atMillis: Long?): String {
 
 /** 只陈述事实的剂量错误提示：不说「看起来像什么」，也不替用户取整。 */
 @Composable
-private fun doseHint(field: WizardField, limits: BolusLimits): String = when (field.issue) {
-    WizardFieldIssue.NOT_ALIGNED -> stringResource(
-        R.string.bolus_v2_wizard_error_aligned,
-        formatDose(limits.bolusIncrementMilliunits, limits.bolusIncrementMilliunits),
-    )
+private fun doseHint(field: WizardField, limits: BolusLimits): String {
+    field.doseCheck?.let { return doseCheckText(it, limits.bolusIncrementMilliunits) }
+    return when (field.issue) {
+        WizardFieldIssue.NOT_ALIGNED -> stringResource(
+            R.string.bolus_v2_wizard_error_aligned,
+            formatDose(limits.bolusIncrementMilliunits, limits.bolusIncrementMilliunits),
+        )
 
-    WizardFieldIssue.BELOW_MIN -> stringResource(
-        R.string.bolus_v2_wizard_error_below,
-        formatDose(limits.minBolusMilliunits, limits.bolusIncrementMilliunits),
-    )
+        WizardFieldIssue.BELOW_MIN -> stringResource(
+            R.string.bolus_v2_wizard_error_below,
+            formatDose(limits.minBolusMilliunits, limits.bolusIncrementMilliunits),
+        )
 
-    WizardFieldIssue.ABOVE_MAX -> stringResource(
-        R.string.bolus_v2_wizard_error_above,
-        formatDose(limits.maxBolusMilliunits, limits.bolusIncrementMilliunits),
-    )
+        WizardFieldIssue.ABOVE_MAX -> stringResource(
+            R.string.bolus_v2_wizard_error_above,
+            formatDose(limits.maxBolusMilliunits, limits.bolusIncrementMilliunits),
+        )
 
-    WizardFieldIssue.DECIMAL_NOT_ALLOWED, WizardFieldIssue.NOT_A_NUMBER, null ->
-        stringResource(R.string.bolus_v2_wizard_error_number)
+        WizardFieldIssue.DECIMAL_NOT_ALLOWED, WizardFieldIssue.NOT_A_NUMBER, null ->
+            stringResource(R.string.bolus_v2_wizard_error_number)
+    }
 }
 
 /** 碳水比按 g/U 显示，整数时不带小数尾巴（10 g/U 而不是 10.00 g/U）。 */

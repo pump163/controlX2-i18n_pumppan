@@ -33,7 +33,7 @@ class BolusFlowStateTest {
 
     @Test
     fun advance_invalidDoseStaysOnShapeStep() {
-        val shape = BolusFlowState(step = BolusFlowStep.SHAPE, nowMilliunits = 25)
+        val shape = BolusFlowState(step = BolusFlowStep.SHAPE, nowMilliunits = 0)
 
         val result = shape.advance(ciqEnabled = null)
         assertTrue(result is BolusAdvance.Invalid)
@@ -43,7 +43,7 @@ class BolusFlowStateTest {
         )
         // 状态不可变：原对象仍停在剂量步，草稿值未被清空。
         assertEquals(BolusFlowStep.SHAPE, shape.step)
-        assertEquals(25, shape.nowMilliunits)
+        assertEquals(0, shape.nowMilliunits)
     }
 
     @Test
@@ -151,7 +151,7 @@ class BolusFlowStateTest {
         val tiers = listOf(
             "X2(50)" to BolusLimits.forModel(KnownDeviceModel.TSLIM_X2),
             "Mobi(50)" to BolusLimits.forModel(KnownDeviceModel.MOBI),
-            "unknown(25)" to BolusLimits.forModel(null),
+            "unknown(50)" to BolusLimits.forModel(null),
             "old-pump(10)" to BolusLimits(bolusIncrementMilliunits = 10),
         )
         for ((name, limits) in tiers) {

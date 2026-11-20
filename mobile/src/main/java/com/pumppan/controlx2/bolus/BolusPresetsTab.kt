@@ -35,6 +35,7 @@ import com.pumppan.controlx2.bolus.preset.BolusPresetSaveResult
 import com.pumppan.controlx2.bolus.preset.BolusPresetSpec
 import com.pumppan.controlx2.bolus.preset.BolusPresetStore
 import com.pumppan.controlx2.bolus.preset.toggleSelection
+import com.pumppan.controlx2.bolus.state.BolusDoseCheck
 import com.pumppan.controlx2.bolus.state.BolusLimits
 import com.pumppan.controlx2.bolus.state.canStartRemoteExtended
 import kotlinx.coroutines.launch
@@ -68,6 +69,8 @@ fun BolusPresetsTab(
     var deletingPreset by remember { mutableStateOf<BolusPreset?>(null) }
     // 「应用」能力闸门：条目本身照常可编辑/可选中，只在用出去的那一刻拦。
     var blockedPreset by remember { mutableStateOf<BolusPreset?>(null) }
+    // 旧数据 / 向导回存的预设可能带非网格剂量；应用前先拦，避免直接落到确认页。
+    var blockedDosePreset by remember { mutableStateOf<Pair<BolusPreset, BolusDoseCheck>?>(null) }
     LaunchedEffect(store) { presets = store.list() }
 
     val presetErrorText: String? = when (presetError) {
@@ -173,9 +176,14 @@ fun BolusPresetsTab(
                                 // 型号不支持远程发起延展：不置灰条目，只在「应用」时拦下并给两个出口。
                                 blockedPreset = preset
                             } else {
-                                // 应用：交出预填草稿（直接定位到确认页），由上层切标签并打开流程。
-                                selectedPresetId = null
-                                onApply(preset)
+                                val doseCheck = preset.doseCheck(limits)
+                                if (doseCheck != null) {
+                                    blockedDosePreset = preset to doseCheck
+                                } else {
+                                    // 应用：交出预填草稿（直接定位到确认页），由上层切标签并打开流程。
+                                    selectedPresetId = null
+                                    onApply(preset)
+                                }
                             }
                         }
                     },
@@ -260,6 +268,28 @@ fun BolusPresetsTab(
             dismissButton = {
                 TextButton(onClick = { blockedPreset = null }) {
                     Text(stringResource(R.string.profile_cancel))
+                }
+            },
+        )
+    }
+
+    // 剂量不在泵的网格/上下限内：旧数据或向导回存值，应用前拦下并给出最近合法值。
+    blockedDosePreset?.let { (preset, check) ->
+        AlertDialog(
+            onDismissRequest = { blockedDosePreset = null },
+            title = { Text(stringResource(R.string.bolus_v2_dose_invalid_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.bolus_v2_preset_dose_blocked_text,
+                        preset.name,
+                        doseCheckText(check, limits.bolusIncrementMilliunits),
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { blockedDosePreset = null }) {
+                    Text(stringResource(android.R.string.ok))
                 }
             },
         )

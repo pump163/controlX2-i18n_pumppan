@@ -106,10 +106,18 @@ fun BolusFlowScreen(
     val runningDelivery = BolusRuntime.coordinator?.sessionState?.value
     // 有效上限（机型档案 + 泵侧 Max Bolus 缓存）由 BolusV2Section 统一注入；
     // 本页不再单独 observe / 查询，三个入口共用同一来源。
+    // 输入页与确认页都要跑同一套判定：预设/草稿恢复可能直接落到 CONFIRM，
+    // 不能因为跳过了 SHAPE 就没有步进校验。上限仍留给既有「继续」路径，不在这里改变。
+    val confirmErrors = if (state.step == BolusFlowStep.CONFIRM) {
+        state.validationErrors(ciqEnabled, limits, ciqVersion, runningDelivery)
+            .filter { it != BolusValidationError.AMOUNT_ABOVE_MAXIMUM }
+    } else {
+        emptyList()
+    }
     val errors = if (state.step == BolusFlowStep.SHAPE) {
         state.validationErrors(ciqEnabled, limits, ciqVersion, runningDelivery)
     } else {
-        emptyList()
+        confirmErrors
     }
     val overMaxBolus = state.step == BolusFlowStep.CONFIRM &&
         state.totalMilliunits > limits.maxBolusMilliunits
@@ -159,7 +167,8 @@ fun BolusFlowScreen(
     // 小总量变形（立即段不足一步 → 实际只发纯方波）需用户确认后才进确认页。
     var smallImmediateConfirm by remember { mutableStateOf(false) }
     val sendErrorText: String? =
-        sendErrors.firstOrNull()?.let { errorText(it, ciqEnabled, ciqVersion, limits) }
+        confirmErrors.firstOrNull()?.let { errorText(it, ciqEnabled, ciqVersion, limits, state.draft()) }
+            ?: sendErrors.firstOrNull()?.let { errorText(it, ciqEnabled, ciqVersion, limits, state.draft()) }
             ?: sendFailureRes?.let { stringResource(it) }
 
     // 发送前二次校验：即使按钮被绕过，也必须在 BolusSender 里再查一次能力。
@@ -339,7 +348,7 @@ fun BolusFlowScreen(
                     maxBolusText = formatDose(limits.maxBolusMilliunits, limits.bolusIncrementMilliunits),
                     inProgressHint = inProgressHint,
                     errorText = sendErrorText,
-                    deliverEnabled = pendingPlan == null && !overMaxBolus,
+                    deliverEnabled = pendingPlan == null && !overMaxBolus && confirmErrors.isEmpty(),
                     onDeliver = deliver,
                     onBack = { onStateChange(state.back()) },
                     showActions = false,
@@ -416,7 +425,7 @@ fun BolusFlowScreen(
                     }
                     Button(
                         onClick = deliver,
-                        enabled = pendingPlan == null,
+                        enabled = pendingPlan == null && confirmErrors.isEmpty(),
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(

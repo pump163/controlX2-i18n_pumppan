@@ -1,5 +1,8 @@
 package com.pumppan.controlx2.bolus.preset
 
+import com.pumppan.controlx2.bolus.state.BolusDoseCheck
+import com.pumppan.controlx2.bolus.state.BolusDoseRules
+import com.pumppan.controlx2.bolus.state.BolusDraft
 import com.pumppan.controlx2.bolus.state.BolusFlowState
 import com.pumppan.controlx2.bolus.state.BolusFlowStep
 import com.pumppan.controlx2.bolus.state.BolusForm
@@ -20,6 +23,21 @@ data class BolusPresetSpec(
     val durationMinutes: Int,
 ) {
     val extendedEnabled: Boolean get() = laterMilliunits > 0
+
+    /** 统一剂量判定：旧数据可能落在泵的网格外，保存/应用前都要过这一关。 */
+    fun doseCheck(limits: BolusLimits = BolusLimits.Default): BolusDoseCheck? =
+        BolusDoseRules.firstInvalid(
+            BolusDraft(
+                nowMilliunits = immediateMilliunits,
+                laterMilliunits = laterMilliunits,
+                extendedSeconds = durationMinutes * 60,
+                shape = if (extendedEnabled) BolusShape.DUAL else BolusShape.NORMAL,
+            ),
+            limits,
+        )
+
+    fun isDoseValid(limits: BolusLimits = BolusLimits.Default): Boolean =
+        doseCheck(limits) == null
 
     companion object {
         /** 从草稿取值：普通形状延后段恒为 0。 */
@@ -57,6 +75,13 @@ data class BolusPreset(
 
     fun spec(): BolusPresetSpec =
         BolusPresetSpec(immediateMilliunits, laterMilliunits, durationMinutes)
+
+    /** 同 [BolusPresetSpec.doseCheck]：整条预设（含延后段）必须落在泵的网格与上下限内。 */
+    fun doseCheck(limits: BolusLimits = BolusLimits.Default): BolusDoseCheck? =
+        spec().doseCheck(limits)
+
+    fun isDoseValid(limits: BolusLimits = BolusLimits.Default): Boolean =
+        doseCheck(limits) == null
 
     /** 是否已设置数值：预设页「新建」刚建出的空条目为 false（0 U，不允许应用）。 */
     val isConfigured: Boolean get() = totalMilliunits > 0

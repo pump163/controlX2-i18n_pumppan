@@ -69,6 +69,7 @@ import com.jwoglom.controlx2.shared.util.triggerAppReload
 import com.jwoglom.controlx2.shared.util.unregisterAppReloadShutdownHook
 import com.jwoglom.controlx2.util.AppVersionCheck
 import com.pumppan.controlx2.bolus.BolusRouter
+import com.pumppan.controlx2.bolus.BolusServiceNotice
 import com.pumppan.controlx2.bolus.state.BolusControllerMode
 import com.jwoglom.pumpx2.pump.PumpState
 import com.jwoglom.pumpx2.pump.messages.bluetooth.Characteristic
@@ -210,6 +211,8 @@ class CommService : Service(), CommServiceCallbacks {
 
     override fun onCreate() {
         super.onCreate()
+        // 大剂量会话的「输注中 / 已完成」副标题由进程内桥驱动常驻通知重建。
+        BolusServiceNotice.onChange = { updateNotification(null) }
 
         // Timber already set in up MUA, but for good measure:
         setupTimber("MWC",
@@ -1018,6 +1021,7 @@ class CommService : Service(), CommServiceCallbacks {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (BolusServiceNotice.onChange != null) BolusServiceNotice.onChange = null
         com.jwoglom.controlx2.shared.diag.DiagMonitor.onServiceEvent("SERVICE_DESTROY") // DIAG-TEMP
         unregisterAppReloadShutdownHook(appReloadShutdownHook)
         stopQueryObservation()
@@ -1060,9 +1064,26 @@ class CommService : Service(), CommServiceCallbacks {
             notificationChannelId
         )
 
+        val bolusSubtitle = BolusServiceNotice.subtitle()
+
+        // 临时基础率只有 Mobi 能远程操作（X2 控制页只能看），X2 上不显示按钮
+        val canTempRate = canControlPump(
+            Prefs(applicationContext).pumpModelName()?.let { determinePumpModel(it) },
+            Capability.SET_TEMP_RATE,
+            SetTempRateRequest::class.java
+        )
+        val showBolusAction = Prefs(applicationContext).showBolusNotificationButton() &&
+            !BolusServiceNotice.hideBolusAction()
+        val showTempRateAction = Prefs(applicationContext).showTempRateNotificationButton() && canTempRate
+        val hasAction = showBolusAction || showTempRateAction
+
         builder
             .setContentTitle(getString(R.string.notification_service_title))
-            .setContentText(getString(R.string.notification_service_text))
+            // 有动作按钮时 MIUI 会把正文折进展开区，正文只在无按钮或有大剂量状态时保留。
+            .setContentText(
+                bolusSubtitle
+                    ?: if (hasAction) null else getString(R.string.notification_service_text)
+            )
             .setContentIntent(pendingIntent)
             .setSmallIcon(IconCompat.createWithResource(this, R.drawable.pump_notif_1d))
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -1078,19 +1099,13 @@ class CommService : Service(), CommServiceCallbacks {
         // Optional quick-action buttons that deep-link into the bolus / temp-rate
         // entry screens (issue #152). Each is gated by its own preference and reuses
         // MainActivity's exported ACTION_OPEN_* deep links.
-        if (Prefs(applicationContext).showBolusNotificationButton()) {
+        if (showBolusAction) {
             builder.addAction(
                 R.drawable.bolus_icon, getString(R.string.dashboard_bolus),
                 openActivityAction(MainActivity.ACTION_OPEN_BOLUS, 2010)
             )
         }
-        // 临时基础率只有 Mobi 能远程操作（X2 控制页只能看），X2 上不显示按钮
-        val canTempRate = canControlPump(
-            Prefs(applicationContext).pumpModelName()?.let { determinePumpModel(it) },
-            Capability.SET_TEMP_RATE,
-            SetTempRateRequest::class.java
-        )
-        if (Prefs(applicationContext).showTempRateNotificationButton() && canTempRate) {
+        if (showTempRateAction) {
             builder.addAction(
                 R.drawable.bolus_icon_secondary, getString(R.string.temp_basal_temp_rate),
                 openActivityAction(MainActivity.ACTION_OPEN_TEMP_RATE, 2011)
