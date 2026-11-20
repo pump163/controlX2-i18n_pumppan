@@ -23,12 +23,13 @@ import java.util.Locale
  * - 始终带「取消预约」动作，锁屏也能用；
  * - 点通知只回 App 的定时页，**不把点通知等同于确认**。
  *
- * 先做最小版本：文案随状态切换 + 直接取消。确认按钮、锁屏发声等后续再加。
+ * 先做最小版本：文案随状态切换 + 直接取消；到点发声等后续再补。
  */
 object ScheduledBolusNotifications {
 
     // 旧通道 `scheduled_bolus` 实测在部分 ROM 上不展示，改用登记过的定时进度通道。
-    // LOW：不响不震，但保留展开样式和动作按钮；后续“锁定时发声”走独立临床通道。
+    // LOW：不响不震，但保留展开样式和动作按钮。整条链只用这一条独立通知，
+    // 状态变化时原地切换文案与可用动作；当前先做最小实现（文案 + 取消）。
     const val CHANNEL_ID = NotificationRegistry.SCHEDULED_PROGRESS_CHANNEL_ID
     const val NOTIFICATION_ID = NotificationRegistry.SCHEDULED_CHAIN_NOTIFICATION_ID
 

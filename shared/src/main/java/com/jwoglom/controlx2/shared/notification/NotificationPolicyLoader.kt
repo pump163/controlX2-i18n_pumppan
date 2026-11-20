@@ -149,15 +149,7 @@ object NotificationPolicyLoader {
 
     private fun parseService(obj: JSONObject?, diag: Diag): ServiceNotificationPolicy {
         val defaults = NotificationRegistry.DEFAULT_SERVICE
-        val title = readString(
-            obj, "titleKey", defaults.titleKey, diag, "service.titleKey",
-        )
-        val text = readString(
-            obj, "textKey", defaults.textKey, diag, "service.textKey",
-        )
         return ServiceNotificationPolicy(
-            titleKey = title,
-            textKey = text,
             bolusStatusTtlMs = readLong(
                 obj, "bolusStatusTtlMs", defaults.bolusStatusTtlMs, 0L, 600_000L,
                 diag, "service.bolusStatusTtlMs",
@@ -179,31 +171,9 @@ object NotificationPolicyLoader {
             diag.rejected += "thresholds.criticalUnknownMs<warnUnknownMs"
             critical = warn
         }
-        var dueGrace = readLong(
-            obj, "dueGraceMs", d.dueGraceMs, 0L, 600_000L,
-            diag, "thresholds.dueGraceMs",
-        )
-        var dueCritical = readLong(
-            obj, "dueCriticalMs", d.dueCriticalMs, 0L, 3_600_000L,
-            diag, "thresholds.dueCriticalMs",
-        )
-        if (dueCritical < dueGrace) {
-            diag.rejected += "thresholds.dueCriticalMs<dueGraceMs"
-            dueCritical = dueGrace
-        }
         return NotificationThresholds(
             warnUnknownMs = warn,
             criticalUnknownMs = critical,
-            clinicalRepeatMs = readLong(
-                obj, "clinicalRepeatMs", d.clinicalRepeatMs, 1_000L, 3_600_000L,
-                diag, "thresholds.clinicalRepeatMs",
-            ),
-            maxClinicalRepeats = readInt(
-                obj, "maxClinicalRepeats", d.maxClinicalRepeats, 1, 10,
-                diag, "thresholds.maxClinicalRepeats",
-            ),
-            dueGraceMs = dueGrace,
-            dueCriticalMs = dueCritical,
             terminalTtlMs = readLong(
                 obj, "terminalTtlMs", d.terminalTtlMs, 0L, 86_400_000L,
                 diag, "thresholds.terminalTtlMs",
@@ -319,22 +289,6 @@ object NotificationPolicyLoader {
                 obj, "criticalUnknownMs", base.criticalUnknownMs, 1_000L, 3_600_000L,
                 diag, "$path.criticalUnknownMs",
             ),
-            repeatMs = readNullableLong(
-                obj, "repeatMs", base.repeatMs, 1_000L, 3_600_000L,
-                diag, "$path.repeatMs",
-            ),
-            maxRepeats = readNullableInt(
-                obj, "maxRepeats", base.maxRepeats, 1, 10,
-                diag, "$path.maxRepeats",
-            ),
-            dueGraceMs = readNullableLong(
-                obj, "dueGraceMs", base.dueGraceMs, 0L, 600_000L,
-                diag, "$path.dueGraceMs",
-            ),
-            dueCriticalMs = readNullableLong(
-                obj, "dueCriticalMs", base.dueCriticalMs, 0L, 3_600_000L,
-                diag, "$path.dueCriticalMs",
-            ),
             textKey = readStringOrNull(obj, "textKey", base.textKey, diag, "$path.textKey"),
             actions = parseActions(obj, base.actions, diag, path),
         )
@@ -417,25 +371,6 @@ object NotificationPolicyLoader {
         entries = NotificationRegistry.DEFAULT_ENTRIES,
         diagnostics = NotificationPolicyDiagnostics(),
     )
-
-    private fun readString(
-        obj: JSONObject?,
-        key: String,
-        default: String,
-        diag: Diag,
-        path: String,
-    ): String {
-        if (obj == null || !obj.has(key)) {
-            diag.missingKeys += path
-            return default
-        }
-        val raw = obj.optString(key, "")
-        if (raw.isBlank()) {
-            diag.typeMismatch += "$path=blank"
-            return default
-        }
-        return raw
-    }
 
     private fun readStringOrNull(
         obj: JSONObject,
@@ -539,33 +474,6 @@ object NotificationPolicyLoader {
             diag.missingKeys += path
             return default
         }
-        val raw = obj.opt(key)
-        val value = when (raw) {
-            is Number -> raw.toInt()
-            is String -> raw.toIntOrNull()
-            else -> null
-        }
-        if (value == null) {
-            diag.typeMismatch += path
-            return default
-        }
-        if (value !in min..max) {
-            diag.rejected += "$path=$value out of [$min,$max]"
-            return value.coerceIn(min, max)
-        }
-        return value
-    }
-
-    private fun readNullableInt(
-        obj: JSONObject,
-        key: String,
-        default: Int?,
-        min: Int,
-        max: Int,
-        diag: Diag,
-        path: String,
-    ): Int? {
-        if (!obj.has(key)) return default
         val raw = obj.opt(key)
         val value = when (raw) {
             is Number -> raw.toInt()

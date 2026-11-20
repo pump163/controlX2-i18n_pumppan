@@ -14,11 +14,14 @@ object NotificationRegistry {
     // 快捷按钮虽然已经 addAction 也点不出来。通道重要级别创建后不可改，
     // 因此升到 v3 并用 LOW：仍然不响不震，但保留展开与动作按钮。
     const val SERVICE_CHANNEL_ID = "controlx2.service.v3"
+    /** 旧 v2 服务通道：已被 v3 取代，启动时删除。 */
+    const val LEGACY_SERVICE_CHANNEL_ID = "controlx2.service.v2"
     const val CLIENT_SERVICE_CHANNEL_ID = "ControlX2 Client Service"
+    /** 旧上游服务通道：手机端已无创建点，启动时删除；手表端是另一个包，不受影响。 */
     const val LEGACY_BACKGROUND_CHANNEL_ID = "ControlX2 Background Notification"
     const val BOLUS_LEGACY_CHANNEL_ID = "Confirm Bolus"
     const val BOLUS_PROGRESS_CHANNEL_ID = "pumppan_bolus_v2"
-    /** 旧定时链通道：实测没有起到通知作用，不迁移、不兼容；新链用 SCHEDULED_PROGRESS_CHANNEL_ID。 */
+    /** 旧定时链通道：实测没有起到通知作用，已无创建点；启动时删除，新链用 SCHEDULED_PROGRESS_CHANNEL_ID。 */
     const val LEGACY_SCHEDULED_BOLUS_CHANNEL_ID = "scheduled_bolus"
     const val APP_UPDATE_CHANNEL_ID = "ControlX2 App Updates"
 
@@ -35,19 +38,16 @@ object NotificationRegistry {
     const val APP_UPDATE_NOTIFICATION_ID = 100
     const val BOLUS_V2_NOTIFICATION_ID = 3001
     const val SCHEDULED_CHAIN_NOTIFICATION_ID = 4102
-    const val SCHEDULED_DUE_NOTIFICATION_ID_BASE = 4300
 
-    // ---- P1 预留 ID：与 3001 / 4102 / 4300+ 不冲突 ----
+    // ---- P1 预留 ID：与 3001 / 4102 不冲突 ----
     const val BOLUS_CLINICAL_NOTIFICATION_ID = 3100
 
     // ---- 策略 key ----
-    const val KEY_SERVICE_FOREGROUND = "service.foreground"
     const val KEY_CONNECTION_ALERT = "connection.alert"
     const val KEY_BOLUS_PROGRESS = "bolus.progress"
     const val KEY_BOLUS_FAILURE = "bolus.failure"
     const val KEY_BOLUS_UNKNOWN = "bolus.unknown"
     const val KEY_SCHEDULED_PROGRESS = "scheduled.progress"
-    const val KEY_SCHEDULED_DUE = "scheduled.due"
     const val KEY_UPDATE_APP = "update.app"
     const val KEY_MAINTENANCE = "maintenance"
     const val KEY_NOISE_QUERY = "noise.query"
@@ -61,20 +61,6 @@ object NotificationRegistry {
      * 新增通知必须同时在这里登记 key，不能只往 JSON 里塞。
      */
     val DEFAULT_ENTRIES: Map<String, NotificationSpec> = linkedMapOf(
-        KEY_SERVICE_FOREGROUND to NotificationSpec(
-            key = KEY_SERVICE_FOREGROUND,
-            family = NotificationFamily.SERVICE,
-            level = NotificationLevel.L0,
-            enabled = true,
-            interrupt = NotificationInterrupt.NONE,
-            terminalTtlMs = 0L,
-            textKey = DEFAULT_SERVICE.textKey,
-            actions = setOf(
-                NotificationAction.OPEN_APP,
-                NotificationAction.OPEN_BOLUS,
-                NotificationAction.OPEN_TEMP_RATE,
-            ),
-        ),
         KEY_CONNECTION_ALERT to NotificationSpec(
             key = KEY_CONNECTION_ALERT,
             family = NotificationFamily.GENERAL,
@@ -136,20 +122,6 @@ object NotificationRegistry {
                 NotificationAction.OPEN_APP,
                 NotificationAction.OPEN_SCHEDULED,
                 NotificationAction.CANCEL_BOLUS,
-            ),
-        ),
-        KEY_SCHEDULED_DUE to NotificationSpec(
-            key = KEY_SCHEDULED_DUE,
-            family = NotificationFamily.PROGRESS,
-            level = NotificationLevel.L1,
-            enabled = true,
-            interrupt = NotificationInterrupt.ALERT_ONCE,
-            terminalTtlMs = 600_000L,
-            dueGraceMs = 60_000L,
-            dueCriticalMs = 300_000L,
-            actions = setOf(
-                NotificationAction.OPEN_APP,
-                NotificationAction.OPEN_SCHEDULED,
             ),
         ),
         KEY_UPDATE_APP to NotificationSpec(

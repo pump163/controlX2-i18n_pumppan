@@ -18,10 +18,6 @@ data class NotificationSpec(
     val terminalTtlMs: Long? = null,
     val warnUnknownMs: Long? = null,
     val criticalUnknownMs: Long? = null,
-    val repeatMs: Long? = null,
-    val maxRepeats: Int? = null,
-    val dueGraceMs: Long? = null,
-    val dueCriticalMs: Long? = null,
     val textKey: String? = null,
     val actions: Set<NotificationAction> = emptySet(),
 )
@@ -30,17 +26,11 @@ data class NotificationSpec(
 data class NotificationThresholds(
     val warnUnknownMs: Long = 60_000L,
     val criticalUnknownMs: Long = 180_000L,
-    val clinicalRepeatMs: Long = 60_000L,
-    val maxClinicalRepeats: Int = 3,
-    val dueGraceMs: Long = 60_000L,
-    val dueCriticalMs: Long = 300_000L,
     val terminalTtlMs: Long = 600_000L,
 )
 
-/** 常驻通知的文案 key；文案本身仍在 strings.xml。 */
+/** 常驻通知里由 policy 驱动的行为值。 */
 data class ServiceNotificationPolicy(
-    val titleKey: String = "notification_service_title",
-    val textKey: String = "notification_service_text",
     /** 大剂量终态副标题在常驻通知上停留的时长；0 = 不显示。 */
     val bolusStatusTtlMs: Long = 30_000L,
 )
@@ -76,10 +66,6 @@ data class NotificationPolicy(
         return thresholds.copy(
             warnUnknownMs = spec.warnUnknownMs ?: thresholds.warnUnknownMs,
             criticalUnknownMs = spec.criticalUnknownMs ?: thresholds.criticalUnknownMs,
-            clinicalRepeatMs = spec.repeatMs ?: thresholds.clinicalRepeatMs,
-            maxClinicalRepeats = spec.maxRepeats ?: thresholds.maxClinicalRepeats,
-            dueGraceMs = spec.dueGraceMs ?: thresholds.dueGraceMs,
-            dueCriticalMs = spec.dueCriticalMs ?: thresholds.dueCriticalMs,
             terminalTtlMs = spec.terminalTtlMs ?: thresholds.terminalTtlMs,
         )
     }

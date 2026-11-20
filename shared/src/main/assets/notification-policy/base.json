@@ -1,31 +1,15 @@
 {
   "schemaVersion": 1,
-  "note": "通知策略 · 公共默认层（base）。加载顺序：base → <platform>/<model> 覆盖层（mobile|wear × slimx2|mobi），只覆盖写出来的键，未写的沿用本层；缺层/坏层回落本层，整体失败回退代码内默认。只配置策略值（开关/级别/TTL/阈值/文案 key/动作集），族枚举、通道 importance、通知 ID、动作类型和生命周期状态机留在 NotificationRegistry / renderer 代码里。NOISE 永远不发系统通知；CLINICAL.CRITICAL 永远 fail-open（启用、L2、ALARM_UNTIL_ACK、terminalTtlMs=0），配置不能把它静默、关闭或降级。connection.alert 默认关闭：当前先按“不发断联系统通知”的现状走。",
+  "note": "通知策略 · 公共默认层（base）。加载顺序：base → <platform>/<model> 覆盖层（mobile|wear × slimx2|mobi），只覆盖写出来的键，未写的沿用本层；缺层/坏层回落本层，整体失败回退代码内默认。只配置策略值（开关/级别/TTL/阈值/文案 key/动作集），族枚举、通道 importance、通知 ID、动作类型和生命周期状态机留在 NotificationRegistry / renderer 代码里。NOISE 永远不发系统通知；CLINICAL.CRITICAL 永远 fail-open（启用、L2、ALARM_UNTIL_ACK、terminalTtlMs=0），配置不能把它静默、关闭或降级。connection.alert 默认关闭：当前先按“不发断联系统通知”的现状走。已废弃形态的 entry/阈值不要写进来（原 service.foreground、scheduled.due、重复提醒/错过阈值已删）；保留的 connection/update/maintenance/noise/scheduled.progress 是登记占位，renderer 接入前不驱动行为。常驻通知由 CommService 手写，定时链由 ScheduledBolusNotifications 手写。",
   "service": {
-    "titleKey": "notification_service_title",
-    "textKey": "notification_service_text",
     "bolusStatusTtlMs": 30000
   },
   "thresholds": {
     "warnUnknownMs": 60000,
     "criticalUnknownMs": 180000,
-    "clinicalRepeatMs": 60000,
-    "maxClinicalRepeats": 3,
-    "dueGraceMs": 60000,
-    "dueCriticalMs": 300000,
     "terminalTtlMs": 600000
   },
   "entries": {
-    "service.foreground": {
-      "family": "SERVICE",
-      "level": "L0",
-      "severity": "INFO",
-      "enabled": true,
-      "interrupt": "NONE",
-      "terminalTtlMs": 0,
-      "textKey": "notification_service_text",
-      "actions": ["OPEN_APP", "OPEN_BOLUS", "OPEN_TEMP_RATE"]
-    },
     "connection.alert": {
       "family": "GENERAL",
       "level": "L3",
@@ -73,17 +57,6 @@
       "interrupt": "NONE",
       "terminalTtlMs": 600000,
       "actions": ["OPEN_APP", "OPEN_SCHEDULED", "CANCEL_BOLUS"]
-    },
-    "scheduled.due": {
-      "family": "PROGRESS",
-      "level": "L1",
-      "severity": "INFO",
-      "enabled": true,
-      "interrupt": "ALERT_ONCE",
-      "terminalTtlMs": 600000,
-      "dueGraceMs": 60000,
-      "dueCriticalMs": 300000,
-      "actions": ["OPEN_APP", "OPEN_SCHEDULED"]
     },
     "update.app": {
       "family": "GENERAL",
