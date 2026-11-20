@@ -1,5 +1,7 @@
 package com.jwoglom.controlx2.presentation
 
+import android.os.Handler
+import android.os.Looper
 import androidx.lifecycle.MutableLiveData
 import com.jwoglom.pumpx2.pump.bluetooth.PumpReadyState
 import com.jwoglom.pumpx2.pump.messages.Message
@@ -170,15 +172,30 @@ class DataStore {
 
     val glucoseUnitPreference = MutableLiveData<GlucoseUnit>()
 
+    /**
+     * 日志观察者只做调试输出，但 `observeForever` 必须在主线程注册。
+     *
+     * `dataStore` 是顶层懒初始化对象：闹钟冷启动、后台发送器或查询协程可能先于
+     * Activity 触碰它，此时构造发生在工作线程。直接注册会抛
+     * 「Cannot invoke observeForever on a background thread」并带崩进程；
+     * 这里把注册切回主线程，DataStore 本身仍可在任意线程安全构造。
+     */
     private fun <T> MutableLiveData<T>.logOnChange(fieldName: String) {
-        var initialized = false
-        var previous: Any? = null
-        observeForever { current ->
-            if (!initialized || previous != current) {
-                Timber.d("DataStore.$fieldName=$current")
-                previous = current
-                initialized = true
+        val register = {
+            var initialized = false
+            var previous: Any? = null
+            observeForever { current ->
+                if (!initialized || previous != current) {
+                    Timber.d("DataStore.$fieldName=$current")
+                    previous = current
+                    initialized = true
+                }
             }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            register()
+        } else {
+            Handler(Looper.getMainLooper()).post(register)
         }
     }
 
