@@ -66,6 +66,7 @@ import com.jwoglom.controlx2.shared.util.shortTime24
 import com.jwoglom.controlx2.shared.util.shortTimeAgo
 import com.jwoglom.controlx2.shared.util.twoDecimalPlaces1000Unit
 import com.jwoglom.controlx2.shared.util.extractPumpSid
+import com.jwoglom.controlx2.util.determinePumpModel
 import com.jwoglom.controlx2.pump.pairing.PairingCodeEntry
 import com.pumppan.controlx2.PumppanPrefs
 import com.pumppan.controlx2.bolus.BolusEntryCoordinator
@@ -207,6 +208,8 @@ class MainActivity : ComponentActivity() {
             scope = applicationScope,
             mode = { BolusRouter.controllerMode(this) },
             notificationContext = this,
+            // 无会话探测要按真实型号取 X2 覆盖间隔；不能只看 PumppanPrefs 的 AUTO 档。
+            deviceModel = { determinePumpModel(dataStore.setupDeviceName.value ?: "") },
         ).also { BolusRuntime.coordinator = it }
         // 通知页大剂量流水：配置只在进程内注入一次（阈值可配，默认 60 s / 20 笔）。
         BolusLedger.configure(
@@ -1304,11 +1307,27 @@ class MainActivity : ComponentActivity() {
                 dataStore.extendedBolusActive.value = message.bolusStatus != 0 &&
                     message.bolusId != 0 && message.duration > 0
                 dataStore.extendedBolusUpdatedAtMillis.value = System.currentTimeMillis()
+                // 大剂量流水：47 是纯延展唯一可用的「在输」证据；45 对纯延展全程为零（D14）。
+                BolusLedger.onExtendedBolusStatus(
+                    bolusStatus = message.bolusStatus,
+                    bolusId = message.bolusId,
+                    requestedMilliUnits = message.requestedVolume,
+                    durationSec = message.duration,
+                    now = System.currentTimeMillis(),
+                )
             }
             is ExtendedBolusStatusV2Response -> {
                 dataStore.extendedBolusActive.value = message.bolusStatus != 0 &&
                     message.bolusId != 0 && message.duration > 0
                 dataStore.extendedBolusUpdatedAtMillis.value = System.currentTimeMillis()
+                // V2（-73）与 47 同字段；同样喂给流水，避免只收到 V2 的机型漏笔。
+                BolusLedger.onExtendedBolusStatus(
+                    bolusStatus = message.bolusStatus,
+                    bolusId = message.bolusId,
+                    requestedMilliUnits = message.requestedVolume,
+                    durationSec = message.duration,
+                    now = System.currentTimeMillis(),
+                )
             }
             is TimeSinceResetResponse -> {
                 dataStore.timeSinceResetResponse.value = message

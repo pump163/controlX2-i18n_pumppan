@@ -113,6 +113,90 @@ class BolusPollSchedulerTest {
     }
 
     @Test
+    fun noSession_idleProbeSendsBoth44And46_andHonoursInterval() {
+        scheduler.reset(0L)
+        assertTrue(
+            scheduler.tick(
+                delivery = null,
+                connected = true,
+                now = 15_000L,
+                idleProbeIntervalMs = 15_000L,
+            )
+        )
+        assertEquals(1, currentSent)
+        assertEquals(1, extendedSent)
+
+        // 15 秒窗口内不重复。
+        assertFalse(
+            scheduler.tick(
+                delivery = null,
+                connected = true,
+                now = 15_500L,
+                idleProbeIntervalMs = 15_000L,
+            )
+        )
+        assertEquals(1, currentSent)
+        assertEquals(1, extendedSent)
+
+        // 下一窗口两条都到期。
+        assertTrue(
+            scheduler.tick(
+                delivery = null,
+                connected = true,
+                now = 30_000L,
+                idleProbeIntervalMs = 15_000L,
+            )
+        )
+        assertEquals(2, currentSent)
+        assertEquals(2, extendedSent)
+    }
+
+    @Test
+    fun noSession_idleProbeDisabledWhenIntervalNullOrZero() {
+        scheduler.reset(0L)
+        assertFalse(scheduler.tick(delivery = null, connected = true, now = 60_000L))
+        assertFalse(
+            scheduler.tick(
+                delivery = null,
+                connected = true,
+                now = 60_000L,
+                idleProbeIntervalMs = 0L,
+            )
+        )
+        assertFalse(
+            scheduler.tick(
+                delivery = null,
+                connected = false,
+                now = 60_000L,
+                idleProbeIntervalMs = 15_000L,
+            )
+        )
+        assertEquals(0, currentSent)
+        assertEquals(0, extendedSent)
+    }
+
+    @Test
+    fun noSession_idleProbeSkips44WhenDelegated() {
+        val delegatedScheduler = BolusPollScheduler(
+            port = port,
+            currentRequest = { CurrentBolusStatusRequest() },
+            extendedRequest = { ExtendedBolusStatusRequest() },
+            currentPollDelegated = { true },
+        )
+        delegatedScheduler.reset(0L)
+        assertTrue(
+            delegatedScheduler.tick(
+                delivery = null,
+                connected = true,
+                now = 15_000L,
+                idleProbeIntervalMs = 15_000L,
+            )
+        )
+        assertEquals(0, currentSent)
+        assertEquals(1, extendedSent)
+    }
+
+    @Test
     fun markReconciled_suppressesImmediatePollUntilNextInterval() {
         scheduler.reset(0L)
         val delivery = immediateActive()

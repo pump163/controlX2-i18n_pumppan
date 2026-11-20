@@ -234,4 +234,94 @@ class BolusEpisodeTrackerTest {
         assertEquals(6_000L, entry.deliveredMilliUnits)
         assertFalse(entry.isOngoing)
     }
+
+    @Test
+    fun `pure extended 47 creates an ongoing extended entry without any 45`() {
+        val tracker = tracker()
+        var t = 1_000L
+
+        // 纯延展：45 全程 bolusId=0（E7），唯一开笔证据是 47。
+        tracker.onExtendedBolusStatus(
+            bolusStatus = 2,
+            bolusId = 6860,
+            requestedMilliUnits = 500L,
+            durationSec = 900L,
+            now = t,
+        )
+
+        val entry = tracker.snapshot().single()
+        assertEquals(6860, entry.bolusId)
+        assertEquals(BolusLedgerPhase.REQUESTING, entry.phase)
+        assertTrue("47 的 duration>0 必须判定为延展", entry.isExtended)
+        assertTrue(entry.isOngoing)
+        assertEquals(500L, entry.requestedMilliUnits)
+        assertEquals(900L, entry.extendedDurationSec)
+
+        // 47 从 REQUESTING 推到 DELIVERING，不得新增第二条。
+        t += 3_000L
+        tracker.onExtendedBolusStatus(1, 6860, 500L, 900L, t)
+        assertEquals(1, tracker.snapshot().size)
+        assertEquals(BolusLedgerPhase.DELIVERING, tracker.snapshot().single().phase)
+    }
+
+    @Test
+    fun `47 keeps a double wave alive after 45 goes empty`() {
+        val tracker = BolusEpisodeTracker(terminalGraceMs = 60_000L)
+        var t = 1_000L
+
+        // 双波：45 先报立即段，47 报同一 bolusId 的延展段。
+        tracker.onCurrentBolusStatus(2, 7007, 500L, t)
+        t += 16_000L
+        tracker.onCurrentBolusStatus(1, 7007, 500L, t)
+        t += 36_000L
+        tracker.onExtendedBolusStatus(2, 7007, 500L, 7_200L, t)
+
+        // 立即段结束：45 归零，进入空态计时。
+        t += 1_000L
+        tracker.onCurrentBolusStatus(0, 0, 0L, t)
+
+        // 47 随后报同一 bolusId、status=DELIVERING（E11 实测只差 134 ms），
+        // 必须清掉 45 留下的空态计时；否则 60 秒后会把数小时的延展误收。
+        t += 134L
+        tracker.onExtendedBolusStatus(1, 7007, 500L, 7_200L, t)
+
+        // 47 刚证明延展仍在输，60 秒宽限必须被清掉。
+        t += 61_000L
+        tracker.sweep(t)
+
+        val entry = tracker.snapshot().single()
+        assertTrue("47 仍在报在输时必须保持 DELIVERING", entry.isOngoing)
+        assertEquals(BolusLedgerPhase.DELIVERING, entry.phase)
+        assertEquals(7_200L, entry.extendedDurationSec)
+        assertNull(entry.emptySinceMillis)
+    }
+
+    @Test
+    fun `47 zero closes as unknown and late terminal backfills the same extended entry`() {
+        val tracker = tracker()
+        var t = 1_000L
+
+        tracker.onExtendedBolusStatus(1, 6860, 500L, 900L, t)
+        t += 900_000L
+        // 47 归零本身不能判定完成 / 取消（D6），只能先收成未确认结束。
+        tracker.onExtendedBolusStatus(0, 0, 0L, 0L, t)
+        assertEquals(BolusLedgerPhase.UNKNOWN, tracker.snapshot().single().phase)
+
+        // 1.86 秒后 -91 到达，回填同一笔并保留延展身份（E7）。
+        t += 1_860L
+        tracker.onLastBolusStatus(
+            bolusId = 6860,
+            bolusStatusId = 3,
+            deliveredMilliUnits = 500L,
+            requestedMilliUnits = 500L,
+            extendedDurationSec = 900L,
+            now = t,
+        )
+
+        val entry = tracker.snapshot().single()
+        assertEquals(BolusLedgerPhase.FINISHED, entry.phase)
+        assertTrue(entry.isExtended)
+        assertEquals(500L, entry.deliveredMilliUnits)
+        assertEquals(3, entry.terminalStatusId)
+    }
 }

@@ -90,6 +90,24 @@ class BolusSessionControllerTest {
     }
 
     @Test
+    fun extendedFirst_thenSameIdCurrentBolus_promotesToDualWave() {
+        val duration = 7200L
+        // 46 先到：没有主笔，先按纯方波建主笔。
+        controller.applyMessage(
+            ExtendedBolusStatusV2Response(1, 79, pumpTimestampAt(now), 500, duration, 0, 0)
+        )
+        assertEquals(false, controller.session?.hasImmediateLeg)
+
+        // 44 后到且 id 相同：44 只描述立即段，说明这是双波，不是纯方波。
+        controller.applyMessage(deliveringBolus(79))
+
+        assertEquals(BolusDeliveryState.ACTIVE, controller.session?.state)
+        assertEquals(true, controller.session?.hasImmediateLeg)
+        assertEquals(false, controller.session?.isExtendedBolus)
+        assertEquals(79, controller.session?.bolusId)
+    }
+
+    @Test
     fun extendedBolusEmpty_keepsCurrentDeliveringPhase() {
         controller.applyMessage(deliveringBolus(77))
         controller.applyMessage(ExtendedBolusStatusResponse(0, 0, 0, 0, 0, 0))

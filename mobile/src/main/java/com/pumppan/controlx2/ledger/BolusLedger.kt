@@ -10,6 +10,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  *
  * 数据来源（只读，全部是既有轮询已经在收的报文，不新增任何 BLE 请求）：
  * - [com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse]
+ * - [com.jwoglom.pumpx2.pump.messages.response.currentStatus.ExtendedBolusStatusResponse]（47）
+ * - [com.jwoglom.pumpx2.pump.messages.response.currentStatus.ExtendedBolusStatusV2Response]（-73）
  * - [com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse]（V1 / V2）
  *
  * Compose 侧读 [version] 作为重组信号，再调 [entries] 取快照。
@@ -76,6 +78,26 @@ object BolusLedger {
     fun onCurrentBolusStatus(statusId: Int, bolusId: Int, requestedMilliUnits: Long, now: Long) {
         synchronized(lock) {
             tracker.onCurrentBolusStatus(statusId, bolusId, requestedMilliUnits, now)
+            tracker.sweep(now)
+            _version.value++
+        }
+    }
+
+    fun onExtendedBolusStatus(
+        bolusStatus: Int,
+        bolusId: Int,
+        requestedMilliUnits: Long,
+        durationSec: Long,
+        now: Long,
+    ) {
+        synchronized(lock) {
+            tracker.onExtendedBolusStatus(
+                bolusStatus = bolusStatus,
+                bolusId = bolusId,
+                requestedMilliUnits = requestedMilliUnits,
+                durationSec = durationSec,
+                now = now,
+            )
             tracker.sweep(now)
             _version.value++
         }

@@ -66,6 +66,8 @@ class BolusPollScheduler(
      *
      * @param extendedPollAllowed 是否允许发延展补证（`46`）。只有「大剂量」页开着时才为 true：
      *   页面不开时不做无谓取证，避免加重 BLE 通信负担；立即段的 `44` 不受此门控。
+     * @param idleProbeIntervalMs 无会话时用于发现「泵上直接发起的大剂量」的探测间隔。
+     *   非空且 > 0 时，即使没有会话也按这个间隔发只读 `44` + `46`；null / 0 = 不探测。
      * @return 是否本次真的发出了请求（供单测/诊断）。
      */
     fun tick(
@@ -73,11 +75,30 @@ class BolusPollScheduler(
         connected: Boolean,
         now: Long,
         extendedPollAllowed: Boolean = true,
+        idleProbeIntervalMs: Long? = null,
     ): Boolean {
         if (delivery == null || delivery.isFinished) {
-            port.clearInFlight(currentOpCode)
-            port.clearInFlight(extendedOpCode)
-            return false
+            if (!connected || idleProbeIntervalMs == null || idleProbeIntervalMs <= 0L) return false
+
+            // 无会话兜底：只读查询。泵上直接开的纯方波 `45` 全程 bolusId=0，
+            // 不主动问 `44/46` 就永远建不出流水、细条也看不到。
+            var sent = false
+            if (!currentPollDelegated()) {
+                sent = port.request(
+                    message = currentRequest(),
+                    minIntervalMs = idleProbeIntervalMs,
+                    timeoutMs = requestTimeoutMs,
+                    now = now,
+                ).sent || sent
+            }
+            sent = port.request(
+                message = extendedRequest(),
+                minIntervalMs = idleProbeIntervalMs,
+                timeoutMs = requestTimeoutMs,
+                now = now,
+            ).sent || sent
+            if (sent) Timber.d("bolus: 无会话探测 44/46（%dms）", idleProbeIntervalMs)
+            return sent
         }
         if (!connected) return false
 

@@ -54,6 +54,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.Observer
 import androidx.navigation.NavHostController
 import com.pumppan.controlx2.PumppanPrefs
+import com.pumppan.controlx2.bolus.BolusRuntime
 import com.pumppan.controlx2.ledger.BolusLedgerPhase
 import com.pumppan.controlx2.ledger.PumppanBolusLedgerFooter
 import com.pumppan.controlx2.ledger.PumppanBolusLedgerHeader
@@ -163,7 +164,12 @@ fun Notifications(
     // 上一页仍留在 back stack），只靠 LifecycleStateObserver 会留下「页面已经关了、
     // 协调器还以为你在看」的泄漏。
     DisposableEffect(Unit) {
-        onDispose { QueryCoordinatorHolder.setVisible("NOTIFICATIONS", false) }
+        // 流水卡可见时把无会话 44/46 探测切到 15s；离开本页回落后台 5min 间隔。
+        BolusRuntime.coordinator?.setLedgerVisible(true)
+        onDispose {
+            BolusRuntime.coordinator?.setLedgerVisible(false)
+            QueryCoordinatorHolder.setVisible("NOTIFICATIONS", false)
+        }
     }
 
     // 周期刷新已交给 QueryCoordinator（NOTIFICATIONS 域，5s 节拍按 60s 到期判定）；

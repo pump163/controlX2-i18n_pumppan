@@ -340,12 +340,23 @@ class BolusSessionController(
             holder.begin(BolusDeliveryState.ACTIVE, bolusId, hasImmediateLeg = true, now = now)
             return
         }
-        // 同一笔纯方波：44 只是旁证，类型不翻转（含已落定后迟到的那条）。
-        if (current.isExtendedBolus && current.bolusId == bolusId) {
-            if (current.state == BolusDeliveryState.CANCELLING) {
-                holder.update(now) { it.copy(lastEvidenceAtMillis = now) }
-            } else {
-                holder.update(now) { it.copy(state = BolusDeliveryState.ACTIVE) }
+        // 同一笔已登记为「扩展」，但 44 报的是同一个 id：44 只描述立即段，这只能是双波
+        // 被 46/47 先看到、45 后到（纯方波的 45 全程 bolusId=0）。此时类型必须提升为
+        // 「有立即段」，否则细条会把一笔双波一直显示成纯扩展。
+        if (!current.isFinished && current.isExtendedBolus && current.bolusId == bolusId) {
+            if (!current.hasImmediateLeg) {
+                Timber.i("bolus: 46 先建笔、44 后证同 id，提升为双波（%d）", bolusId)
+            }
+            holder.update(now) {
+                it.copy(
+                    hasImmediateLeg = true,
+                    state = if (it.state == BolusDeliveryState.CANCELLING) {
+                        BolusDeliveryState.CANCELLING
+                    } else {
+                        BolusDeliveryState.ACTIVE
+                    },
+                    lastEvidenceAtMillis = now,
+                )
             }
             return
         }

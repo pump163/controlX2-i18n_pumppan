@@ -5,10 +5,12 @@ import androidx.compose.runtime.mutableStateOf
 import android.content.Context
 import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.pumpx2.pump.messages.Message
+import com.jwoglom.pumpx2.pump.messages.models.KnownDeviceModel
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ExtendedBolusStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ExtendedBolusStatusV2Request
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.LastBolusStatusV2Request
+import com.pumppan.controlx2.PumppanPrefs
 import com.pumppan.controlx2.bolus.send.BolusEvidenceLog
 import com.pumppan.controlx2.bolus.state.BolusControllerMode
 import com.pumppan.controlx2.bolus.state.BolusDelivery
@@ -59,6 +61,13 @@ class BolusEntryCoordinator(
     private val notificationContext: Context? = null,
     /** 查询间隔来源；默认读 `assets/pump-capabilities.json` 的 default 档案。 */
     private val capabilities: () -> PumpCapabilityProfile = { PumpCapabilities.forModel(null) },
+    /**
+     * 当前泵型号；用于无会话探测的间隔选择。
+     *
+     * 与 [capabilities] 分开是为了不改变既有 `limits` / 轮询档位：`capabilities` 目前仍按
+     * default 档案构造（历史行为），而探测间隔必须按真实型号取 X2 的覆盖值。
+     */
+    private val deviceModel: () -> KnownDeviceModel? = { null },
 ) {
     /** 阈值快照：确认阶梯、节流、stale 窗口、请求超时等全部来自 `pump-capabilities.json`。 */
     private val limits = BolusLimits.fromProfile(capabilities())
@@ -171,6 +180,19 @@ class BolusEntryCoordinator(
     @Volatile
     var bolusPageVisible: Boolean = false
 
+    /**
+     * 通知页的「大剂量流水」卡是否在前台。
+     *
+     * 只影响无会话探测的间隔：卡片可见时用 `idleBolusProbeVisibleIntervalMs`（15s），
+     * 其他页面/后台用 `idleBolusProbeIntervalMs`（5min）。两者都来自能力配置，
+     * 默认 0 = 关闭；X2 档案才开启。
+     */
+    @Volatile
+    private var ledgerVisible: Boolean = false
+
+    /** 无会话探测循环；与主 ticker 分开，避免没有会话时为了 5 分钟一次的探测每秒空转。 */
+    private var idleProbeJob: Job? = null
+
     /** 主 ticker：确认阶梯、延展兜底、查询调度都由它推进；无活跃会话时自动退出。 */
     private var tickerJob: Job? = null
 
@@ -180,6 +202,8 @@ class BolusEntryCoordinator(
     init {
         // 先恢复，再挂回调：恢复本身不应触发一次「重复落盘」。
         restorePersistedSession()
+        // 无会话时也要能发现泵上直接发起的大剂量：独立低频探测，不依赖主 ticker。
+        ensureIdleProbeTicker()
         // 启动对账：没有可恢复的活跃会话时，撤掉上一次进程留下的 3001，避免孤儿通知。
         reconcileStartupNotification()
         controller.holder.onSessionChanged = { delivery ->
@@ -327,6 +351,19 @@ class BolusEntryCoordinator(
     val holder: BolusSessionHolder get() = controller.holder
 
     // 会话 / 结局快照已在类顶部声明（必须早于 init 的属性初始化顺序，见上方注释）。
+
+    /** 通知页流水卡可见性；只改探测间隔，不改变任何会话判定。 */
+    fun setLedgerVisible(visible: Boolean) {
+        val wasVisible = ledgerVisible
+        ledgerVisible = visible
+        // 任意档位切换都取消并重启循环：从 5 分钟档切到 15 秒档不用等上一次长睡，
+        // 离开通知页时也能立刻降回 5 分钟档，而不是把剩余 15 秒再跑完。
+        if (visible != wasVisible) {
+            idleProbeJob?.cancel()
+            idleProbeJob = null
+            ensureIdleProbeTicker()
+        }
+    }
 
     /**
      * 本 App 刚发出 `-98`：进入 CONFIRMING 并起算确认阶梯（0–10s / 10–60s / 60s）。
@@ -523,6 +560,69 @@ class BolusEntryCoordinator(
         }
     }
 
+    /**
+     * 无会话大剂量探测的间隔。
+     *
+     * 返回 null 表示不探测：非 V2、能力档案没给间隔（默认 0）、或用户没开流水卡。
+     * 只读能力档案，不写死 `TSLIM_X2`：哪个型号需要开启由 `pump-capabilities.json` 决定。
+     */
+    private fun idleProbeIntervalMs(): Long? {
+        if (mode() != BolusControllerMode.V2) return null
+        val ctx = notificationContext ?: return null
+        if (!PumppanPrefs.ledgerCard(ctx)) return null
+        val profile = PumpCapabilities.forModel(deviceModel())
+        // 页面档为 0 时沿用后台档（配置约定），两者都为 0 才关闭探测。
+        val interval = if (ledgerVisible) {
+            profile.idleBolusProbeVisibleIntervalMs.takeIf { it > 0L }
+                ?: profile.idleBolusProbeIntervalMs
+        } else {
+            profile.idleBolusProbeIntervalMs
+        }
+        return interval.takeIf { it > 0L }
+    }
+
+    /**
+     * 独立低频循环：按能力配置发只读 `44 + 46`，既用于发现泵上直接发起的大剂量，
+     * 也用于在有本机会话时继续刷新泵上另起的延展笔。
+     *
+     * 存在的理由：泵上直接发起的纯方波，`45` 全程 `bolusId=0`，只有 `46/47` 带 id；
+     * 而主 ticker 的 `46` 只在「大剂量」页可见时发，通知页流水看不到这笔。
+     * 这里不参与任何写命令/取消，只补证据；有会话时也照常跑，避免流水停在第一帧。
+     */
+    private fun ensureIdleProbeTicker() {
+        if (idleProbeJob?.isActive == true) return
+        idleProbeJob = scope.launch {
+            // 每次循环/重启后的第一轮先立刻探一次，避免用户刚打开通知页还要白等 15 s。
+            var firstTick = true
+            while (true) {
+                val interval = idleProbeIntervalMs()
+                if (interval == null) {
+                    delay(IDLE_PROBE_DISABLED_RECHECK_MILLIS)
+                    continue
+                }
+                // 之后按配置睡满；页面可见性变化由 setLedgerVisible() 取消并重启循环。
+                if (firstTick) {
+                    firstTick = false
+                } else {
+                    delay(interval)
+                }
+                try {
+                    // 无论有没有本机会话都探：有会话时，泵上另起的纯延展仍需要 `47` 刷新流水；
+                    // 无会话时则用它发现泵本体发起的第一笔。端口按 opCode 单飞/节流，不会和主 ticker 撞。
+                    scheduler.tick(
+                        delivery = null,
+                        connected = isPumpConnected(),
+                        now = System.currentTimeMillis(),
+                        idleProbeIntervalMs = interval,
+                    )
+                } catch (e: Exception) {
+                    // 与主 ticker 同理：单次探测失败不能带崩进程。
+                    Timber.e(e, "bolus: 无会话探测失败，已忽略")
+                }
+            }
+        }
+    }
+
     private fun ensureTicker() {
         if (tickerJob?.isActive == true) return
         tickerJob = scope.launch {
@@ -612,6 +712,9 @@ class BolusEntryCoordinator(
          * 44/46/48 全部 2s 超时。留 10s 静置期，让对账第一次就有真实回包。
          */
         const val RECONCILE_SETTLE_MILLIS = 10_000L
+
+        /** 无会话探测关闭时，多久回头看一眼设置/能力（用户可能在设置页刚打开流水卡）。 */
+        const val IDLE_PROBE_DISABLED_RECHECK_MILLIS = 30_000L
 
         /** 细条展开核对的节流窗口：同一笔 5s 内重复展开不再发请求。 */
         const val STRIP_STATUS_REFRESH_MIN_INTERVAL_MS = 5_000L

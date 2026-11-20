@@ -65,6 +65,15 @@ data class PumpCapabilityProfile(
     val immediatePollIntervalMs: Long = 10_000L,
     /** 延展段兜底查询间隔（§4.9.3）；默认 5 分钟。 */
     val extendedPollIntervalMs: Long = 300_000L,
+    /**
+     * 无会话时发现「泵上直接发起的大剂量」的后台探测间隔；0 = 关闭。
+     *
+     * 只读 `44` + `46`，不发送任何写命令。默认关闭，X2 配置为 5 分钟：
+     * 泵上直接开的纯方波没有 `45` 的 bolusId，不主动问就永远收不到 `46/47`。
+     */
+    val idleBolusProbeIntervalMs: Long = 0L,
+    /** 同一探测在通知页（流水卡可见）时的间隔；0 = 沿用后台间隔。默认关闭，X2 配置为 15 秒。 */
+    val idleBolusProbeVisibleIntervalMs: Long = 0L,
     /** 同一 opCode 在飞请求的超时（§4.9.3）；超时后才允许重发。 */
     val requestTimeoutMs: Long = 10_000L,
     /** 确认阶梯第一档：发出 `-98` 后多久未确认转 UNCONFIRMED。 */
@@ -292,6 +301,12 @@ object PumpCapabilities {
             extendedPollIntervalMs = polling
                 ?.optLong("extendedPollIntervalMs", base.extendedPollIntervalMs)
                 ?: base.extendedPollIntervalMs,
+            idleBolusProbeIntervalMs = polling
+                ?.optLong("idleBolusProbeIntervalMs", base.idleBolusProbeIntervalMs)
+                ?: base.idleBolusProbeIntervalMs,
+            idleBolusProbeVisibleIntervalMs = polling
+                ?.optLong("idleBolusProbeVisibleIntervalMs", base.idleBolusProbeVisibleIntervalMs)
+                ?: base.idleBolusProbeVisibleIntervalMs,
             requestTimeoutMs = polling
                 ?.optLong("requestTimeoutMs", base.requestTimeoutMs)
                 ?: base.requestTimeoutMs,

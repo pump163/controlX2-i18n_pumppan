@@ -173,6 +173,10 @@
       "ui": {
         "unsupportedHint": "请到泵本体操作"
       },
+      "polling": {
+        "idleBolusProbeIntervalMs": 300000,
+        "idleBolusProbeVisibleIntervalMs": 15000
+      },
       "units": {
         "wireDuration": "seconds",
         "historyExtendedDurationRequested": "minutes"

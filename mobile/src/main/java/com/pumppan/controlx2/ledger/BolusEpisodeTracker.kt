@@ -27,6 +27,13 @@ class BolusEpisodeTracker(
 ) {
     private var lastPurgeAtMillis: Long = 0L
     private val episodes = LinkedHashMap<Int, LedgerEntry>()
+    /**
+     * 最近一笔由 `47` 证实的延展笔 id。
+     *
+     * `47` 的结束报文把 `bolusId` 归零，单看这一帧无法知道结束的是哪一笔；
+     * 这里只记住最近一个 active id，供归零时收口。新的 active `47` 会覆盖它。
+     */
+    private var activeExtendedBolusId: Int? = null
 
     /**
      * 喂入 `CurrentBolusStatusResponse`。
@@ -104,6 +111,103 @@ class BolusEpisodeTracker(
     }
 
     /**
+     * 喂入延展大剂量状态：`ExtendedBolusStatusResponse`（`47`）或
+     * `ExtendedBolusStatusV2Response`（`-73`）。
+     *
+     * 为什么必须单独接：纯延展时 `45` 的 `bolusId` 全程为 0（D14 / E7），
+     * 只靠 `45` 永远不会产生流水条目；双波在立即段结束后 `45` 也会归零，
+     * 若不接 `47`，60 秒宽限到期就会把仍在输的延展笔误收成「未确认结束」。
+     *
+     * 本方法只负责「在输」这一半：`47` 归零只收成 [BolusLedgerPhase.UNKNOWN]，
+     * 完成 / 取消的最终判决仍只认 `-91`（D6）。
+     *
+     * @param bolusStatus `47` 的 `bolusStatus`：2=REQUESTING，1=DELIVERING，0=已结束
+     * @param requestedMilliUnits `47` 的 `requestedVolume`，只代表延展段
+     * @param durationSec `47` 的 `duration`，秒
+     */
+    fun onExtendedBolusStatus(
+        bolusStatus: Int,
+        bolusId: Int,
+        requestedMilliUnits: Long,
+        durationSec: Long,
+        now: Long,
+    ) {
+        // 47 的结束帧把 bolusId 归零；status=0 / duration=0 同样没有「在输」语义。
+        if (bolusId == 0 || bolusStatus == STATUS_ALREADY_DELIVERED_OR_INVALID || durationSec <= 0) {
+            val endedId = activeExtendedBolusId ?: return
+            activeExtendedBolusId = null
+            val ended = episodes[endedId] ?: return
+            // 终态可能已经由 -91 先落定；47 归零只补「最后见到」，不得把 FINISHED 降级。
+            if (!ended.isOngoing) {
+                episodes[endedId] = ended.copy(lastSeenAtMillis = now)
+                return
+            }
+            episodes[endedId] = ended.copy(
+                phase = BolusLedgerPhase.UNKNOWN,
+                terminalAtMillis = now,
+                terminalStatusId = null,
+                lastSeenAtMillis = now,
+                emptySinceMillis = null,
+            )
+            return
+        }
+
+        activeExtendedBolusId = bolusId
+        val phase: BolusLedgerPhase = when (bolusStatus) {
+            STATUS_REQUESTING -> BolusLedgerPhase.REQUESTING
+            STATUS_DELIVERING -> BolusLedgerPhase.DELIVERING
+            else -> return
+        }
+
+        val existing = episodes[bolusId]
+        if (existing == null) {
+            episodes[bolusId] = LedgerEntry(
+                key = keyOf(bolusId),
+                bolusId = bolusId,
+                phase = phase,
+                requestedMilliUnits = requestedMilliUnits.takeIf { it > 0 },
+                startedAtMillis = now,
+                lastSeenAtMillis = now,
+                extendedDurationSec = durationSec,
+            )
+            // `47` 与 `45 statusId=2` 同为设计承认的开笔证据；同 id 后续轮询不会再触发。
+            onStart?.invoke(
+                BolusStartObservation(
+                    bolusId = bolusId,
+                    statusId = bolusStatus,
+                    phase = phase,
+                    observedAtMillis = now,
+                    requestedMilliunits = requestedMilliUnits.takeIf { it > 0 },
+                ),
+            )
+            evictIfNeeded()
+            return
+        }
+
+        // 47 只能把笔往前推：REQUESTING → DELIVERING；已经 FINISHED 的不得被迟到帧改回在输。
+        // UNKNOWN 是「45 空态宽限到期」的临时结论，47 仍在报在输时允许复活。
+        val nextPhase = when {
+            existing.phase == BolusLedgerPhase.FINISHED -> existing.phase
+            existing.phase == BolusLedgerPhase.DELIVERING ||
+                phase == BolusLedgerPhase.DELIVERING -> BolusLedgerPhase.DELIVERING
+            else -> phase
+        }
+        val stillFinished = existing.phase == BolusLedgerPhase.FINISHED
+        episodes[bolusId] = existing.copy(
+            phase = nextPhase,
+            lastSeenAtMillis = now,
+            requestedMilliUnits = existing.requestedMilliUnits
+                ?: requestedMilliUnits.takeIf { it > 0 },
+            extendedDurationSec = durationSec,
+            // 47 证明延展还在输；必须清掉 45 立即段结束留下的空态计时，
+            // 否则 60 秒后会把一笔数小时的延展误收成「未确认结束」。
+            emptySinceMillis = null,
+            terminalAtMillis = if (stillFinished) existing.terminalAtMillis else null,
+            terminalStatusId = if (stillFinished) existing.terminalStatusId else null,
+        )
+    }
+
+    /**
      * 喂入 `LastBolusStatusResponse`（V1）或 `LastBolusStatusV2Response`（V2）。
      *
      * @param requestedMilliUnits 仅 V2 提供；V1 传 null
@@ -121,6 +225,7 @@ class BolusEpisodeTracker(
         reportedAtMillis: Long? = null,
     ) {
         if (bolusId == 0) return
+        if (activeExtendedBolusId == bolusId) activeExtendedBolusId = null
 
         val existing = episodes[bolusId]
         val endedAt = reportedAtMillis ?: now
