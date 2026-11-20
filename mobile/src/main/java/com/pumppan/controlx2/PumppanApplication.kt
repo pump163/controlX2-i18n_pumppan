@@ -16,6 +16,7 @@ import com.jwoglom.controlx2.messaging.MessageBusFactory
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.pumppan.controlx2.bolus.send.BolusEvidenceLog
 import com.pumppan.controlx2.bolus.state.PumpCapabilities
+import com.pumppan.controlx2.notifications.LegacyNotificationChannels
 import com.pumppan.controlx2.query.QueryPolicyLoader
 import com.pumppan.controlx2.scheduled.ScheduledBolusSender
 import com.pumppan.controlx2.scheduled.ScheduledBolusRuntime
@@ -58,6 +59,8 @@ class PumppanApplication : Application() {
                 -> NotificationPumpModel.SLIMX2
             },
         )
+        // 清掉已无活引用的旧通道，避免 MIUI 通知类别页出现同名重复项。
+        LegacyNotificationChannels.deleteOnStartup(this)
         BolusEvidenceLog.initialize(this)
         FeatureFlag.initState(this)
         DiagMonitor.initialize(this) // DIAG-TEMP：断连临时监控，用完即删

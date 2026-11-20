@@ -1332,7 +1332,8 @@
     <string name="bolus_notif_action_dismiss">关闭通知</string>
 
     <!-- 临床提醒（P5）：系统通知只做门铃，详情与处理在通知页 -->
-    <string name="bolus_clinical_channel_name">输注报警</string>
+    <string name="bolus_clinical_channel_name">输注报警（严重）</string>
+    <string name="bolus_clinical_channel_name_warning">输注报警（提示）</string>
     <string name="bolus_clinical_channel_description">泵拒绝、输注失败或状态未知时提醒；点按前往通知页查看处理。</string>
     <string name="bolus_clinical_failure_title">输注异常：无法输注</string>
     <string name="bolus_clinical_failure_body">点按前往通知页查看，并核对泵状态。</string>

@@ -1337,7 +1337,8 @@
     <string name="bolus_notif_action_dismiss">Dismiss</string>
 
     <!-- 临床提醒（P5）：系统通知只做门铃，详情与处理在通知页 -->
-    <string name="bolus_clinical_channel_name">Bolus alerts</string>
+    <string name="bolus_clinical_channel_name">Bolus alerts (critical)</string>
+    <string name="bolus_clinical_channel_name_warning">Bolus alerts (warning)</string>
     <string name="bolus_clinical_channel_description">Pump rejection, delivery failure, or unknown status. Tap to review in the app.</string>
     <string name="bolus_clinical_failure_title">Bolus alert: unable to deliver</string>
     <string name="bolus_clinical_failure_body">Tap to review the notification page and check your pump.</string>

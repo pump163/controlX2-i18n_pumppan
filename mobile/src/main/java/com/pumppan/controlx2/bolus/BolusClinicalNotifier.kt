@@ -266,7 +266,7 @@ class BolusClinicalNotifier(
     private fun ensureChannels() {
         val warning = NotificationChannel(
             NotificationRegistry.CLINICAL_WARNING_CHANNEL_ID,
-            appContext.getString(R.string.bolus_clinical_channel_name),
+            appContext.getString(R.string.bolus_clinical_channel_name_warning),
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
             description = appContext.getString(R.string.bolus_clinical_channel_description)

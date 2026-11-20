@@ -1,6 +1,5 @@
 package com.pumppan.controlx2.bolus
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -170,22 +169,14 @@ fun BolusV2Section(
         modifier = Modifier
             .fillMaxSize()
             .padding(innerPadding)
-            // 半屏/全屏边界：整页铺灰底，让白色面板本身成为一张有边界的卡片
-            // （和大剂量流水卡的观感一致），不再靠 32% 遮罩去「猜」边界。
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            // 半屏/全屏边界：页面用主题底色，面板用半透明 surfaceVariant 叠成灰卡。
+            // 浅色模式自动变成浅灰卡，深色模式是黑底灰卡，不写死任何颜色。
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        // 半屏：面板只占上方 60%，下方露出灰底并压一层遮罩。
-        if (effectiveMode == BolusPanelMode.HALF) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.22f)),
-            )
-        }
         Surface(
-            color = MaterialTheme.colorScheme.background,
+            // 图2 的通知页流水卡同款：半透明灰卡靠明度差划出边界，随亮/暗主题自适应。
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             shadowElevation = if (effectiveMode == BolusPanelMode.HALF) 10.dp else 3.dp,
             modifier = Modifier
                 .fillMaxWidth()
