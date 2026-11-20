@@ -1079,10 +1079,11 @@ class CommService : Service(), CommServiceCallbacks {
 
         builder
             .setContentTitle(getString(R.string.notification_service_title))
-            // 有动作按钮时 MIUI 会把正文折进展开区，正文只在无按钮或有大剂量状态时保留。
+            // 有动作按钮时隐藏正文/副标题，给按钮行让位；无按钮时才显示
+            // 大剂量状态，其次默认正文。
             .setContentText(
-                bolusSubtitle
-                    ?: if (hasAction) null else getString(R.string.notification_service_text)
+                if (hasAction) null
+                else (bolusSubtitle ?: getString(R.string.notification_service_text))
             )
             .setContentIntent(pendingIntent)
             .setSmallIcon(IconCompat.createWithResource(this, R.drawable.pump_notif_1d))
