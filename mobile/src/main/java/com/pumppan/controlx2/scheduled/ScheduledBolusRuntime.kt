@@ -151,7 +151,7 @@ object ScheduledBolusRuntime {
             return false
         }
         // 用户 2026-11-13：整条链只推「一条」通知 —— 首笔开始时告诉用户
-        // 「已发起，详情看 App」，后续到点不再单独弹通知（到点仍需 App 内确认）。
+        // 「已发起，详情看 App」；后续每笔到 T−N 另发一条推进提醒（自动模式只提醒，确认模式要求确认）。
         ScheduledBolusNotifications.show(
             context,
             context.getString(R.string.scheduled_bolus_started_title),
@@ -196,7 +196,7 @@ object ScheduledBolusRuntime {
         }
     }
 
-    /** 第二次确认：确认后进入 SENDING，由 UI 取权限并发 `-98`。 */
+    /** 第二次确认：确认后进入 ARMED，等到点再自动发送。 */
     fun secondConfirm(context: Context, now: Long = System.currentTimeMillis()) {
         val config = ScheduledBolusConfig.load(context)
         mutate(context) { snapshot ->
