@@ -368,6 +368,25 @@ object ScheduledBolusRuntime {
             val plan = planValue ?: return
             val before = snapshot
 
+            // 已进入 SENDING（-98 已发出）但迟迟等不到泵的「开始」证据：
+            // 不重试（防重复给药），到 linkLossAbortMs 直接作废并给出 SEND_UNKNOWN 结果。
+            if (snapshot.state == ScheduledBolusChain.State.SENDING &&
+                snapshot.currentRun?.startedAtMillis == null &&
+                now >= snapshot.dueAtMillis + config.linkLossAbortMs
+            ) {
+                val unknown = ScheduledBolusChain.abort(
+                    snapshot,
+                    ScheduledBolusChain.AbortReason.SEND_UNKNOWN,
+                )
+                snapshotValue = unknown
+                persist(context)
+                ScheduledBolusStore.clear(context)
+                ScheduledBolusAlarms.cancel(context)
+                ScheduledBolusNotifications.cancelAllDue(context)
+                notifyAbort(context, unknown, unknown.abortReason)
+                return@synchronized
+            }
+
             val after = when (snapshot.state) {
                 // 首笔尚未开始：只负责「该打了」提醒与过期作废。
                 ScheduledBolusChain.State.IDLE -> {
@@ -613,6 +632,8 @@ object ScheduledBolusRuntime {
             ScheduledBolusChain.State.ARMED -> snapshot.dueAtMillis
             ScheduledBolusChain.State.ALERTING,
             ScheduledBolusChain.State.WARNING -> snapshot.confirmDeadlineAtMillis ?: snapshot.dueAtMillis
+            // 已发出但还没等到开始证据：排一次兜底检查，到点没有证据就按 SEND_UNKNOWN 作废。
+            ScheduledBolusChain.State.SENDING -> snapshot.dueAtMillis + config.linkLossAbortMs
             else -> null
         } ?: return
         ScheduledBolusAlarms.schedule(context, at, now)
