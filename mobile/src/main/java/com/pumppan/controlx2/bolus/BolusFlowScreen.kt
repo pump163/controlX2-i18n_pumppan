@@ -53,6 +53,7 @@ import com.pumppan.controlx2.bolus.state.BolusAdvance
 import com.pumppan.controlx2.bolus.state.BolusError
 import com.pumppan.controlx2.bolus.state.BolusFlowState
 import com.pumppan.controlx2.bolus.state.BolusFlowStep
+import com.pumppan.controlx2.bolus.state.BolusLegPhase
 import com.pumppan.controlx2.bolus.state.BolusLimits
 import com.pumppan.controlx2.bolus.state.BolusOutcome
 import com.pumppan.controlx2.bolus.state.BolusSessionMeta
@@ -133,7 +134,7 @@ fun BolusFlowScreen(
 
     // 确认页兜底：正常路径进不来，但通知跳转 / 草稿恢复 / 预设等入口可能带着延展形状直接落到确认页。
     // 两种原因分开提示：型号不支持远程延展；或延展大剂量正在输注（此时只允许立即大剂量）。
-    val extendedRunningNow = runningDelivery?.isExtendedRunning == true
+    val extendedRunningNow = runningDelivery?.legPhase == BolusLegPhase.EXTENDED
     val extendedBlocked =
         state.shape != BolusShape.NORMAL && (extendedRunningNow || !limits.canStartRemoteExtended())
     LaunchedEffect(state.step, extendedBlocked) {
@@ -304,7 +305,7 @@ fun BolusFlowScreen(
         ) {
             // 延展段在输注期间，流程页顶部常驻一行提示：本次只能发立即大剂量。
             // SHAPE 步不重复（开关下方已有一句，紧邻禁用控件更能解释原因）。
-            if (state.step != BolusFlowStep.SHAPE && runningDelivery?.isExtendedRunning == true) {
+            if (state.step != BolusFlowStep.SHAPE && runningDelivery?.legPhase == BolusLegPhase.EXTENDED) {
                 Text(
                     text = stringResource(R.string.bolus_v2_ongoing_extended),
                     style = MaterialTheme.typography.bodySmall,

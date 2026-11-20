@@ -83,11 +83,11 @@ object BolusForm {
         // - 只剩延展段在跑 → 只能发起立即大剂量，双波 / 方波必须打回改形态。
         // 放在最前并 early return：此时后面的剂量规则已无意义，只留一条最相关的错误。
         if (delivery != null) {
-            if (delivery.isImmediateLegLive) {
+            if (delivery.legPhase == BolusLegPhase.IMMEDIATE) {
                 errors += BolusValidationError.IMMEDIATE_LEG_RUNNING
                 return errors
             }
-            if (delivery.isExtendedRunning && draft.shape != BolusShape.NORMAL) {
+            if (delivery.legPhase == BolusLegPhase.EXTENDED && draft.shape != BolusShape.NORMAL) {
                 errors += BolusValidationError.EXTENDED_RUNNING_REQUIRES_NORMAL
                 return errors
             }

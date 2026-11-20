@@ -2,6 +2,7 @@ package com.pumppan.controlx2.bolus
 
 import com.pumppan.controlx2.bolus.state.BolusDelivery
 import com.pumppan.controlx2.bolus.state.BolusDeliveryState
+import com.pumppan.controlx2.bolus.state.BolusLegPhase
 import com.pumppan.controlx2.bolus.state.BolusOutcome
 
 /** 大剂量入口的页面类别（§4.6.2）。 */
@@ -43,7 +44,8 @@ fun deliveryToPage(delivery: BolusDelivery?, outcome: BolusOutcome): BolusEntryP
         // 取消行由 [BolusActionMenu] 按 holder 状态独立渲染（与页面类别无关），
         // 所以延展段的取消入口不会因为这里改判 DRAFT 而消失。
         BolusDeliveryState.ACTIVE ->
-            if (delivery.isImmediateLegLive) BolusEntryPage.CANCEL else BolusEntryPage.DRAFT
+            if (delivery.legPhase == BolusLegPhase.IMMEDIATE) BolusEntryPage.CANCEL
+            else BolusEntryPage.DRAFT
 
         BolusDeliveryState.CANCELLING -> BolusEntryPage.CANCEL
 

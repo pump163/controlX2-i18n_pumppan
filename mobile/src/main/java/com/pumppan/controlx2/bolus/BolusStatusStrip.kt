@@ -186,7 +186,7 @@ private fun LegRow(
     cancelEnabled: Boolean,
     onCancel: () -> Unit,
 ) {
-    val extended = delivery.isExtendedLeg()
+    val extended = delivery.isExtendedBolus
     Column {
         Row(
             modifier = Modifier
@@ -238,17 +238,10 @@ private fun LegRow(
 }
 
 /**
- * 这一笔是「普通」还是「扩展」，由会话身份决定，**不随当前在跑哪一段翻转**。
- *
- * 只按 `hasImmediateLeg` 判：
- * - 普通大剂量（本 App 发出的 total > 0）恒为普通，即使立即段已经输完、正在等 -91；
- * - 泵侧发起的纯方波恒为扩展。
- *
- * 旧写法 `|| immediateLegDoneAtMillis != null` 会让普通那笔在输完后变成「扩展正在输注」，
- * 两笔并存时两行都显示扩展、两个按钮都叫「取消扩展」，用户无法分辨（2026-11-11 真机）。
+ * 这一笔是「普通」还是「扩展」，由会话身份 [BolusDelivery.isExtendedBolus] 决定，
+ * **不随当前在跑哪一段翻转**：普通大剂量（total > 0）恒为普通，即使立即段已经输完；
+ * 泵侧发起的纯方波恒为扩展。
  */
-private fun BolusDelivery.isExtendedLeg(): Boolean = !hasImmediateLeg
-
 @Composable
 private fun legStatusText(delivery: BolusDelivery, extended: Boolean): String =
     when (delivery.state) {

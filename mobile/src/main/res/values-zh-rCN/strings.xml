@@ -556,6 +556,7 @@
     <string name="bolus_v2_notif_channel_name">大剂量进度（V2）</string>
     <string name="bolus_v2_notif_channel_description">静默显示进行中大剂量的进度</string>
     <string name="bolus_v2_service_bolus_running">大剂量输注中 %1$s U</string>
+    <string name="bolus_v2_service_extended_running">延展大剂量进行中，可继续输注普通大剂量</string>
     <string name="bolus_v2_service_bolus_done">大剂量已完成 %1$s U</string>
     <string name="bolus_v2_service_bolus_done_no_dose">大剂量已完成</string>
     <string name="bolus_v2_notif_cancel_confirm_title">取消大剂量？</string>

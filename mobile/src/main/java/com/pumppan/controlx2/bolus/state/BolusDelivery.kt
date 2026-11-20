@@ -35,6 +35,27 @@ enum class BolusDeliveryState {
 }
 
 /**
+ * 当前实际在输的那一段。细条、通知、向导 / 表单、大剂量入口统一读
+ * [BolusDelivery.legPhase]，不再各自用 `hasImmediateLeg + immediateLegDoneAtMillis` 拼条件。
+ *
+ * 注意：这是**当前相位**，会随立即段结束翻到 [BolusLegPhase.EXTENDED]；会话身份（普通 / 扩展）
+ * 要看 [BolusDelivery.isExtendedBolus]，后者不随相位翻转。
+ */
+enum class BolusLegPhase {
+    /** 没有进行中的输注，或已经落定。 */
+    NONE,
+
+    /** 立即段仍在输注（含申请中 / 未确认 / 取消中）。 */
+    IMMEDIATE,
+
+    /** 立即段已结束，延展段正在输注（纯方波也落这里）。 */
+    EXTENDED,
+
+    /** 仍在活跃态，但现有证据不足以区分立即段 / 延展段。 */
+    UNKNOWN,
+}
+
+/**
  * 一次大剂量会话的完整快照（单一真相）。
  *
  * @param hasImmediateLeg 本次是否含立即段（双波 / 普通为 true，纯方波为 false）。
@@ -72,6 +93,47 @@ data class BolusDelivery(
         get() = state == BolusDeliveryState.ACTIVE &&
             endObservedAtMillis == null &&
             (!hasImmediateLeg || immediateLegDoneAtMillis != null)
+
+    /**
+     * 这一笔的**会话身份**：纯延展（方波）为 true，普通 / 双波为 false。
+     *
+     * 只按 [hasImmediateLeg] 判，**不随当前在跑哪一段翻转**：双波的立即段输完后仍是普通会话，
+     * 不能因为 [immediateLegDoneAtMillis] 有值就改叫「扩展」。
+     */
+    val isExtendedBolus: Boolean
+        get() = !hasImmediateLeg
+
+    /**
+     * 当前实际在输哪一段（细条 / 通知 / 表单 / 入口的统一判据）。
+     *
+     * 顺序不能反：先判延展（纯方波，或双波立即段已结束），再判立即；两者互斥。
+     */
+    val legPhase: BolusLegPhase
+        get() = when {
+            isExtendedRunning -> BolusLegPhase.EXTENDED
+            isImmediateLegLive -> BolusLegPhase.IMMEDIATE
+            state == BolusDeliveryState.CONFIRMING ||
+                state == BolusDeliveryState.UNCONFIRMED ||
+                state == BolusDeliveryState.ACTIVE ||
+                state == BolusDeliveryState.CANCELLING ||
+                state == BolusDeliveryState.UNKNOWN -> BolusLegPhase.UNKNOWN
+
+            else -> BolusLegPhase.NONE
+        }
+
+    /**
+     * 查询调度用：这一笔是否仍**可能**存在延展段（不代表正在输）。
+     *
+     * - 纯方波：始终可能；
+     * - 双波：立即段结束，或已经拿到 [expectedEndAtMillis]（即使立即段还没结束，46 也值得问一次）；
+     * - 整次已有结束证据（[endObservedAtMillis] 非空）：不再问。
+     *
+     * 与 [isExtendedRunning] 的区别：后者要求 `state == ACTIVE` 且尚未结束，用于展示；
+     * 本属性只回答「还要不要发 46 兜底」，所以确认阶梯 / 取消中也要算。
+     */
+    val mayHaveExtendedLeg: Boolean
+        get() = endObservedAtMillis == null &&
+            (!hasImmediateLeg || immediateLegDoneAtMillis != null || expectedEndAtMillis != null)
 
     /**
      * 立即段是否仍在输注（含申请中 / 未确认 / 取消中）。

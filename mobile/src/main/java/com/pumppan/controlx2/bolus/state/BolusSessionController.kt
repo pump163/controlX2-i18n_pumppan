@@ -281,8 +281,7 @@ class BolusSessionController(
         }
         if (current.isFinished) return
 
-        val immediateStillRunning =
-            current.hasImmediateLeg && current.immediateLegDoneAtMillis == null
+        val immediateStillRunning = current.legPhase == BolusLegPhase.IMMEDIATE
         when (current.state) {
             BolusDeliveryState.ACTIVE -> {
                 if (immediateStillRunning) {
@@ -342,7 +341,7 @@ class BolusSessionController(
             return
         }
         // 同一笔纯方波：44 只是旁证，类型不翻转（含已落定后迟到的那条）。
-        if (!current.hasImmediateLeg && current.bolusId == bolusId) {
+        if (current.isExtendedBolus && current.bolusId == bolusId) {
             if (current.state == BolusDeliveryState.CANCELLING) {
                 holder.update(now) { it.copy(lastEvidenceAtMillis = now) }
             } else {
@@ -371,7 +370,7 @@ class BolusSessionController(
                 }
 
             else ->
-                if (!current.hasImmediateLeg && current.isExtendedRunning &&
+                if (current.isExtendedBolus && current.legPhase == BolusLegPhase.EXTENDED &&
                     current.bolusId != bolusId
                 ) {
                     // 主笔本身是一笔扩展，44 报告的是另一笔立即：把旧扩展抬进第二槽，
@@ -410,7 +409,7 @@ class BolusSessionController(
             }
             val current = holder.session
             if (current == null || current.isFinished) return
-            if (!current.isExtendedRunning) return
+            if (current.legPhase != BolusLegPhase.EXTENDED) return
             // 46 与 -74 是两个独立请求：其中一个刚报「在跑」，另一个的空结果只说明
             // 「该请求无记录」，不能当作结束证据。留一个短防抖，真正的结束交给 -91 / 后续空结果。
             if (now - current.lastEvidenceAtMillis < EXTENDED_END_DEBOUNCE_MS) return
@@ -426,7 +425,7 @@ class BolusSessionController(
         // 2) 双槽：主笔是「仍在跑的普通大剂量」，而这条扩展证据带的是另一个 id
         //    → 它是泵上并行的另一笔，写第二槽，绝不覆盖主笔的 bolusId。
         if (current != null && !current.isFinished &&
-            current.hasImmediateLeg && current.isImmediateLegLive &&
+            current.legPhase == BolusLegPhase.IMMEDIATE &&
             current.bolusId != null && current.bolusId != bolusId
         ) {
             val extended = holder.extendedSession

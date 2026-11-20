@@ -24,6 +24,7 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAb
 import com.pumppan.controlx2.bolus.state.BolusDelivery
 import com.pumppan.controlx2.bolus.state.BolusDeliveryState
 import com.pumppan.controlx2.bolus.state.BolusError
+import com.pumppan.controlx2.bolus.state.BolusLegPhase
 import com.pumppan.controlx2.bolus.state.BolusLimits
 import com.pumppan.controlx2.bolus.state.BolusOutcome
 import com.pumppan.controlx2.bolus.state.CancelStatus
@@ -266,7 +267,7 @@ class BolusNotifications(
 
     private fun doseTextFor(current: BolusDelivery): String? {
         val milliunits = when {
-            current.isExtendedRunning -> extendedMilliunits ?: immediateMilliunits
+            current.legPhase == BolusLegPhase.EXTENDED -> extendedMilliunits ?: immediateMilliunits
             current.isFinished -> deliveredMilliunits ?: totalMilliunits()
             else -> immediateMilliunits ?: extendedMilliunits
         } ?: return null
@@ -361,7 +362,7 @@ fun contentFor(
             listOfNotNull(doseText),
         )
 
-        BolusDeliveryState.ACTIVE -> if (delivery.isExtendedRunning) {
+        BolusDeliveryState.ACTIVE -> if (delivery.legPhase == BolusLegPhase.EXTENDED) {
             BolusNotificationContent(
                 R.string.bolus_notif_title_extended,
                 when {

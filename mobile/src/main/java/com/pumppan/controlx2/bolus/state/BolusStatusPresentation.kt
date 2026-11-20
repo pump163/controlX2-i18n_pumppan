@@ -91,7 +91,7 @@ fun presentBolusStatus(
             BolusStatusKind.PENDING
 
         delivery.state == BolusDeliveryState.ACTIVE ->
-            if (delivery.isExtendedRunning) BolusStatusKind.EXTENDED
+            if (delivery.legPhase == BolusLegPhase.EXTENDED) BolusStatusKind.EXTENDED
             else BolusStatusKind.DELIVERING
 
         delivery.state == BolusDeliveryState.CANCELLING -> BolusStatusKind.CANCELLING

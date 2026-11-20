@@ -376,7 +376,7 @@ class BolusSessionHolder(
      */
     private fun keepRunningExtended(previous: BolusDelivery?, newBolusId: Int?) {
         if (previous == null) return
-        if (previous.isFinished || !previous.isExtendedRunning) return
+        if (previous.isFinished || previous.legPhase != BolusLegPhase.EXTENDED) return
         if (newBolusId == null || previous.bolusId == newBolusId) return
         // 旧主笔本身就是一笔独立扩展（纯方波，或双波只剩扩展段）：它不能再挂在主槽，
         // 否则新主笔的证据会把它覆盖掉。

@@ -122,12 +122,13 @@ class BolusPollScheduler(
         BolusDeliveryState.CONFIRMING,
         BolusDeliveryState.UNCONFIRMED,
         BolusDeliveryState.CANCELLING,
-        -> delivery.hasImmediateLeg
+        -> delivery.legPhase == BolusLegPhase.IMMEDIATE
 
         // 立即段尚未结束：10 秒一次；45 归零后立即段结束，改由 46 兜底延展段。
+        // 查询调度不复用 legPhase 的 EXTENDED：ACTIVE 且已拿到结束证据时相位仍可能是 IMMEDIATE，
+        // 但此时没有继续问 44 的意义，所以额外要求 endObservedAtMillis 为空。
         BolusDeliveryState.ACTIVE ->
-            delivery.hasImmediateLeg &&
-                delivery.immediateLegDoneAtMillis == null &&
+            delivery.legPhase == BolusLegPhase.IMMEDIATE &&
                 delivery.endObservedAtMillis == null
 
         else -> false
@@ -135,17 +136,11 @@ class BolusPollScheduler(
 
     private fun needsExtendedPoll(delivery: BolusDelivery, allowed: Boolean): Boolean {
         if (!allowed) return false
-        if (delivery.endObservedAtMillis != null) return false
         // 只有「可能存在延展段」才需要 46 兜底：纯方波，或立即段已结束（双波的延展腿）。
         // 不能因 expectedEndAtMillis 为 null 就停轮询 —— 泵发起的延展常拿不到预计结束时刻，
         // 一旦停轮询就永远等不到 46 归零的结束证据，状态会一直挂在 ACTIVE。
-        // 普通（NORMAL）大剂量：有立即段且尚未归零，没有延展腿，不发 46。
-        if (delivery.hasImmediateLeg &&
-            delivery.immediateLegDoneAtMillis == null &&
-            delivery.expectedEndAtMillis == null
-        ) {
-            return false
-        }
+        // 普通（NORMAL）大剂量：有立即段且尚未归零，也没有预计结束时刻，不发 46。
+        if (!delivery.mayHaveExtendedLeg) return false
         return when (delivery.state) {
             BolusDeliveryState.CONFIRMING,
             BolusDeliveryState.UNCONFIRMED,

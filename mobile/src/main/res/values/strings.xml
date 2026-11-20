@@ -560,6 +560,7 @@
     <string name="bolus_v2_notif_channel_name">Bolus progress (V2)</string>
     <string name="bolus_v2_notif_channel_description">Silent progress updates for an active bolus</string>
     <string name="bolus_v2_service_bolus_running">Bolus delivering: %1$s U</string>
+    <string name="bolus_v2_service_extended_running">Extended bolus running; an immediate bolus is still available</string>
     <string name="bolus_v2_service_bolus_done">Bolus completed: %1$s U</string>
     <string name="bolus_v2_service_bolus_done_no_dose">Bolus completed</string>
     <string name="bolus_v2_notif_cancel_confirm_title">Cancel bolus?</string>

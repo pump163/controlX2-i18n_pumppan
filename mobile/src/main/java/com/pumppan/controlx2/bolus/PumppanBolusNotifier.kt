@@ -27,6 +27,7 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ExtendedBolusStat
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse
 import com.pumppan.controlx2.bolus.state.BolusDelivery
 import com.pumppan.controlx2.bolus.state.BolusDeliveryState
+import com.pumppan.controlx2.bolus.state.BolusLegPhase
 import com.pumppan.controlx2.bolus.state.BolusOutcome
 import com.pumppan.controlx2.bolus.state.CancelStatus
 import timber.log.Timber
@@ -118,6 +119,14 @@ internal fun PumppanBolusSnapshot.toContent(outcome: BolusOutcome): BolusNotific
         endText = endText,
     )
 }
+
+/**
+ * 立即段仍在输注（含确认中 / 未确认 / 输注中 / 取消中）时隐藏常驻通知的大剂量按钮。
+ * 判据复用 [BolusDelivery.legPhase]：靠「45 bolusId=0」的立即段结束证据区分，
+ * 双波的立即段一结束就恢复按钮；纯延展段全程不隐藏。
+ */
+internal fun shouldHideBolusAction(current: BolusDelivery): Boolean =
+    current.legPhase == BolusLegPhase.IMMEDIATE
 
 /**
  * 新实现（D1）：
@@ -389,7 +398,7 @@ class PumppanBolusNotifier(
                 current.bolusId != null &&
                 current.bolusId == unknownAcknowledgedBolusId,
             hasImmediateLeg = current.hasImmediateLeg,
-            extendedRunning = current.isExtendedRunning,
+            extendedRunning = current.legPhase == BolusLegPhase.EXTENDED,
         )
 
         if (snapshot == lastSnapshot && outcome() == lastOutcome) {
@@ -425,15 +434,32 @@ class PumppanBolusNotifier(
             armedCancelBolusId = null
             BolusServiceNotice.setActive(null)
         } else {
-            BolusServiceNotice.setActive(
-                snapshot.doseText?.let { appContext.getString(R.string.bolus_v2_service_bolus_running, it) }
-            )
+            when {
+                current.legPhase == BolusLegPhase.EXTENDED -> BolusServiceNotice.setActive(
+                    appContext.getString(R.string.bolus_v2_service_extended_running),
+                    hideBolus = false,
+                )
+                current.state == BolusDeliveryState.ACTIVE ||
+                    current.state == BolusDeliveryState.CANCELLING -> BolusServiceNotice.setActive(
+                    snapshot.doseText?.let {
+                        appContext.getString(R.string.bolus_v2_service_bolus_running, it)
+                    },
+                    hideBolus = shouldHideBolusAction(current),
+                )
+                // 立即段已发出请求、尚未被泵确认时同样不能再发起，按钮先隐藏。
+                current.state == BolusDeliveryState.CONFIRMING ||
+                    current.state == BolusDeliveryState.UNCONFIRMED -> BolusServiceNotice.setActive(
+                    null,
+                    hideBolus = shouldHideBolusAction(current),
+                )
+                else -> BolusServiceNotice.setActive(null)
+            }
         }
     }
 
     /** 有延展事实（双波或纯方波）才把终态留在 3001。 */
     private fun BolusDelivery.hasExtendedSession(): Boolean =
-        extendedMilliunits != null || !hasImmediateLeg
+        extendedMilliunits != null || isExtendedBolus
 
     private fun serviceDoneText(current: BolusDelivery): String =
         doseTextFor(current)?.let { appContext.getString(R.string.bolus_v2_service_bolus_done, it) }
@@ -600,7 +626,7 @@ class PumppanBolusNotifier(
 
     private fun doseTextFor(current: BolusDelivery): String? {
         val milliunits = when {
-            current.isExtendedRunning -> extendedMilliunits ?: immediateMilliunits
+            current.legPhase == BolusLegPhase.EXTENDED -> extendedMilliunits ?: immediateMilliunits
             current.isFinished -> deliveredMilliunits ?: totalMilliunits()
             else -> immediateMilliunits ?: extendedMilliunits
         } ?: return null

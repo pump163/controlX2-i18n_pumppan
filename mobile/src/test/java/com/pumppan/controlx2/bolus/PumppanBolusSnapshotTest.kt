@@ -1,6 +1,7 @@
 package com.pumppan.controlx2.bolus
 
 import com.jwoglom.controlx2.R
+import com.pumppan.controlx2.bolus.state.BolusDelivery
 import com.pumppan.controlx2.bolus.state.BolusDeliveryState
 import com.pumppan.controlx2.bolus.state.BolusOutcome
 import org.junit.Assert.assertEquals
@@ -71,5 +72,60 @@ class PumppanBolusSnapshotTest {
         ).toContent(BolusOutcome.Success)!!
         assertEquals(R.string.bolus_notif_title_done, content.titleRes)
         assertEquals(R.string.bolus_notif_body_done, content.textRes)
+    }
+
+    @Test
+    fun immediateLeg_running_hidesPersistentBolusAction() {
+        val current = BolusDelivery(
+            state = BolusDeliveryState.ACTIVE,
+            bolusId = 1,
+            hasImmediateLeg = true,
+            expectedEndAtMillis = 1_000L,
+        )
+        assertEquals(true, shouldHideBolusAction(current))
+    }
+
+    @Test
+    fun immediateLeg_confirming_hidesPersistentBolusAction() {
+        val current = BolusDelivery(
+            state = BolusDeliveryState.CONFIRMING,
+            bolusId = 1,
+            hasImmediateLeg = true,
+        )
+        assertEquals(true, shouldHideBolusAction(current))
+    }
+
+    @Test
+    fun dualExtendedLeg_running_keepsPersistentBolusAction() {
+        val current = BolusDelivery(
+            state = BolusDeliveryState.ACTIVE,
+            bolusId = 1,
+            hasImmediateLeg = true,
+            expectedEndAtMillis = 1_000L,
+            immediateLegDoneAtMillis = 0L,
+        )
+        assertEquals(false, shouldHideBolusAction(current))
+    }
+
+    @Test
+    fun pureExtended_running_keepsPersistentBolusAction() {
+        val current = BolusDelivery(
+            state = BolusDeliveryState.ACTIVE,
+            bolusId = 1,
+            hasImmediateLeg = false,
+            expectedEndAtMillis = 1_000L,
+        )
+        assertEquals(false, shouldHideBolusAction(current))
+    }
+
+    @Test
+    fun cancellingImmediate_hidesPersistentBolusAction() {
+        val current = BolusDelivery(
+            state = BolusDeliveryState.CANCELLING,
+            bolusId = 1,
+            hasImmediateLeg = true,
+            expectedEndAtMillis = 1_000L,
+        )
+        assertEquals(true, shouldHideBolusAction(current))
     }
 }
