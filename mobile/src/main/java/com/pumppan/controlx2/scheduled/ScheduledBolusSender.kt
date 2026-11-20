@@ -99,6 +99,29 @@ object ScheduledBolusSender {
     }
 
     /**
+     * 到点自动路径：先做执行前置检查，再发当前一笔。
+     *
+     * 自动模式没有「继续 / 终止」交互，因此链路不新鲜、泵上已有另一笔、
+     * 延展状态未知都按失败处理（整链作废），不冒险叠加。
+     */
+    suspend fun preflightAndSend(
+        context: Context,
+        dataStore: DataStore,
+        sendPumpCommands: (SendType, List<Message>) -> Unit,
+        sendMessage: (String, ByteArray) -> Unit,
+        doseMilliunits: Long,
+    ): SendResult {
+        val pf = preflight(context, dataStore, sendPumpCommands)
+        return when {
+            !pf.linkFresh -> SendResult.Failed(R.string.scheduled_preflight_link)
+            pf.foreignBolus -> SendResult.Failed(R.string.scheduled_preflight_foreign)
+            pf.extendedActive -> SendResult.Failed(R.string.scheduled_preflight_extended)
+            pf.extendedUnknown -> SendResult.Failed(R.string.scheduled_preflight_extended_unknown)
+            else -> sendBolus(context, dataStore, sendPumpCommands, sendMessage, doseMilliunits)
+        }
+    }
+
+    /**
      * 发一笔普通立即大剂量。剂量单位是毫单位（1U = 1000）。
      * 成功只代表 `-98` 已交出去，不代表泵已开始。
      */

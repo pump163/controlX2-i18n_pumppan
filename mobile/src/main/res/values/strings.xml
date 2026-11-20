@@ -1472,6 +1472,10 @@
     <string name="scheduled_bolus_due">Scheduled now: %1$s U — check your glucose trend before confirming</string>
     <string name="scheduled_bolus_due_alert_title">Bolus %1$d is due: %2$s U</string>
     <string name="scheduled_bolus_due_alert_text">Open the app to confirm — check your glucose trend first.</string>
+    <string name="scheduled_bolus_auto_advance_title">Bolus %1$d in %2$d min: %3$s U — will deliver automatically at the scheduled time</string>
+    <string name="scheduled_bolus_auto_advance_text">Edits are locked from now on. Keep the link healthy; the dose is sent at the scheduled time.</string>
+    <string name="scheduled_bolus_confirm_advance_title">Bolus %1$d in %2$d min: %3$s U — confirm twice before it is due</string>
+    <string name="scheduled_bolus_confirm_advance_text">Open the app and confirm twice. If it is not confirmed by the scheduled time, the chain is cancelled.</string>
     <string name="scheduled_bolus_first_reminder">Time to deliver the first bolus: %1$s U</string>
     <string name="scheduled_bolus_started_title">Timed bolus started</string>
     <string name="scheduled_bolus_started_text">A timed bolus has started. Open the app for details.</string>
@@ -1490,7 +1494,7 @@
     <string name="settings_scheduled_visible">Show scheduled bolus</string>
     <string name="settings_scheduled_visible_sub">Show the Scheduled tab inside Bolus V2. Turning it off aborts any running chain immediately.</string>
     <string name="settings_scheduled_autosend">Deliver without confirmation</string>
-    <string name="settings_scheduled_autosend_sub">At the scheduled time, deliver automatically after the countdown. Any failure aborts the whole chain. Dangerous; off by default.</string>
+    <string name="settings_scheduled_autosend_sub">At the scheduled time, deliver automatically after the countdown. Turn it off to require two confirmations before the due time. Any failure aborts the whole chain. Dangerous; on by default for this experimental chain.</string>
     <string name="settings_scheduled_autosend_warn">When enabled, scheduled boluses are delivered without the two confirmations. It only runs with a healthy link; if the pump cannot be reached the chain is aborted. Enable?</string>
     <string name="settings_scheduled_bolus_sub">Debug only. The first bolus is manual, chain max 3; every later one must be confirmed.</string>
     <string name="scheduled_ui_hint">The first bolus is delivered by you. Later boluses are counted from the pump confirming that the previous one started. Saving only arms a reminder — nothing is sent without confirmation in the app.</string>
@@ -1539,6 +1543,7 @@
     <string name="scheduled_point_index">Bolus %1$d</string>
     <string name="scheduled_run_status">%1$s · delivered %2$d / %3$d</string>
     <string name="scheduled_row_done">Delivered</string>
+    <string name="scheduled_row_unused">Not part of this chain</string>
     <string name="scheduled_row_failed">Aborted</string>
     <string name="scheduled_row_pending">Pending</string>
     <string name="scheduled_row_not_sent">Not sent</string>
@@ -1550,6 +1555,7 @@
     <string name="scheduled_preflight_link">Link is stale: no valid response from the pump recently</string>
     <string name="scheduled_preflight_foreign">Another bolus is already running on the pump</string>
     <string name="scheduled_preflight_extended">An extended bolus is running on the pump</string>
+    <string name="scheduled_preflight_extended_unknown">Extended bolus status is unknown, so the chain was cancelled instead of stacking insulin</string>
     <string name="scheduled_extended_unknown_title">Extended bolus status unknown</string>
     <string name="scheduled_extended_unknown_body">The query timed out or the pump does not support it. Continuing may stack insulin. Choose Continue or Abort.</string>
         <string name="scheduled_confirm_once">Confirm this bolus</string>
@@ -1571,7 +1577,12 @@
     <string name="scheduled_state_notified">Reminder sent</string>
     <string name="scheduled_state_alerting">Waiting for confirmation</string>
     <string name="scheduled_state_warning">Confirm again</string>
+    <string name="scheduled_state_armed">Confirmed, waiting for the scheduled time</string>
     <string name="scheduled_state_sending">Sending</string>
+    <string name="scheduled_auto_countdown">Auto-delivery at %1$s: %2$s U</string>
+    <string name="scheduled_auto_locked">Edits are locked; the dose is sent automatically at the scheduled time.</string>
+    <string name="scheduled_armed_at">Confirmed. Will deliver %2$s U automatically at %1$s.</string>
+    <string name="scheduled_sending_now">Sending %1$s U automatically…</string>
     <string name="scheduled_state_active">Delivering</string>
     <string name="scheduled_state_done">Done</string>
     <string name="scheduled_state_aborted">Aborted</string>

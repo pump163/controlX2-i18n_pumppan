@@ -9,16 +9,34 @@ import com.pumppan.controlx2.bolus.BolusTerminalStatus
  * 由调用方决定是否真的去发 `-98`。这样链的全部安全规则可以先被 JVM 单测钉死，
  * 再接 UI 与发送链路。
  *
- * 取值口径（与设计一致，不得改写）：
+ * 取值口径（2026-11-20 按用户现场口径调整）：
  * - 倒数锚点是「泵确认本笔已开始输注」的时刻，不是点按时刻（R2）；
- * - 到点后 [ScheduledBolusConfig.confirmTimeoutMs] 内没有完成二次确认 → 整链作废（R13/R20）；
+ * - **到点是唯一的发送触发点**：自动模式的 `NOTIFIED` 到点直接进 `SENDING`，
+ *   确认模式的 `ARMED` 到点也直接进 `SENDING`，不再在到点后才弹框等用户；
+ * - 确认模式（[Snapshot.requireConfirmation]）的两次确认必须在 T−N 到到点之间完成；
+ *   到点仍未完成 → 整链作废（`CONFIRM_TIMEOUT`），不认晚确认；
  * - 任一环节终止即整链作废，剩余预约全部取消，已发出的那笔不撤回（R20）；
  * - 流水观测到非本链 bolusId 的开始证据 → 立即整链作废（R22）。
  */
 object ScheduledBolusChain {
 
     /** 链状态。`DONE` / `CHAIN_ABORTED` 为终态，之后不再接受任何推进。 */
-    enum class State { IDLE, COUNTING, NOTIFIED, ALERTING, WARNING, SENDING, ACTIVE, DONE, CHAIN_ABORTED }
+    enum class State {
+        IDLE,
+        COUNTING,
+        /** 自动模式：T−N 已提醒，等到点直接发送。 */
+        NOTIFIED,
+        /** 确认模式：T−N 已提醒，等待第一次确认。 */
+        ALERTING,
+        /** 确认模式：第一次确认完成，等待第二次确认。 */
+        WARNING,
+        /** 确认模式：两次确认完成、已锁定，等到点自动发送。 */
+        ARMED,
+        SENDING,
+        ACTIVE,
+        DONE,
+        CHAIN_ABORTED,
+    }
 
     /** 终止原因；文案在 UI 层映射，本层只留机器可判定的枚举。 */
     enum class AbortReason {
@@ -66,7 +84,15 @@ object ScheduledBolusChain {
         val index: Int = 0,
         val anchorAtMillis: Long = 0,
         val dueAtMillis: Long = 0,
-        /** 到点后的确认截止时刻；仅 ALERTING/WARNING/SENDING 有意义。 */
+        /**
+         * 是否需要用户在 T−N 到到点之间完成两次确认。
+         *
+         * `false`（默认自动路径）：T−N 只提醒，到点由运行时直接发 `−94/−98`；
+         * `true`（可选确认闸）：T−N 进 `ALERTING`，两次确认后进 `ARMED`，到点自动发送；
+         * 到点仍未确认即作废。模式在链启动时固定，链内不切换。
+         */
+        val requireConfirmation: Boolean = false,
+        /** 确认截止时刻 = 本笔到点；仅 ALERTING/WARNING 有意义（不认晚确认）。 */
         val confirmDeadlineAtMillis: Long? = null,
         /** 已登记为 pending 的 bolusId，用于 R17/R22 的白名单判定。 */
         val pendingBolusIds: Set<Int> = emptySet(),
@@ -99,6 +125,7 @@ object ScheduledBolusChain {
      *
      * @param links 后续要自动发起的笔（不含已完成的第一笔），条数须在 `1..config.maxChainCount`
      * @param anchorAtMillis 首笔的**开始证据**时刻（R2）
+     * @param requireConfirmation 是否在 T−N 到到点之间要求两次确认（默认 false = 直接自动）
      */
     fun start(
         chainId: String,
@@ -108,6 +135,7 @@ object ScheduledBolusChain {
         now: Long = anchorAtMillis,
         /** 首笔自己的 bolusId：泵会回放它，登记后不会被当作外来大剂量。 */
         firstBolusId: Int? = null,
+        requireConfirmation: Boolean = false,
     ): Snapshot {
         require(links.isNotEmpty()) { "链至少需要 1 笔后续预约" }
         // 链长上限含**首笔**（R3：整条链最多 3 笔），因此后续笔最多 maxChainCount - 1。
@@ -124,77 +152,83 @@ object ScheduledBolusChain {
             dueAtMillis = anchorAtMillis + first.delayAfterPreviousMs,
             lastNotifiedAtMillis = null,
             knownBolusIds = firstBolusId?.let { setOf(it) } ?: emptySet(),
+            requireConfirmation = requireConfirmation,
         )
     }
 
     /**
-     * 时间推进：COUNTING → NOTIFIED（T−N）→ ALERTING（到点）→ 超时作废。
+     * 时间推进：
+     * - 自动模式：`COUNTING → NOTIFIED`（T−N 只提醒）→ `SENDING`（到点直接发）；
+     * - 确认模式：`COUNTING → ALERTING`（T−N 提醒并等确认）→ `WARNING` → `ARMED`，
+     *   `ARMED` 到点 → `SENDING`；到点仍未完成两次确认 → `CONFIRM_TIMEOUT`。
      *
-     * 只做状态推进，**不发送**。到点后由 UI 弹框，用户确认才继续。
+     * 只做状态推进，**不发送**；进入 `SENDING` 后由运行时调发送器执行。
      */
     fun tick(snapshot: Snapshot, now: Long, config: ScheduledBolusConfig): Snapshot {
         if (snapshot.isTerminal) return snapshot
         return when (snapshot.state) {
             State.COUNTING -> when {
-                now >= snapshot.dueAtMillis -> alerting(snapshot, now, config)
+                now >= snapshot.dueAtMillis -> atDue(snapshot)
+                snapshot.requireConfirmation &&
+                    now >= snapshot.dueAtMillis - config.advanceNoticeMs ->
+                    prompting(snapshot, now)
                 now >= snapshot.dueAtMillis - config.advanceNoticeMs ->
                     snapshot.copy(state = State.NOTIFIED, lastNotifiedAtMillis = now)
                 else -> snapshot
             }
 
-            State.NOTIFIED -> if (now >= snapshot.dueAtMillis) {
-                alerting(snapshot, now, config)
-            } else {
-                snapshot
-            }
+            State.NOTIFIED -> if (now >= snapshot.dueAtMillis) atDue(snapshot) else snapshot
 
-            State.ALERTING, State.WARNING, State.SENDING -> {
-                val deadline = snapshot.confirmDeadlineAtMillis
-                if (deadline != null && now > deadline) abort(snapshot, AbortReason.CONFIRM_TIMEOUT)
+            State.ALERTING, State.WARNING -> {
+                val deadline = snapshot.confirmDeadlineAtMillis ?: snapshot.dueAtMillis
+                if (now >= deadline) abort(snapshot, AbortReason.CONFIRM_TIMEOUT)
                 else snapshot
             }
+
+            State.ARMED -> if (now >= snapshot.dueAtMillis) atDue(snapshot) else snapshot
 
             else -> snapshot
         }
     }
 
-    private fun alerting(snapshot: Snapshot, now: Long, config: ScheduledBolusConfig): Snapshot =
+    /** 到点：自动/已确认 → 发送；确认模式还没确认完 → 作废（不认晚确认）。 */
+    private fun atDue(snapshot: Snapshot): Snapshot = when (snapshot.state) {
+        State.ARMED -> snapshot.copy(state = State.SENDING, confirmDeadlineAtMillis = null)
+        State.COUNTING, State.NOTIFIED ->
+            if (snapshot.requireConfirmation) abort(snapshot, AbortReason.CONFIRM_TIMEOUT)
+            else snapshot.copy(state = State.SENDING, confirmDeadlineAtMillis = null)
+        else -> snapshot
+    }
+
+    /** T−N 提醒：确认模式直接进 ALERTING，确认截止就是到点。 */
+    private fun prompting(snapshot: Snapshot, now: Long): Snapshot =
         snapshot.copy(
             state = State.ALERTING,
-            confirmDeadlineAtMillis = now + config.confirmTimeoutMs,
+            confirmDeadlineAtMillis = snapshot.dueAtMillis,
+            lastNotifiedAtMillis = snapshot.lastNotifiedAtMillis ?: now,
         )
 
     /**
-     * 用户在确认框里改剂量（R7）：同一字段、单副本；改过即视为新的确认（§6）。
-     * 只允许在 ALERTING / WARNING 阶段改；改完退回 ALERTING 重新确认。
+     * 剂量只能在 T−N 之前改（用户 2026-11-20 口径：进入 2 分钟倒计时即锁定修改）。
+     * 链状态机本身不接收运行期改剂量；计划期/倒数期的修改统一走
+     * `ScheduledBolusRuntime.editPending`，避免两个入口各写一份锁定条件。
      */
-    fun editDose(snapshot: Snapshot, doseMilliunits: Long): Snapshot {
-        if (snapshot.state != State.ALERTING && snapshot.state != State.WARNING) return snapshot
-        val run = snapshot.currentRun ?: return snapshot
-        if (doseMilliunits <= 0 || doseMilliunits == run.link.doseMilliunits) return snapshot
-        val runs = snapshot.runs.toMutableList()
-        runs[snapshot.index] = run.copy(link = run.link.copy(doseMilliunits = doseMilliunits))
-        return snapshot.copy(
-            runs = runs,
-            state = State.ALERTING,
-            doseEdited = true,
-        )
-    }
-
-    /** 第一次确认。只在 ALERTING 且未超时、未改动后的重新确认路径有效。 */
     fun confirm(snapshot: Snapshot, now: Long, config: ScheduledBolusConfig): Snapshot {
         if (snapshot.state != State.ALERTING) return snapshot
-        val deadline = snapshot.confirmDeadlineAtMillis
-        if (deadline != null && now > deadline) return abort(snapshot, AbortReason.CONFIRM_TIMEOUT)
+        val deadline = snapshot.confirmDeadlineAtMillis ?: snapshot.dueAtMillis
+        if (now >= deadline) return abort(snapshot, AbortReason.CONFIRM_TIMEOUT)
         return snapshot.copy(state = State.WARNING)
     }
 
-    /** 第二次确认（R8）；R23 免确认模式由调用方决定是否跳过这两步。 */
+    /**
+     * 第二次确认（R8）：确认完只进 `ARMED`，**不立即发送**；
+     * 到点由 [tick] 统一转 `SENDING`，这样「确认后到点自动执行」与自动模式共用同一个发送触发点。
+     */
     fun secondConfirm(snapshot: Snapshot, now: Long, config: ScheduledBolusConfig): Snapshot {
         if (snapshot.state != State.WARNING) return snapshot
-        val deadline = snapshot.confirmDeadlineAtMillis
-        if (deadline != null && now > deadline) return abort(snapshot, AbortReason.CONFIRM_TIMEOUT)
-        return snapshot.copy(state = State.SENDING)
+        val deadline = snapshot.confirmDeadlineAtMillis ?: snapshot.dueAtMillis
+        if (now >= deadline) return abort(snapshot, AbortReason.CONFIRM_TIMEOUT)
+        return snapshot.copy(state = State.ARMED)
     }
 
     /**

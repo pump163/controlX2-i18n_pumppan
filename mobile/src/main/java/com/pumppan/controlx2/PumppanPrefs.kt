@@ -182,8 +182,10 @@ internal object PumppanPrefs {
     }
 
     /** 危险页开关：到点不确认也发。持久化；入口开关关闭时被 [setScheduledVisible] 强制清零。 */
+    // 2026-11-20 口径修正：定时链的主路径是「到点自动输注」，确认（两次）是可选的附加闸。
+    // 开关 ON = 到点直接发；OFF = 到点前必须两次确认。默认 ON，关闭才回到确认模式。
     fun scheduledAutoSend(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_SCHEDULED_AUTOSEND, false)
+        prefs(context).getBoolean(KEY_SCHEDULED_AUTOSEND, true)
 
     fun setScheduledAutoSend(context: Context, enabled: Boolean) {
         // 入口未开启时不允许单独打开自动输注。

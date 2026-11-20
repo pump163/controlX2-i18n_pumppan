@@ -1467,6 +1467,10 @@
     <string name="scheduled_bolus_due">已到预约时间：%1$s U — 请先查看血糖趋势再确认</string>
     <string name="scheduled_bolus_due_alert_title">第 %1$d 笔该输注了：%2$s U</string>
     <string name="scheduled_bolus_due_alert_text">打开 App 确认；确认前请先查看血糖趋势。</string>
+    <string name="scheduled_bolus_auto_advance_title">第 %1$d 笔还有 %2$d 分钟到点：%3$s U，到点将自动输注</string>
+    <string name="scheduled_bolus_auto_advance_text">从现在起不能再改剂量。保持连接正常，到点自动发送。</string>
+    <string name="scheduled_bolus_confirm_advance_title">第 %1$d 笔还有 %2$d 分钟到点：%3$s U，到点前需两次确认</string>
+    <string name="scheduled_bolus_confirm_advance_text">打开 App 完成两次确认；到点仍未确认，整链作废。</string>
     <string name="scheduled_bolus_first_reminder">该输注第一笔：%1$s U</string>
     <string name="scheduled_bolus_started_title">定时大剂量已发起</string>
     <string name="scheduled_bolus_started_text">您有一次定时大剂量已发起，详情请在 App 内查看。</string>
@@ -1483,7 +1487,7 @@
     <string name="settings_scheduled_visible">显示定时大剂量</string>
     <string name="settings_scheduled_visible_sub">在大剂量 V2 里显示 [定时] 标签；关闭会立即作废正在执行的链。</string>
     <string name="settings_scheduled_autosend">不确认即输注</string>
-    <string name="settings_scheduled_autosend_sub">定时大剂量到点自动输注（仅倒数后执行，失败即整链作废）。危险功能，默认关闭。</string>
+    <string name="settings_scheduled_autosend_sub">定时大剂量到点自动输注（仅倒数后执行，失败即整链作废）。关闭后改为到点前需两次确认；危险功能，本实验链默认开启。</string>
     <string name="settings_scheduled_autosend_warn">开启后，定时大剂量到点将不再等待两次确认，直接输注。仅在链路正常时执行；连不上即作废整链。确定开启？</string>
     <string name="settings_scheduled_bolus_sub">仅 Debug 提供。首笔手动，链最多 3 笔，之后每笔都需二次确认。</string>
     <string name="scheduled_ui_hint">第一笔由你手动打；之后每笔的倒计时从「泵确认上一笔已开始」算起。保存只是挂上一个提醒，未在 App 内确认不会发出任何剂量。</string>
@@ -1532,6 +1536,7 @@
     <string name="scheduled_point_index">第 %1$d 笔</string>
     <string name="scheduled_run_status">%1$s · 已完成 %2$d / %3$d 笔</string>
     <string name="scheduled_row_done">已输注</string>
+    <string name="scheduled_row_unused">不在本链内</string>
     <string name="scheduled_row_failed">已中止</string>
     <string name="scheduled_row_pending">待输注</string>
     <string name="scheduled_row_not_sent">未发出</string>
@@ -1543,6 +1548,7 @@
     <string name="scheduled_preflight_link">链路不新鲜：最近没有收到泵的有效回包</string>
     <string name="scheduled_preflight_foreign">泵上已有另一笔大剂量在进行</string>
     <string name="scheduled_preflight_extended">泵上有延展大剂量正在进行</string>
+    <string name="scheduled_preflight_extended_unknown">延展大剂量状态未知，为避免叠加输注已取消整链</string>
     <string name="scheduled_extended_unknown_title">延展大剂量状态未知</string>
     <string name="scheduled_extended_unknown_body">本次查询超时或泵不支持。继续执行有叠加风险，请选择继续或终止。</string>
         <string name="scheduled_confirm_once">确认这一笔</string>
@@ -1564,7 +1570,12 @@
     <string name="scheduled_state_notified">已提醒</string>
     <string name="scheduled_state_alerting">待确认</string>
     <string name="scheduled_state_warning">请再次确认</string>
+    <string name="scheduled_state_armed">已确认，等待到点</string>
     <string name="scheduled_state_sending">发送中</string>
+    <string name="scheduled_auto_countdown">将在 %1$s 自动输注：%2$s U</string>
+    <string name="scheduled_auto_locked">修改已锁定；到点自动发送，无需再操作。</string>
+    <string name="scheduled_armed_at">已确认，将在 %1$s 自动输注 %2$s U。</string>
+    <string name="scheduled_sending_now">正在自动发送 %1$s U…</string>
     <string name="scheduled_state_active">输注中</string>
     <string name="scheduled_state_done">已完成</string>
     <string name="scheduled_state_aborted">已中止</string>

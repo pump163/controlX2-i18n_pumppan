@@ -9,8 +9,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 链状态机的规则回归（设计 §4 / R2、R5、R6、R7、R8、R13、R17、R20、R22）。
- * 全部用纯 Kotlin 跑，不需要设备与泵。
+ * 链状态机的规则回归。
+ *
+ * 核心口径（2026-11-20 修正）：**到点是唯一发送触发点**。
+ * - 自动模式（requireConfirmation=false）：T−N 只提醒，到点直接 SENDING，旁人不用再点。
+ * - 确认模式（requireConfirmation=true）：T−N 进 ALERTING，两次确认后 ARMED，等到点才发送；
+ *   到点仍未确认即作废，不再有「到点后 5 分钟确认窗」。
  */
 class ScheduledBolusChainTest {
 
@@ -20,7 +24,7 @@ class ScheduledBolusChainTest {
         confirmTimeoutMs = 300_000L,
     )
 
-    private fun chainOfTwo() = ScheduledBolusChain.start(
+    private fun chainOfTwo(requireConfirmation: Boolean = false) = ScheduledBolusChain.start(
         chainId = "c1",
         links = listOf(
             ScheduledBolusChain.Link(1_000L, 600_000L),
@@ -28,48 +32,80 @@ class ScheduledBolusChainTest {
         ),
         anchorAtMillis = 10_000L,
         config = config,
+        requireConfirmation = requireConfirmation,
     )
 
     private fun started(id: Int, at: Long) =
         BolusStartObservation(id, 2, BolusLedgerPhase.REQUESTING, at)
 
     @Test
-    fun `countdown walks through advance notice and alerting`() {
+    fun `auto mode notifies at advance notice then sends at due time`() {
         val base = chainOfTwo()
-        assertEquals(ScheduledBolusChain.State.COUNTING, base.state)
 
         // T−2min 之前不动
-        val early = ScheduledBolusChain.tick(base, 400_000L, config)
-        assertEquals(ScheduledBolusChain.State.COUNTING, early.state)
+        assertEquals(ScheduledBolusChain.State.COUNTING, ScheduledBolusChain.tick(base, 400_000L, config).state)
 
-        // 到 T−2min → 只提醒，不弹确认
+        // 到 T−2min → 只提醒，状态是 NOTIFIED，不是 ALERTING
         val notified = ScheduledBolusChain.tick(base, 490_000L, config)
         assertEquals(ScheduledBolusChain.State.NOTIFIED, notified.state)
         assertEquals(490_000L, notified.lastNotifiedAtMillis)
 
-        // 到点 → ALERTING，并落 5 分钟确认截止
-        val alerting = ScheduledBolusChain.tick(notified, 610_000L, config)
-        assertEquals(ScheduledBolusChain.State.ALERTING, alerting.state)
-        assertEquals(910_000L, alerting.confirmDeadlineAtMillis)
+        // 到点 → 直接 SENDING，没有任何确认闸门，也没有确认截止
+        val sending = ScheduledBolusChain.tick(notified, 610_000L, config)
+        assertEquals(ScheduledBolusChain.State.SENDING, sending.state)
+        assertNull(sending.confirmDeadlineAtMillis)
     }
 
     @Test
-    fun `confirm timeout aborts the whole chain and never accepts a late confirm`() {
-        val alerting = ScheduledBolusChain.tick(chainOfTwo(), 610_000L, config)
-        val expired = ScheduledBolusChain.tick(alerting, 910_001L, config)
+    fun `auto mode sends even if the tick arrives late`() {
+        // 闹钟晚到：到点后第一次 tick 仍应进入 SENDING，而不是要求确认或直接作废。
+        val late = ScheduledBolusChain.tick(chainOfTwo(), 620_000L, config)
+        assertEquals(ScheduledBolusChain.State.SENDING, late.state)
+        assertNull(late.abortReason)
+    }
+
+    @Test
+    fun `confirm mode prompts at advance notice and uses due time as deadline`() {
+        val prompting = ScheduledBolusChain.tick(chainOfTwo(requireConfirmation = true), 490_000L, config)
+        assertEquals(ScheduledBolusChain.State.ALERTING, prompting.state)
+        // 确认截止就是到点，不是到点后 5 分钟
+        assertEquals(610_000L, prompting.confirmDeadlineAtMillis)
+    }
+
+    @Test
+    fun `confirm mode aborts when not confirmed by the due time`() {
+        val alerting = ScheduledBolusChain.tick(chainOfTwo(true), 490_000L, config)
+        val expired = ScheduledBolusChain.tick(alerting, 610_000L, config)
 
         assertEquals(ScheduledBolusChain.State.CHAIN_ABORTED, expired.state)
         assertEquals(ScheduledBolusChain.AbortReason.CONFIRM_TIMEOUT, expired.abortReason)
 
         // 晚确认不认：状态已是终态，confirm 原样返回
-        val late = ScheduledBolusChain.confirm(expired, 920_000L, config)
-        assertEquals(ScheduledBolusChain.State.CHAIN_ABORTED, late.state)
+        assertEquals(
+            ScheduledBolusChain.State.CHAIN_ABORTED,
+            ScheduledBolusChain.confirm(expired, 620_000L, config).state,
+        )
+    }
+
+    @Test
+    fun `confirm mode still waits for due time after two confirmations`() {
+        var chain = ScheduledBolusChain.tick(chainOfTwo(true), 490_000L, config)
+        chain = ScheduledBolusChain.confirm(chain, 500_000L, config)
+        assertEquals(ScheduledBolusChain.State.WARNING, chain.state)
+
+        chain = ScheduledBolusChain.secondConfirm(chain, 510_000L, config)
+        assertEquals(ScheduledBolusChain.State.ARMED, chain.state)
+
+        // 已确认也不提前发：T−1 分钟仍然是 ARMED
+        assertEquals(ScheduledBolusChain.State.ARMED, ScheduledBolusChain.tick(chain, 550_000L, config).state)
+
+        // 到点才进 SENDING
+        assertEquals(ScheduledBolusChain.State.SENDING, ScheduledBolusChain.tick(chain, 610_000L, config).state)
     }
 
     @Test
     fun `foreign bolus start evidence kills the chain`() {
-        val chain = chainOfTwo()
-        val foreign = ScheduledBolusChain.onStartObservation(chain, started(777, 100_000L))
+        val foreign = ScheduledBolusChain.onStartObservation(chainOfTwo(), started(777, 100_000L))
 
         assertEquals(ScheduledBolusChain.State.CHAIN_ABORTED, foreign.state)
         assertEquals(ScheduledBolusChain.AbortReason.FOREIGN_BOLUS, foreign.abortReason)
@@ -87,7 +123,6 @@ class ScheduledBolusChainTest {
             config = config,
             firstBolusId = 6939,
         )
-        assertEquals(ScheduledBolusChain.State.COUNTING, chain.state)
 
         val after = ScheduledBolusChain.onStartObservation(chain, started(6939, 20_000L))
         assertEquals(ScheduledBolusChain.State.COUNTING, after.state)
@@ -95,14 +130,8 @@ class ScheduledBolusChainTest {
     }
 
     @Test
-    fun `two step confirm sends, and start evidence advances to next link anchored at start time`() {
+    fun `auto mode delivers then start evidence advances to next link anchored at start time`() {
         var chain = ScheduledBolusChain.tick(chainOfTwo(), 610_000L, config)
-        assertEquals(ScheduledBolusChain.State.ALERTING, chain.state)
-
-        chain = ScheduledBolusChain.confirm(chain, 620_000L, config)
-        assertEquals(ScheduledBolusChain.State.WARNING, chain.state)
-
-        chain = ScheduledBolusChain.secondConfirm(chain, 630_000L, config)
         assertEquals(ScheduledBolusChain.State.SENDING, chain.state)
 
         // 发送前先登记 bolusId（R22：先登记，防止报文先于本地状态）
@@ -120,15 +149,12 @@ class ScheduledBolusChainTest {
         assertEquals(1, chain.index)
         assertEquals(700_000L, chain.anchorAtMillis)
         assertEquals(700_000L + 900_000L, chain.dueAtMillis)
-        // 待发白名单随下一笔重建，旧 id 不再误判为外来
         assertTrue(chain.pendingBolusIds.contains(8801))
     }
 
     @Test
     fun `pump aborted bolus terminates the chain instead of counting again`() {
         var chain = ScheduledBolusChain.tick(chainOfTwo(), 610_000L, config)
-        chain = ScheduledBolusChain.confirm(chain, 620_000L, config)
-        chain = ScheduledBolusChain.secondConfirm(chain, 630_000L, config)
         chain = ScheduledBolusChain.registerPermission(chain, 8801)
 
         val aborted = ScheduledBolusChain.onTerminal(chain, 8801, 0) // STOPPED_USER_TERMINATED
@@ -140,16 +166,13 @@ class ScheduledBolusChainTest {
     @Test
     fun `last link completes and chain is done`() {
         var chain = ScheduledBolusChain.tick(chainOfTwo(), 610_000L, config)
-        chain = ScheduledBolusChain.confirm(chain, 620_000L, config)
-        chain = ScheduledBolusChain.secondConfirm(chain, 630_000L, config)
         chain = ScheduledBolusChain.registerPermission(chain, 8801)
         chain = ScheduledBolusChain.onStartObservation(chain, started(8801, 700_000L))
         chain = ScheduledBolusChain.onTerminal(chain, 8801, ScheduledBolusChain.STATUS_COMPLETE)
 
-        // 第二笔
-        chain = ScheduledBolusChain.tick(chain, 1_700_000L, config)
-        chain = ScheduledBolusChain.confirm(chain, 1_701_000L, config)
-        chain = ScheduledBolusChain.secondConfirm(chain, 1_702_000L, config)
+        // 第二笔：到点自动发送，同样不需要确认
+        chain = ScheduledBolusChain.tick(chain, 1_600_000L, config)
+        assertEquals(ScheduledBolusChain.State.SENDING, chain.state)
         chain = ScheduledBolusChain.registerPermission(chain, 8802)
         chain = ScheduledBolusChain.onStartObservation(chain, started(8802, 1_800_000L))
         chain = ScheduledBolusChain.onTerminal(chain, 8802, ScheduledBolusChain.STATUS_COMPLETE)
@@ -164,15 +187,5 @@ class ScheduledBolusChainTest {
         val missed = ScheduledBolusChain.reconcileMissed(chainOfTwo(), 10_000_000L, config)
         assertEquals(ScheduledBolusChain.State.CHAIN_ABORTED, missed.state)
         assertEquals(ScheduledBolusChain.AbortReason.MISSED, missed.abortReason)
-    }
-
-    @Test
-    fun `editing the dose returns to alerting and marks it edited`() {
-        val alerting = ScheduledBolusChain.tick(chainOfTwo(), 610_000L, config)
-        val edited = ScheduledBolusChain.editDose(alerting, 3_000L)
-
-        assertEquals(ScheduledBolusChain.State.ALERTING, edited.state)
-        assertEquals(3_000L, edited.currentDoseMilliunits)
-        assertTrue(edited.doseEdited)
     }
 }

@@ -53,7 +53,6 @@ import com.jwoglom.controlx2.LocalDataStore
 import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.controlx2.shared.enums.GlucoseUnit
 import com.jwoglom.controlx2.shared.util.GlucoseConverter
-import com.pumppan.controlx2.PumppanPrefs
 import com.pumppan.controlx2.bolus.BolusDeliveryEvidence
 import com.pumppan.controlx2.bolus.bolusDeliveryEvidence
 import com.pumppan.controlx2.bolus.state.BolusLimits
@@ -156,6 +155,8 @@ fun ScheduledBolusTab(
 
     // ---- 运行态轮询（10s 一拍太粗，界面 1s 刷新即可） ----
     var snapshot by remember { mutableStateOf(ScheduledBolusRuntime.currentSnapshot()) }
+    // 锁定修改的边界是「T−2 分钟提醒」，需要每秒重算一次，不能只等状态对象变化。
+    var uiNow by remember { mutableStateOf(System.currentTimeMillis()) }
     val running = snapshot != null && !snapshot!!.isTerminal
 
     // 表单与链共用同一份计划：切页 / 中止后回到本页不再看到空输入框。
@@ -173,6 +174,7 @@ fun ScheduledBolusTab(
     LaunchedEffect(running) {
         while (true) {
             ScheduledBolusRuntime.tick(context)
+            uiNow = System.currentTimeMillis()
             snapshot = ScheduledBolusRuntime.currentSnapshot()
             delay(1_000L)
         }
@@ -289,32 +291,8 @@ fun ScheduledBolusTab(
         }
     }
 
-    /** 发当前这一笔（第 2/3 笔）：先确认状态已到 SENDING。 */
-    suspend fun sendNext() {
-        val snap = ScheduledBolusRuntime.currentSnapshot() ?: return
-        if (snap.state != ScheduledBolusChain.State.SENDING) return
-        when (val result = ScheduledBolusSender.sendBolus(
-            context, dataStore, sendPumpCommands, sendMessage, snap.currentDoseMilliunits,
-        )) {
-            is ScheduledBolusSender.SendResult.Failed -> {
-                fatalText = context.getString(result.reasonRes)
-                ScheduledBolusRuntime.abort(context, ScheduledBolusChain.AbortReason.SEND_FAILED)
-            }
-            is ScheduledBolusSender.SendResult.Sent ->
-                ScheduledBolusRuntime.registerPermission(context, result.bolusId)
-        }
-    }
-
-    /** 「不确认即输注」：到点直接走两次内部确认并发送，不做界面等待。 */
-    val autoSend = remember { PumppanPrefs.scheduledAutoSend(context) }
-    LaunchedEffect(snapshot?.state, autoSend) {
-        if (autoSend && snapshot?.state == ScheduledBolusChain.State.ALERTING) {
-            ScheduledBolusRuntime.confirm(context)
-            ScheduledBolusRuntime.secondConfirm(context)
-            sendNext()
-            snapshot = ScheduledBolusRuntime.currentSnapshot()
-        }
-    }
+    // 到点发送统一由 ScheduledBolusRuntime 的进程级发送器执行（Application 注册），
+    // UI 只负责确认 / 取消，不再自己判断到点或调用 sendBolus。
 
     LazyColumn(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -385,10 +363,18 @@ fun ScheduledBolusTab(
                 Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(clock)
             }
             val firstLocked = snap != null
-            val linksEditable = snap == null ||
-                snap.state == ScheduledBolusChain.State.IDLE ||
-                snap.state == ScheduledBolusChain.State.COUNTING ||
-                snap.state == ScheduledBolusChain.State.NOTIFIED
+            // 链定稿后只允许改「链里真实存在的笔」：2 笔链的第 3 个空槽必须灰掉，
+            // 不能因为界面固定画 3 行就把它当成可编辑的预约（真机复现）。
+            val planNow = ScheduledBolusRuntime.currentPlan()
+            val linkCount = planNow?.links?.size ?: 0
+            fun rowEditable(linkIndex: Int): Boolean {
+                if (snap == null) return true
+                if (linkIndex < snap.index) return false
+                if (linkIndex >= linkCount) return false
+                val rowDue = hints.getOrNull(linkIndex) ?: return false
+                // 用户口径：进入 T−2 分钟倒计时即锁定修改。
+                return uiNow + config.advanceNoticeMs < rowDue
+            }
 
             /** 提交一笔修改：未开始时只改表单；已 arm 时同步改链（越界/非步进值会被回退并提示）。 */
             fun commitDose(linkIndex: Int, text: String) {
@@ -445,6 +431,7 @@ fun ScheduledBolusTab(
             /** 行首提示：计划 / 预计 / 已开始 / 输注中 / 已执行。 */
             fun linkHint(linkIndex: Int): String? {
                 if (snap == null) return null
+                if (linkIndex >= linkCount) return context.getString(R.string.scheduled_row_unused)
                 if (linkIndex < snap.index) return context.getString(R.string.scheduled_row_done)
                 if (linkIndex == snap.index && snap.state == ScheduledBolusChain.State.ACTIVE) {
                     return context.getString(R.string.scheduled_row_running)
@@ -502,7 +489,7 @@ fun ScheduledBolusTab(
                         commitTime(linkIndex, it)
                     },
                     hint = linkHint(linkIndex),
-                    enabled = linksEditable && (snap == null || linkIndex >= snap.index),
+                    enabled = rowEditable(linkIndex),
                 )
             }
             item {
@@ -525,7 +512,7 @@ fun ScheduledBolusTab(
                         commitTime(linkIndex, it)
                     },
                     hint = linkHint(linkIndex),
-                    enabled = linksEditable && (snap == null || linkIndex >= snap.index),
+                    enabled = rowEditable(linkIndex),
                 )
             }
             if (snap == null) {
@@ -720,9 +707,12 @@ fun ScheduledBolusTab(
                 }
                 if (!snapNow.isTerminal) {
                     Text(stringResource(R.string.scheduled_cancel_hint), fontSize = 12.sp)
-                    // 每一笔到点确认前都必须先看血糖趋势（用户要求，2026-11-13）。
-                    if (snapNow.state == ScheduledBolusChain.State.ALERTING ||
-                        snapNow.state == ScheduledBolusChain.State.WARNING
+                    // 到点前的提醒态（自动 / 确认）以及已确认待发、发送中，都把血糖趋势摆在界面上。
+                    if (snapNow.state == ScheduledBolusChain.State.NOTIFIED ||
+                        snapNow.state == ScheduledBolusChain.State.ALERTING ||
+                        snapNow.state == ScheduledBolusChain.State.WARNING ||
+                        snapNow.state == ScheduledBolusChain.State.ARMED ||
+                        snapNow.state == ScheduledBolusChain.State.SENDING
                     ) {
                         val cgmValue = dataStore.cgmReading.value
                         val cgmAtMs = dataStore.cgmReadingAt.value ?: 0L
@@ -755,16 +745,67 @@ fun ScheduledBolusTab(
                             }
                         }
                     }
-                    // 到点后：两次确认 → 发当前一笔。自动模式下由下面的 LaunchedEffect 直接走到发送。
+
+                    // 自动路径 / 已确认待发：只展示「到点会自动执行」，不提供发送按钮。
+                    when (snapNow.state) {
+                        ScheduledBolusChain.State.NOTIFIED -> Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                                Text(
+                                    text = context.getString(
+                                        R.string.scheduled_auto_countdown,
+                                        clockOf(snapNow.dueAtMillis),
+                                        uText(snapNow.currentDoseMilliunits),
+                                    ),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = stringResource(R.string.scheduled_auto_locked),
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+
+                        ScheduledBolusChain.State.ARMED -> Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                                Text(
+                                    text = context.getString(
+                                        R.string.scheduled_armed_at,
+                                        clockOf(snapNow.dueAtMillis),
+                                        uText(snapNow.currentDoseMilliunits),
+                                    ),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = stringResource(R.string.scheduled_auto_locked),
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+
+                        ScheduledBolusChain.State.SENDING -> Text(
+                            text = context.getString(
+                                R.string.scheduled_sending_now,
+                                uText(snapNow.currentDoseMilliunits),
+                            ),
+                            fontSize = 12.sp,
+                        )
+
+                        else -> Unit
+                    }
+
+                    // 确认模式：只在 T−2 到到点之间提供两次确认；确认完进 ARMED，等到点自动发。
                     when (snapNow.state) {
                         ScheduledBolusChain.State.ALERTING -> Button(
                             onClick = { ScheduledBolusRuntime.confirm(context) },
                         ) { Text(stringResource(R.string.scheduled_confirm_once)) }
                         ScheduledBolusChain.State.WARNING -> Button(
-                            onClick = {
-                                ScheduledBolusRuntime.secondConfirm(context)
-                                scope.launch { sendNext() }
-                            },
+                            onClick = { ScheduledBolusRuntime.secondConfirm(context) },
                         ) { Text(stringResource(R.string.scheduled_confirm_twice)) }
                         else -> Unit
                     }
@@ -1038,6 +1079,7 @@ private fun stateLabel(state: ScheduledBolusChain.State): String = stringResourc
         ScheduledBolusChain.State.NOTIFIED -> R.string.scheduled_state_notified
         ScheduledBolusChain.State.ALERTING -> R.string.scheduled_state_alerting
         ScheduledBolusChain.State.WARNING -> R.string.scheduled_state_warning
+        ScheduledBolusChain.State.ARMED -> R.string.scheduled_state_armed
         ScheduledBolusChain.State.SENDING -> R.string.scheduled_state_sending
         ScheduledBolusChain.State.ACTIVE -> R.string.scheduled_state_active
         ScheduledBolusChain.State.DONE -> R.string.scheduled_state_done

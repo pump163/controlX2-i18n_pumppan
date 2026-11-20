@@ -6,6 +6,8 @@ import com.pumppan.controlx2.PumppanPrefs
 import com.pumppan.controlx2.bolus.state.BolusLimits
 import com.pumppan.controlx2.bolus.state.PumpSafetyLimits
 import com.pumppan.controlx2.ledger.BolusStartObservation
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.UUID
 
@@ -13,10 +15,10 @@ import java.util.UUID
  * 定时大剂量的运行时外壳：把纯状态机 [ScheduledBolusChain] 接到
  * 持久化（[ScheduledBolusStore]）、闹钟（[ScheduledBolusAlarms]）与通知。
  *
- * **本对象不发送胰岛素**：真正的 `-98` 由 UI 确认后走既有的
- * `BolusSender`/`sendServiceBolusRequest`。这里只负责「该提醒了」「超时了」「作废了」。
- *
- * 链的两次确认（R8/R13）、免确认（R23）都在 UI 侧调用 [confirm]、[secondConfirm]。
+ * **发送触发点只有一个**：状态机进入 `SENDING` 后由这里调用
+ * [installSender] 注册的发送器（[ScheduledBolusSender.preflightAndSend]）。
+ * 因此「自动模式到点」与「确认模式确认完、等到点」走完全相同的执行路径，
+ * UI 不再自己判断到点、也不再自己发 `-98`。
  */
 object ScheduledBolusRuntime {
 
@@ -24,9 +26,35 @@ object ScheduledBolusRuntime {
     private var planValue: ScheduledPlan? = null
     private var snapshotValue: ScheduledBolusChain.Snapshot? = null
 
+    /** 进程级发送器；由 Application 注册，保证闹钟唤醒进程时也能发。 */
+    private var senderScope: CoroutineScope? = null
+    private var senderAction: (suspend (Long) -> ScheduledBolusSender.SendResult)? = null
+    private var sendInFlight = false
+
     fun currentPlan(): ScheduledPlan? = synchronized(lock) { planValue }
 
     fun currentSnapshot(): ScheduledBolusChain.Snapshot? = synchronized(lock) { snapshotValue }
+
+    /**
+     * 注册到点发送器。只负责「进入 SENDING 后怎么发」，不改变状态机口径。
+     * 重复注册直接覆盖（Activity 重建时不会堆出第二条发送链）。
+     */
+    fun installSender(
+        scope: CoroutineScope,
+        action: suspend (doseMilliunits: Long) -> ScheduledBolusSender.SendResult,
+    ) {
+        synchronized(lock) {
+            senderScope = scope
+            senderAction = action
+        }
+    }
+
+    fun clearSender() {
+        synchronized(lock) {
+            senderScope = null
+            senderAction = null
+        }
+    }
 
     /** 进程启动/回到前台时对账：过期即作废，并把「已错过」只提醒一次（R10）。 */
     fun restore(context: Context, now: Long = System.currentTimeMillis()) {
@@ -94,6 +122,9 @@ object ScheduledBolusRuntime {
             if (snapshot.state != ScheduledBolusChain.State.IDLE) return false
             val resolved = plan.resolvedLinks()
             if (resolved.isEmpty()) return false
+            // 2026-11-20：默认走「到点自动输注」；调试页开关打开 = 免确认自动，
+            // 关闭 = 在 T−N 到到点之间要求两次确认，确认完仍由到点统一触发发送。
+            val requireConfirmation = !PumppanPrefs.scheduledAutoSend(context)
             val started = ScheduledBolusChain.start(
                 chainId = snapshot.chainId,
                 links = resolved,
@@ -101,6 +132,7 @@ object ScheduledBolusRuntime {
                 config = config,
                 now = sentAtMillis,
                 firstBolusId = firstBolusId,
+                requireConfirmation = requireConfirmation,
             )
             val nextMidnight = java.time.Instant.ofEpochMilli(sentAtMillis)
                 .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
@@ -169,7 +201,9 @@ object ScheduledBolusRuntime {
         val config = ScheduledBolusConfig.load(context)
         mutate(context) { snapshot ->
             ScheduledBolusChain.secondConfirm(snapshot, now, config).also { after ->
-                if (after.state == ScheduledBolusChain.State.SENDING) scheduleNext(context, now)
+                // 两次确认后进入 ARMED：不再改期，直接按当前 due 排到点闹钟，
+                // 到点由 dispatchDue 自动发送（不再需要用户第三次操作）。
+                if (after.state == ScheduledBolusChain.State.ARMED) scheduleNext(context, now)
             }
         }
     }
@@ -327,6 +361,7 @@ object ScheduledBolusRuntime {
     /** 闹钟/界面的统一推进入口；只有状态发生变化才发通知。 */
     fun tick(context: Context, now: Long = System.currentTimeMillis()) {
         val config = ScheduledBolusConfig.load(context)
+        var dispatch = false
         synchronized(lock) {
             val snapshot = snapshotValue ?: return
             if (snapshot.isTerminal) return
@@ -358,7 +393,7 @@ object ScheduledBolusRuntime {
             if (after == before) {
                 // 状态没变也要保证下一条闹钟在（防厂商清理后丢失）。
                 scheduleNext(context, now)
-                return
+                return@synchronized
             }
             snapshotValue = after
             persist(context)
@@ -368,27 +403,99 @@ object ScheduledBolusRuntime {
                 ScheduledBolusAlarms.cancel(context)
                 ScheduledBolusNotifications.cancelAllDue(context)
                 notifyAbort(context, after, after.abortReason)
+                return@synchronized
+            }
+
+            // T−N：自动模式与确认模式都在这里发一次提醒（不再等到点才提醒）。
+            // 确认模式的通知要写明「到点前必须确认两次」；自动模式写明「到点自动输注」。
+            val advanceNow = isAdvanceState(after.state)
+            val advanceBefore = isAdvanceState(before.state)
+            val newlyNotified = after.lastNotifiedAtMillis != null &&
+                after.lastNotifiedAtMillis != before.lastNotifiedAtMillis
+            if (advanceNow && (!advanceBefore || newlyNotified)) {
+                val human = after.index + 2
+                val minutes = ((after.dueAtMillis - now + 59_999L) / 60_000L).coerceAtLeast(1L)
+                val title = if (after.requireConfirmation) {
+                    context.getString(
+                        R.string.scheduled_bolus_confirm_advance_title,
+                        human,
+                        minutes,
+                        doseText(after.currentDoseMilliunits),
+                    )
+                } else {
+                    context.getString(
+                        R.string.scheduled_bolus_auto_advance_title,
+                        human,
+                        minutes,
+                        doseText(after.currentDoseMilliunits),
+                    )
+                }
+                val text = context.getString(
+                    if (after.requireConfirmation) R.string.scheduled_bolus_confirm_advance_text
+                    else R.string.scheduled_bolus_auto_advance_text,
+                )
+                ScheduledBolusNotifications.showDueAlert(context, after.index, title, text)
+            }
+
+            // 到点：状态机已进入 SENDING，撤掉这一笔的提醒并触发唯一发送入口。
+            if (after.state == ScheduledBolusChain.State.SENDING &&
+                before.state != ScheduledBolusChain.State.SENDING
+            ) {
+                ScheduledBolusNotifications.cancelDue(context, after.index)
+                dispatch = true
+            }
+            scheduleNext(context, now)
+        }
+        if (dispatch) dispatchDue(context)
+    }
+
+    /** T−N 提醒态（自动/确认两种都算）；用于判断「这一笔是否已经提醒过」。 */
+    private fun isAdvanceState(state: ScheduledBolusChain.State): Boolean = when (state) {
+        ScheduledBolusChain.State.NOTIFIED,
+        ScheduledBolusChain.State.ALERTING,
+        ScheduledBolusChain.State.WARNING,
+        ScheduledBolusChain.State.ARMED,
+        -> true
+        else -> false
+    }
+
+    /**
+     * 进入 `SENDING` 后的唯一发送入口。
+     *
+     * `-94` 拿到 bolusId 后先登记白名单（R22 时序），再等流水认领；
+     * 明确失败即整链作废，绝不重试（防止重复给药）。
+     */
+    private fun dispatchDue(context: Context) {
+        val action: suspend (Long) -> ScheduledBolusSender.SendResult
+        val scope: CoroutineScope
+        val dose: Long
+        synchronized(lock) {
+            val snapshot = snapshotValue ?: return
+            if (snapshot.state != ScheduledBolusChain.State.SENDING) return
+            if (snapshot.currentRun?.bolusId != null) return
+            if (sendInFlight) return
+            action = senderAction ?: return
+            scope = senderScope ?: return
+            dose = snapshot.currentDoseMilliunits
+            if (dose <= 0L) {
+                snapshotValue = ScheduledBolusChain.abort(snapshot, ScheduledBolusChain.AbortReason.SEND_FAILED)
+                persist(context)
                 return
             }
-
-            // 用户 2026-11-14：到点的那一笔单独弹一条通知（「第 N 笔该输注了」），
-            // 确认后由 confirm() 撤掉；链上其余状态不重复弹。
-            val dueIndex = if (after.state == ScheduledBolusChain.State.ALERTING) after.index else -1
-            val beforeDueIndex = if (snapshot.state == ScheduledBolusChain.State.ALERTING) snapshot.index else -1
-            if (dueIndex >= 0 && dueIndex != beforeDueIndex) {
-                // runs[0] 是第 2 笔，所以人类可读序号 = index + 2。
-                val human = dueIndex + 2
-                ScheduledBolusNotifications.showDueAlert(
-                    context,
-                    dueIndex,
-                    context.getString(R.string.scheduled_bolus_due_alert_title, human, doseText(after.currentDoseMilliunits)),
-                    context.getString(R.string.scheduled_bolus_due_alert_text),
-                )
-            } else if (beforeDueIndex >= 0 && dueIndex < 0) {
-                ScheduledBolusNotifications.cancelDue(context, beforeDueIndex)
+            sendInFlight = true
+        }
+        scope.launch {
+            val result = runCatching { action(dose) }.getOrElse {
+                ScheduledBolusSender.SendResult.Failed(R.string.bolus_v2_send_build_failed)
             }
+            when (result) {
+                is ScheduledBolusSender.SendResult.Sent ->
+                    registerPermission(context, result.bolusId)
 
-            scheduleNext(context, now)
+                is ScheduledBolusSender.SendResult.Failed ->
+                    abort(context, ScheduledBolusChain.AbortReason.SEND_FAILED)
+            }
+            synchronized(lock) { sendInFlight = false }
         }
     }
 
@@ -425,6 +532,7 @@ object ScheduledBolusRuntime {
                         // 首笔自己的 bolusId 也登记：泵会回放这一笔的状态，
                         // 不登记就会被后续重复报文当成「外来大剂量」。
                         firstBolusId = observation.bolusId,
+                        requireConfirmation = !PumppanPrefs.scheduledAutoSend(context),
                     )
                     snapshotValue = started
                     persist(context)
@@ -493,7 +601,7 @@ object ScheduledBolusRuntime {
         ScheduledBolusStore.save(context, plan, snapshot)
     }
 
-    /** 下一条闹钟：IDLE→首笔提醒；COUNTING→提前量；NOTIFIED→到点；ALERTING→确认截止。 */
+    /** 下一条闹钟：IDLE→首笔提醒；COUNTING→提前量；NOTIFIED/ARMED→到点；ALERTING→确认截止。 */
     private fun scheduleNext(context: Context, now: Long) {
         val config = ScheduledBolusConfig.load(context)
         val plan = planValue ?: return
@@ -501,10 +609,10 @@ object ScheduledBolusRuntime {
         val at = when (snapshot.state) {
             ScheduledBolusChain.State.IDLE -> plan.firstAtMillis - config.advanceNoticeMs
             ScheduledBolusChain.State.COUNTING -> snapshot.dueAtMillis - config.advanceNoticeMs
-            ScheduledBolusChain.State.NOTIFIED -> snapshot.dueAtMillis
+            ScheduledBolusChain.State.NOTIFIED,
+            ScheduledBolusChain.State.ARMED -> snapshot.dueAtMillis
             ScheduledBolusChain.State.ALERTING,
-            ScheduledBolusChain.State.WARNING,
-            ScheduledBolusChain.State.SENDING -> snapshot.confirmDeadlineAtMillis
+            ScheduledBolusChain.State.WARNING -> snapshot.confirmDeadlineAtMillis ?: snapshot.dueAtMillis
             else -> null
         } ?: return
         ScheduledBolusAlarms.schedule(context, at, now)

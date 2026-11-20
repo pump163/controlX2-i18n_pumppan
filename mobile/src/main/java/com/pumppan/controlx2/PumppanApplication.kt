@@ -2,15 +2,27 @@ package com.pumppan.controlx2
 
 import android.app.Application
 import android.content.Context
+import com.jwoglom.controlx2.dataStore
 import com.jwoglom.controlx2.shared.FeatureFlag
+import com.jwoglom.controlx2.shared.MessagePaths
+import com.jwoglom.controlx2.shared.PumpMessageSerializer
 import com.jwoglom.controlx2.shared.diag.DiagMonitor
+import com.jwoglom.controlx2.shared.messaging.MessageBusSender
 import com.jwoglom.controlx2.shared.notification.NotificationPlatform
 import com.jwoglom.controlx2.shared.notification.NotificationPolicyLoader
 import com.jwoglom.controlx2.shared.notification.NotificationPumpModel
+import com.jwoglom.controlx2.shared.util.SendType
+import com.jwoglom.controlx2.messaging.MessageBusFactory
+import com.jwoglom.pumpx2.pump.messages.Message
 import com.pumppan.controlx2.bolus.send.BolusEvidenceLog
 import com.pumppan.controlx2.bolus.state.PumpCapabilities
 import com.pumppan.controlx2.query.QueryPolicyLoader
+import com.pumppan.controlx2.scheduled.ScheduledBolusSender
+import com.pumppan.controlx2.scheduled.ScheduledBolusRuntime
 import com.pumppan.controlx2.ui.NotificationText
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * pumppan: 全局 Application，挂三件事。
@@ -22,6 +34,10 @@ import com.pumppan.controlx2.ui.NotificationText
  *    保证 Dashboard 首次打开时全局状态 = 用户上次保存的值（而非默认 true）。
  */
 class PumppanApplication : Application() {
+
+    /** 定时链到点发送用的进程级作用域：闹钟唤醒进程时 Activity 可能还没创建。 */
+    private val scheduledScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(PumppanLocale.wrap(base))
     }
@@ -45,5 +61,34 @@ class PumppanApplication : Application() {
         BolusEvidenceLog.initialize(this)
         FeatureFlag.initState(this)
         DiagMonitor.initialize(this) // DIAG-TEMP：断连临时监控，用完即删
+
+        // 定时大剂量：到点发送的唯一执行器。放在 Application 而不是 Composable，
+        // 这样闹钟唤醒进程（Activity 未创建）时也能走同一套 preflight + -94/-98。
+        val bus = MessageBusFactory.createMessageBus(this)
+        ScheduledBolusRuntime.installSender(scheduledScope) { doseMilliunits ->
+            if (dataStore.pumpConnected.value != true) {
+                ScheduledBolusSender.SendResult.Failed(com.jwoglom.controlx2.R.string.scheduled_preflight_link)
+            } else {
+                val sendPumpCommands: (SendType, List<Message>) -> Unit = { type, msgs ->
+                    if (msgs.isNotEmpty()) {
+                        bus.sendMessage(
+                            "${MessagePaths.PREFIX_TO_PUMP}${type.slug}",
+                            PumpMessageSerializer.toBulkBytes(msgs),
+                            MessageBusSender.MOBILE_UI,
+                        )
+                    }
+                }
+                val sendMessage: (String, ByteArray) -> Unit = { path, bytes ->
+                    bus.sendMessage(path, bytes, MessageBusSender.MOBILE_UI)
+                }
+                ScheduledBolusSender.preflightAndSend(
+                    context = this,
+                    dataStore = dataStore,
+                    sendPumpCommands = sendPumpCommands,
+                    sendMessage = sendMessage,
+                    doseMilliunits = doseMilliunits,
+                )
+            }
+        }
     }
 }

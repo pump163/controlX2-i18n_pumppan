@@ -75,6 +75,7 @@ object ScheduledBolusStore {
             .apply { snapshot.lastNotifiedAtMillis?.let { put("lastNotifiedAt", it) } }
             .apply { snapshot.abortReason?.let { put("abortReason", it.name) } }
             .put("doseEdited", snapshot.doseEdited)
+            .put("requireConfirmation", snapshot.requireConfirmation)
 
         return JSONObject().put("plan", planJson).put("chain", chainJson)
     }
@@ -129,6 +130,7 @@ object ScheduledBolusStore {
             abortReason = chainJson.optString("abortReason").takeIf { it.isNotEmpty() }
                 ?.let { runCatching { ScheduledBolusChain.AbortReason.valueOf(it) }.getOrNull() },
             doseEdited = chainJson.optBoolean("doseEdited", false),
+            requireConfirmation = chainJson.optBoolean("requireConfirmation", false),
         )
         return Persisted(plan, snapshot)
     }
