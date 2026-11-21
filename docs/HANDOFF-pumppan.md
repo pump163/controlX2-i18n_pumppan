@@ -1,12 +1,43 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-21**（双波按腿终态 / 统一判定层 / 延展查询频次 / 流水去掉“历史” / 常驻通知按钮仍未解决）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-21**（Phase 0：G7/`model!!` 已提交；型号覆盖清除待编译；方案审读与两份证据文档）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
-> 当前 HEAD：以 `git log -1` 为准（本批 HEAD `88818d55` + 11-21 未提交工作树）。**已推送** `i18n-origin/pumppan`。
+> 当前 HEAD：以 `git log -1` 为准（本批代码提交 `4bb1b4f2`，文档见最新提交）。**已推送** `i18n-origin/pumppan`。
 > **提交范围（2026-11-12 晚）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。
 > 本文档自包含，可脱离对话记录直接接手。
 >
 > **2026-11-21 交接**：先读下面「2026-11-21 双波按腿收尾」；11-13~11-20 的已拍板/已实现/半成品查 `docs/决策台账.md`。
+
+## 2026-11-21 Phase 0（最新，先读）
+
+**一句话**：外部“挑刺”方案已审读并按判断开工。G7 与 `model!!` 已修、测试、提交并推 Gitee；型号覆盖一键清除已编译、真机验证，待提交。G2/G3 的大改仍后移，安全闸门仍最后。
+
+**已完成并提交 `9a849ad1`**
+- G7：`PumppanBolusNotifier.toContent()` 在延展腿在跑时传 `hasExtendedLeg = true`，双波延展通知不再落回普通文案。`PumppanBolusSnapshotTest` 9/9、全量 `:mobile:testReleaseUnitTest` 479/479。
+- `model!!`：`PumpCommHandler.onPumpModel()` 空型号直接 warning + return，不推 wear、不写 pref；避免 BLE 回调线程崩溃和误写 `Tandem Pump`。
+- release `mobile+wear` 构建通过，APK 已复制 `D:\Programming\apk`（`mobile-release_pumppan.apk` 23,666,786 B / `wear-release_pumppan.apk` 23,692,127 B）。
+
+**已改完待提交（Phase 0 剩余）**
+- `PumppanSettingsRows.kt`：泵型号非 `AUTO` 时显示“清除型号覆盖 / 当前覆盖：%s（诊断用，重启后仍生效）”，点击写回 `AUTO`。
+- 中英字符串 `pumppan_pump_model_override_active`、`pumppan_pump_model_clear`。
+- release `mobile+wear` 构建通过，APK 已重新复制；真机 `4c49b224` 选 `t:slim X2` 后出现清除行，点击后回到“自动（按实际）”、清除行消失。
+
+**文档已落**
+- `docs/优化方案-结构收口与安全闸门-pumppan.md`：§11 审读结论、§12 勘误。
+- `docs/feature/双消息路径归属表-pumppan.md`：9 条同名 path 的实际方向（6 条 Activity→Service、2 条 Service→Activity、1 条 `SET_PAIRING_CODE` 空接收）。
+- `docs/feature/绕过面清单-pumppan.md`：Debug 直发标 `intentional`；`/api/pump/messages`、`/api/comm/messages` 标 `待接`；`debug-write-bt-characteristic` 为空实现，不是“刻意放开”。
+
+**排序结论（与用户既定路线一致）**
+1. 先做完 CGM 测试抓包；期间只做小时级修复，不动 G2/G3 横切面。
+2. 大剂量收口：V2 双轨退出、三份状态合一、legacy `BolusWindow`/`BolusNotifications` 删除。
+3. 查询收口：G4 命令清单下沉、12 份首刷、G5 死配置先删不接 budget。
+4. 安全收口：口令闸、HTTP 两个 `待接` 端点补门、`debug-write` 删/补。
+5. 最后细化补漏。
+
+**下一步**
+1. 提交型号覆盖清除（源码 + 中英 strings），推 Gitee。
+2. 继续 CGM 抓包；不抽 Router、不迁 `PumpStateWriter`。
+3. 大剂量阶段再处理 G6；查询阶段再处理 G4/G5。
 
 ## 2026-11-21 双波按腿收尾（先读）
 
@@ -73,7 +104,7 @@
 **文档**
 - 本文件补 11-19/20 结论；`docs/README.md` 改为双账本；通知文件清单、通知 P0、查询推进计划 §0 已按当前代码校准；决策台账 51 条。
 
-**工作树未提交（不要 `git switch -f`）**
+**工作树未提交（11-20 快照，当前以 Phase 0 为准；不要 `git switch -f`）**
 - `docs/HANDOFF-pumppan.md`、`docs/README.md`、`docs/决策台账.md`、`docs/feature/协议差异清单-出处表.md`（文档）
 - 源码：`BolusLegRules.kt`、`BolusDelivery.kt`、`BolusSessionHolder.kt`、`BolusSessionController.kt`、`BolusPollScheduler.kt`、`BolusSessionPersistence.kt`、`BolusStatusStrip.kt`、`BolusV2Section.kt`、`BolusFlowScreen.kt`、`BolusEntryCoordinator.kt`、`LedgerEntry.kt`、`BolusEpisodeTracker.kt`、`PumppanBolusLedgerCard.kt`、`PumppanBolusNotifier.kt`、`Notifications.kt`、`CommService.kt`
 - 测试：`BolusSessionControllerTest.kt`、`BolusEpisodeTrackerTest.kt`、`BolusPollSchedulerTest.kt`
