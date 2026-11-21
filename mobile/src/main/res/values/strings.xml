@@ -1294,6 +1294,8 @@
     <string name="pumppan_language_en">English</string>
     <string name="pumppan_pump_model">Pump model override</string>
     <string name="pumppan_pump_model_refresh_hint">Pump model override saved. Pages that are already open need to be revisited to re-evaluate.</string>
+    <string name="pumppan_pump_model_override_active">Override active: %1$s (diagnostic; survives restart)</string>
+    <string name="pumppan_pump_model_clear">Clear model override</string>
     <string name="pumppan_pump_model_auto">Auto (detect)</string>
     <string name="pumppan_pump_model_mobi">Mobi</string>
     <string name="pumppan_pump_model_slimx2">t:slim X2</string>

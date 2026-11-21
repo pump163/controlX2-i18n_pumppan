@@ -1289,6 +1289,8 @@
     <string name="pumppan_language_en">English</string>
     <string name="pumppan_pump_model">泵型号覆盖</string>
     <string name="pumppan_pump_model_refresh_hint">泵型号覆盖已保存，已打开的页面需重新进入后生效。</string>
+    <string name="pumppan_pump_model_override_active">当前覆盖：%1$s（诊断用，重启后仍生效）</string>
+    <string name="pumppan_pump_model_clear">清除型号覆盖</string>
     <string name="pumppan_pump_model_auto">自动（按实际）</string>
     <string name="pumppan_pump_model_mobi">Mobi</string>
     <string name="pumppan_pump_model_slimx2">t:slim X2</string>

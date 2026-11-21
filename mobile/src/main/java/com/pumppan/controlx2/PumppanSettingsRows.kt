@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -35,6 +36,7 @@ import com.jwoglom.controlx2.LocalDataStore
 import com.jwoglom.controlx2.R
 import com.jwoglom.controlx2.shared.util.determinePumpModelFromName
 import com.jwoglom.pumpx2.pump.messages.models.KnownDeviceModel
+import com.pumppan.controlx2.ui.ActionRow
 
 /** 设置页：语言切换（auto / 中文 / English），选完重建 Activity 立即生效。 */
 @Composable
@@ -86,6 +88,28 @@ fun PumppanPumpModelRow() {
             context.getString(R.string.pumppan_pump_model_refresh_hint),
             Toast.LENGTH_LONG
         ).show()
+    }
+    if (current != PumppanPumpModel.AUTO) {
+        val activeLabel = stringResource(
+            when (current) {
+                PumppanPumpModel.MOBI -> R.string.pumppan_pump_model_mobi
+                else -> R.string.pumppan_pump_model_slimx2
+            }
+        )
+        ActionRow(
+            title = stringResource(R.string.pumppan_pump_model_clear),
+            subtitle = stringResource(R.string.pumppan_pump_model_override_active, activeLabel),
+            leadingIcon = { Icon(Icons.Filled.Close, contentDescription = null) },
+            onClick = {
+                current = PumppanPumpModel.AUTO
+                PumppanPumpModel.set(context, PumppanPumpModel.AUTO)
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.pumppan_pump_model_refresh_hint),
+                    Toast.LENGTH_LONG
+                ).show()
+            },
+        )
     }
 }
 
