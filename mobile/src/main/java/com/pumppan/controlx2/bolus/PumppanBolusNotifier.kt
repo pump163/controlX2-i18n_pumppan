@@ -109,6 +109,7 @@ internal fun PumppanBolusSnapshot.toContent(outcome: BolusOutcome): BolusNotific
         // 合成快照只服务于文案：把「延展在跑」翻译成 BolusDelivery 的判据，
         // 不要用 expectedEndAtMillis（它只是展示值，不是运行证据）。
         immediateLegDoneAtMillis = if (extendedRunning) 0L else null,
+        hasExtendedLeg = if (extendedRunning) true else null,
         finishedAtMillis = if (terminal) 0L else null,
     )
     return contentFor(

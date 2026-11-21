@@ -882,8 +882,13 @@ class PumpCommHandler(
         override fun onPumpModel(peripheral: BluetoothPeripheral?, model: KnownDeviceModel?) {
             super.onPumpModel(peripheral, model)
             Timber.i("service onPumpModel")
+            if (model == null) {
+                // 型号未知时不推 wear 消息也不写 pref：用 "Tandem Pump" 猜测会污染后续能力判断。
+                Timber.w("service onPumpModel: model is null, skip wear push and pref update")
+                return
+            }
             callbacks.sendWearCommMessage(MessagePaths.FROM_PUMP_PUMP_MODEL,
-                model!!.name.toByteArray()
+                model.name.toByteArray()
             )
 
             val modelName = when (model) {
