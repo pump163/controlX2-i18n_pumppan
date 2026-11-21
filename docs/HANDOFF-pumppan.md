@@ -33,14 +33,14 @@
 - **v4 真机结果**：`importance=3`、`actions=1`，但 MIUI 收起态仍只显示标题/正文，不渲染 action；说明不是单一 importance 问题。
 - **BigTextStyle 尝试**：`android.template=BigTextStyle`、`bigContentView=null`，仍无展开箭头和按钮，失败。
 - **RemoteViews 自定义布局尝试**：MIUI 直接把通知归入二级“更多通知”页（`custom_aggregate_notification`），自定义按钮不渲染，比原方案更差；已回退到标准 v4 通知，并删除新增的布局/背景资源。
-- 现状：标准 v4 通知 + `addAction`，通知恢复独立常驻卡；MIUI 收起态仍不显示按钮。结论未决，后续只能考虑换通知类别/媒体样式，或接受“展开/长按才能操作”。
+- **最终结论（2026-11-21）**：采用安卓原生通知模式，不再为 MIUI 做收起态兼容。真机标准 v4 通知 `importance=3`、`actions=1`，通知栏展开后“大剂量 / 取消大剂量”原生 action 正常可见；收起态不显示按钮可接受，由 MIUI 去适配原生通知。
 
 **流水文案**
 - 去掉“历史”分组标题：流水只有“进行中”需要分组，已结束的笔直接续在后面。
 
 **验证状态**
 - 7011 相关状态/流水测试 161 条已通过；统一 release `:mobile:assembleRelease :wear:assembleRelease` 已成功；mobile APK 已装机 `4c49b224`，通知回退后确认为独立常驻卡。
-- 仍待办：真机用 25% + 30 min 双波验收按腿收尾；确认常驻通知按钮是否还有可行实现。
+- 仍待办：真机用 25% + 30 min 双波验收按腿收尾；通知结论已拍板，不再追收起态按钮。
 
 ## 2026-11-13 ~ 11-20 本轮结论（先读）
 
