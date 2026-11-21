@@ -261,7 +261,9 @@ class BolusSessionControllerTest {
 
     @Test
     fun twinBolus_running47_afterImmediateLeg_doesNotFlipFinished() {
-        controller.applyMessage(deliveringBolus(7011))
+        // 45 的 bolusTypeBitmask=1：这笔带立即腿；47 随后同 id 报延展活跃。
+        controller.applyMessage(CurrentBolusStatusResponse(1, 7011, 0, 2300, 0, 1))
+        assertTrue(controller.session!!.hasImmediateLeg)
         controller.applyMessage(
             LastBolusStatusV2Response(1, 7011, 596077247L, 500, 3, 0, 1, 0, 500)
         )
@@ -273,6 +275,15 @@ class BolusSessionControllerTest {
         assertEquals(BolusDeliveryState.ACTIVE, session.state)
         assertEquals(true, session.isExtendedRunning)
         assertEquals(null, session.endObservedAtMillis)
+        // 没有 45 空包、没有立即腿 -91 时，47 同 id 活跃也要把腿翻到延展：
+        // 7011 真机就是立即 -91 与 47 活跃只隔 31ms，不能靠 45 兜底。
+        assertNotNull(
+            "id=${session.bolusId}, hasImmediate=${session.hasImmediateLeg}, legPhase=${session.legPhase}, " +
+                "state=${session.state}, kind=${session.programKind}, " +
+                "extId=${controller.holder.extendedSession?.bolusId}, " +
+                "extHasImmediate=${controller.holder.extendedSession?.hasImmediateLeg}",
+            session.immediateLegDoneAtMillis,
+        )
     }
 
     @Test

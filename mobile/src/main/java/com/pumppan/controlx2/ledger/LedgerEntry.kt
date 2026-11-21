@@ -74,6 +74,25 @@ data class LedgerEntry(
     val isExtended: Boolean
         get() = extendedDurationSec > 0L
 
+    /** 立即 + 延展两条腿都已知：双波。单看 `extendedDurationSec` 会把双波也叫成“延展”。 */
+    val hasBothLegs: Boolean
+        get() = (immediateRequestedMilliUnits != null || immediateDeliveredMilliUnits != null) &&
+            extendedRequestedMilliUnits != null
+
+    /**
+     * 当前在跑的是不是延展腿。47 只在延展真正开始后才报活跃，因此
+     * “有延展请求量、还没有延展终态”即可认定当前腿已翻到延展；
+     * 不再依赖立即腿的空包证据，避免页面在 45 丢失时一直停在立即段。
+     */
+    val runningExtendedLeg: Boolean
+        get() = isOngoing && extendedRequestedMilliUnits != null && extendedLegDoneAtMillis == null
+
+    fun requestedForLeg(extended: Boolean): Long? =
+        if (extended) extendedRequestedMilliUnits else immediateRequestedMilliUnits
+
+    fun deliveredForLeg(extended: Boolean): Long? =
+        if (extended) extendedDeliveredMilliUnits else immediateDeliveredMilliUnits
+
     /** 排序用时刻：已终态按终态时刻，进行中按最近一次上报。 */
     val sortAtMillis: Long
         get() = terminalAtMillis ?: lastSeenAtMillis

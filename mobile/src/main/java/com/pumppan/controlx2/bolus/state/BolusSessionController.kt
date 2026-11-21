@@ -496,6 +496,34 @@ class BolusSessionController(
 
         // 3) 其余维持单槽语义（无主笔 / 主笔就是这笔 / 主笔为纯方波）。
         //
+        // 同 id 的“已完成”主笔又被 47 报活跃：这不是另一笔，而是双波的立即腿 -91
+        // 先到、47 晚 31ms 到（7011/7017 真机）。必须原笔复跑并保留 hasImmediateLeg，
+        // 否则会被当成“另一笔纯方波”抬进第二槽，页面/细条从此只剩延展、看不到立即腿。
+        if (current != null && current.isFinished && current.bolusId == bolusId &&
+            outcome == BolusOutcome.Success
+        ) {
+            outcome = BolusOutcome.Pending
+            holder.update(now) {
+                it.copy(
+                    state = BolusDeliveryState.ACTIVE,
+                    finishedAtMillis = null,
+                    endObservedAtMillis = null,
+                    outcome = BolusOutcome.Pending,
+                    hasExtendedLeg = true,
+                    // 复跑的是同一笔，立即腿身份不能因为“曾经完成”而丢掉。
+                    hasImmediateLeg = it.hasImmediateLeg,
+                    immediateLegDoneAtMillis = when {
+                        !it.hasImmediateLeg -> it.immediateLegDoneAtMillis
+                        it.immediateLegDoneAtMillis == null -> now
+                        else -> it.immediateLegDoneAtMillis
+                    },
+                    expectedEndAtMillis = expectedEnd ?: it.expectedEndAtMillis,
+                    lastEvidenceAtMillis = now,
+                )
+            }
+            return
+        }
+
         // 但「主笔已落定」是特例：此时 46 报的是另一笔（泵上仍在跑的扩展），
         // 绝不能 `begin` 复活主笔 —— 那会把扩展的 id 写进主槽，与第二槽指向同一笔，
         // 细条就变成两行都「扩展正在输注」、两个按钮都「取消扩展」，并保留上一笔的
@@ -580,6 +608,14 @@ class BolusSessionController(
                         // 47 活跃时清掉之前 45 空包/迟到的结束观察，双波不能被提前盖棺。
                         endObservedAtMillis = null,
                         hasImmediateLeg = if (adoptingPlaceholder) false else it.hasImmediateLeg,
+                        // 47 活跃本身就是「立即段已经让位给延展段」的直接证据：
+                        // 7011 立即腿 -91 在 45.186 完成，47 在 45.217 同 id 报活跃。
+                        // 不补这一笔，45 空包一旦漏收，页面/细条会整段停在「立即正在输注」。
+                        immediateLegDoneAtMillis = when {
+                            !it.hasImmediateLeg -> it.immediateLegDoneAtMillis
+                            it.immediateLegDoneAtMillis == null -> now
+                            else -> it.immediateLegDoneAtMillis
+                        },
                         expectedEndAtMillis = expectedEnd ?: it.expectedEndAtMillis,
                         lastEvidenceAtMillis = now,
                     )

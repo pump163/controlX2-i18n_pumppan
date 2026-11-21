@@ -36,6 +36,7 @@ import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.pumppan.controlx2.bolus.state.BolusDelivery
 import com.pumppan.controlx2.bolus.state.BolusDeliveryState
+import com.pumppan.controlx2.bolus.state.BolusLegPhase
 import com.pumppan.controlx2.bolus.state.BolusLegRules
 import com.pumppan.controlx2.bolus.state.BolusProgramKind
 import com.pumppan.controlx2.bolus.state.BolusTarget
@@ -188,7 +189,10 @@ private fun LegRow(
     cancelEnabled: Boolean,
     onCancel: () -> Unit,
 ) {
-    val extended = delivery.programKind == BolusProgramKind.PURE_EXTENDED
+    // 当前在跑哪条腿，不按“会话身份”判：双波立即段结束后，会话仍是普通/双波，
+    // 但细条必须显示“延展正在输注”，否则会把延展段当成普通立即段。
+    val extendedLeg = delivery.programKind == BolusProgramKind.PURE_EXTENDED ||
+        delivery.legPhase == BolusLegPhase.EXTENDED
     Column {
         Row(
             modifier = Modifier
@@ -203,7 +207,7 @@ private fun LegRow(
                     .background(dotColor(delivery, cancelStatus), CircleShape),
             )
             Text(
-                text = legStatusText(delivery, extended),
+                text = legStatusText(delivery, extendedLeg),
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -218,7 +222,7 @@ private fun LegRow(
                 ) {
                     Text(
                         text = stringResource(
-                            if (extended) R.string.bolus_v2_cancel_extended
+                            if (extendedLeg) R.string.bolus_v2_cancel_extended
                             else R.string.bolus_v2_cancel_immediate
                         ),
                         style = MaterialTheme.typography.labelLarge,

@@ -163,7 +163,7 @@ private fun LedgerRow(entry: LedgerEntry, ongoing: Boolean) {
             .padding(top = 8.dp)
             .padding(bottom = 2.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.Top) {
             // 左侧色条：进行中 = 主色，已终态 = 描边色；不靠颜色单独表意，右侧仍有文字。
             Spacer(
                 Modifier
@@ -176,10 +176,10 @@ private fun LedgerRow(entry: LedgerEntry, ongoing: Boolean) {
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = if (entry.isExtended) {
-                    stringResource(R.string.ledger_bolus_extended_title)
-                } else {
-                    stringResource(R.string.ledger_bolus_title_short)
+                text = when {
+                    entry.hasBothLegs -> stringResource(R.string.ledger_bolus_twin_title)
+                    entry.isExtended -> stringResource(R.string.ledger_bolus_extended_title)
+                    else -> stringResource(R.string.ledger_bolus_title_short)
                 },
                 fontWeight = FontWeight.Medium,
                 fontSize = 14.sp,
@@ -187,12 +187,15 @@ private fun LedgerRow(entry: LedgerEntry, ongoing: Boolean) {
             Spacer(Modifier.width(8.dp))
             Text(
                 text = statusLine(entry),
+                modifier = Modifier.weight(1f),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = rowTimeText(entry, ongoing),
+                maxLines = 1,
+                softWrap = false,
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -211,9 +214,22 @@ private fun statusLine(entry: LedgerEntry): String {
             stringResource(R.string.ledger_bolus_phase_requesting)
 
         BolusLedgerPhase.DELIVERING -> {
-            val amount = requested ?: delivered
+            // 双波进行中只报「当前腿」的量：立即 0.75 + 延展 2.25 不能合计成 3.00，
+            // 否则用户会以为泵正在按 3.00 U 输注。
+            val extendedLeg = entry.runningExtendedLeg
+            val amount = if (entry.hasBothLegs) {
+                entry.requestedForLeg(extendedLeg) ?: entry.deliveredForLeg(extendedLeg)
+            } else {
+                requested ?: delivered
+            }
             if (amount != null && amount > 0) {
-                stringResource(R.string.ledger_bolus_amount_delivering, u(amount), lastAt)
+                val template = if (entry.hasBothLegs) {
+                    if (extendedLeg) R.string.ledger_bolus_extended_delivering
+                    else R.string.ledger_bolus_immediate_delivering
+                } else {
+                    R.string.ledger_bolus_amount_delivering
+                }
+                stringResource(template, u(amount), lastAt)
             } else {
                 stringResource(R.string.ledger_bolus_phase_delivering)
             }
@@ -231,6 +247,15 @@ private fun finishedLine(entry: LedgerEntry): String {
     val delivered = entry.legDeliveredTotal
     val requested = entry.legRequestedTotal
     val terminal = terminalText(entry.terminalStatusId)
+
+    // 双波终态按腿分开写，不能用合计；单腿保持原有「部分/完成」判定。
+    if (entry.hasBothLegs) {
+        val immediate = entry.immediateDeliveredMilliUnits ?: entry.immediateRequestedMilliUnits
+        val extended = entry.extendedDeliveredMilliUnits ?: entry.extendedRequestedMilliUnits
+        if (immediate != null && immediate > 0 && extended != null && extended > 0) {
+            return "${stringResource(R.string.ledger_bolus_legs_summary, u(immediate), u(extended), terminal)}"
+        }
+    }
 
     // 部分输注：只有 V2（或已有 requested）才能判定，V1 先标「请求量待确认」。
     return when {

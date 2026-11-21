@@ -34,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -212,7 +213,12 @@ fun BolusV2Section(
                 LaunchedEffect(visibleTabs) {
                     if (session.tab !in visibleTabs) session = session.select(BolusTab.BOLUS)
                 }
-                PrimaryTabRow(selectedTabIndex = visibleTabs.indexOf(session.tab).coerceAtLeast(0)) {
+                PrimaryTabRow(
+                    selectedTabIndex = visibleTabs.indexOf(session.tab).coerceAtLeast(0),
+                    // 标签栏透出外层灰卡底色，别用 PrimaryTabRow 默认的 surface，
+                    // 否则顶部把手+标签是一整条黑带，和下方卡片断层。
+                    containerColor = Color.Transparent,
+                ) {
                     visibleTabs.forEach { tab ->
                         Tab(
                             selected = session.tab == tab,

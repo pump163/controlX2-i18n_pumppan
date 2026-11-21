@@ -511,8 +511,8 @@
     <string name="bolus_v2_status_idle">当前没有进行中的大剂量。</string>
     <string name="bolus_v2_cancel_row">取消大剂量</string>
     <!-- 两笔并行时按类型区分，同一行「类型 + 状态」不会误判 -->
-    <string name="bolus_v2_leg_immediate_running">普通正在输注</string>
-    <string name="bolus_v2_leg_extended_running">扩展正在输注</string>
+    <string name="bolus_v2_leg_immediate_running">立即段正在输注</string>
+    <string name="bolus_v2_leg_extended_running">延展段正在输注</string>
     <string name="bolus_v2_leg_immediate_cancelling">正在取消普通</string>
     <string name="bolus_v2_leg_extended_cancelling">正在取消扩展</string>
     <string name="bolus_v2_leg_immediate_unknown">普通正在输注（连接中断）</string>
@@ -533,7 +533,7 @@
     <string name="bolus_v2_action_extra_now_sub">延后段继续跑，追加一笔立即输注。</string>
     <string name="bolus_v2_page_delivering">大剂量正在输注</string>
     <string name="bolus_v2_page_cancelling">正在取消</string>
-    <string name="bolus_v2_page_extended_running">大剂量正在输注</string>
+    <string name="bolus_v2_page_extended_running">延展大剂量正在输注</string>
     <string name="bolus_v2_page_unknown">大剂量正在输注（连接中断）</string>
     <string name="bolus_v2_page_pending">正在向泵申请，请稍候</string>
     <string name="bolus_v2_page_pending_body">已向泵发出请求，尚未收到开始确认。</string>
@@ -1444,6 +1444,7 @@
     <string name="ledger_bolus_title">大剂量流水</string>
     <string name="ledger_bolus_title_short">大剂量</string>
     <string name="ledger_bolus_extended_title">延展大剂量</string>
+    <string name="ledger_bolus_twin_title">双波大剂量</string>
     <string name="ledger_bolus_note">仅保留 72 小时，重启后清空</string>
     <string name="ledger_bolus_empty">尚无记录</string>
     <string name="ledger_bolus_section_pending">待处理</string>
@@ -1451,6 +1452,9 @@
     <string name="ledger_bolus_phase_delivering">输注中</string>
     <string name="ledger_bolus_phase_unknown">未确认结束</string>
     <string name="ledger_bolus_amount_delivering">输注中 %1$s U（最近上报 %2$s）</string>
+    <string name="ledger_bolus_immediate_delivering">立即 %1$s U（最近上报 %2$s）</string>
+    <string name="ledger_bolus_extended_delivering">延展 %1$s U（最近上报 %2$s）</string>
+    <string name="ledger_bolus_legs_summary">立即 %1$s U + 延展 %2$s U · %3$s</string>
     <string name="ledger_bolus_amount_complete">已完成 %1$s U</string>
     <string name="ledger_bolus_amount_partial">部分输注 %1$s / %2$s U</string>
     <string name="ledger_bolus_amount_pending_confirmation">已完成 %1$s U（请求量待确认）</string>

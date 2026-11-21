@@ -516,8 +516,8 @@
     <string name="dashboard_bolus">Bolus</string>
     <string name="bolus_v2_status_idle">No bolus in progress.</string>
     <string name="bolus_v2_cancel_row">Cancel bolus</string>
-    <string name="bolus_v2_leg_immediate_running">Standard delivering</string>
-    <string name="bolus_v2_leg_extended_running">Extended delivering</string>
+    <string name="bolus_v2_leg_immediate_running">Immediate leg delivering</string>
+    <string name="bolus_v2_leg_extended_running">Extended leg delivering</string>
     <string name="bolus_v2_leg_immediate_cancelling">Cancelling standard</string>
     <string name="bolus_v2_leg_extended_cancelling">Cancelling extended</string>
     <string name="bolus_v2_leg_immediate_unknown">Standard delivering (connection lost)</string>
@@ -538,7 +538,7 @@
     <string name="bolus_v2_action_extra_now_sub">The extended part keeps running; add an immediate bolus.</string>
     <string name="bolus_v2_page_delivering">Bolus delivering</string>
     <string name="bolus_v2_page_cancelling">Cancelling</string>
-    <string name="bolus_v2_page_extended_running">Bolus delivering</string>
+    <string name="bolus_v2_page_extended_running">Extended bolus delivering</string>
     <string name="bolus_v2_page_unknown">Bolus delivering (connection lost)</string>
     <string name="bolus_v2_page_pending">Requesting permission from the pump…</string>
     <string name="bolus_v2_page_pending_body">Request sent to the pump; no start confirmation yet.</string>
@@ -1449,6 +1449,7 @@
     <string name="ledger_bolus_title">Bolus ledger</string>
     <string name="ledger_bolus_title_short">Bolus</string>
     <string name="ledger_bolus_extended_title">Extended bolus</string>
+    <string name="ledger_bolus_twin_title">Twin bolus</string>
     <string name="ledger_bolus_note">Kept for 72 hours; cleared on restart</string>
     <string name="ledger_bolus_empty">No boluses recorded yet</string>
     <string name="ledger_bolus_section_pending">Pending</string>
@@ -1456,6 +1457,9 @@
     <string name="ledger_bolus_phase_delivering">Delivering</string>
     <string name="ledger_bolus_phase_unknown">End not confirmed</string>
     <string name="ledger_bolus_amount_delivering">Delivering %1$s U (last report %2$s)</string>
+    <string name="ledger_bolus_immediate_delivering">Immediate %1$s U (last report %2$s)</string>
+    <string name="ledger_bolus_extended_delivering">Extended %1$s U (last report %2$s)</string>
+    <string name="ledger_bolus_legs_summary">Immediate %1$s U + extended %2$s U · %3$s</string>
     <string name="ledger_bolus_amount_complete">Completed %1$s U</string>
     <string name="ledger_bolus_amount_partial">Partial %1$s / %2$s U</string>
     <string name="ledger_bolus_amount_pending_confirmation">Completed %1$s U (requested volume pending)</string>
