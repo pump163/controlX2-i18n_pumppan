@@ -81,8 +81,8 @@ class BolusSessionHolder(
     var extendedSession: BolusDelivery? = null
         private set
 
-    /** 会话快照每次变更后回调；持久化层在这里做「仅状态跃迁」过滤。 */
-    var onSessionChanged: ((BolusDelivery?) -> Unit)? = null
+    /** 会话快照每次变更后回调（主槽 + 第二槽）；持久化层用两份快照做「仅状态跃迁」过滤。 */
+    var onSessionChanged: ((BolusDelivery?, BolusDelivery?) -> Unit)? = null
 
     var reconciling: Boolean = false
         private set
@@ -101,6 +101,7 @@ class BolusSessionHolder(
         state: BolusDeliveryState,
         bolusId: Int? = null,
         hasImmediateLeg: Boolean = true,
+        hasExtendedLeg: Boolean? = null,
         expectedEndAtMillis: Long? = null,
         now: Long = clock(),
     ) {
@@ -113,12 +114,13 @@ class BolusSessionHolder(
             state = state,
             bolusId = bolusId,
             hasImmediateLeg = hasImmediateLeg,
+            hasExtendedLeg = hasExtendedLeg,
             startedAtMillis = now,
             expectedEndAtMillis = expectedEndAtMillis,
             lastEvidenceAtMillis = now,
         )
         coerceSingleOwner()
-        onSessionChanged?.invoke(session)
+        onSessionChanged?.invoke(session, extendedSession)
     }
 
     /** 直接替换主笔快照（状态机内部使用）。 */
@@ -129,7 +131,7 @@ class BolusSessionHolder(
         }
         session = delivery
         coerceSingleOwner()
-        onSessionChanged?.invoke(session)
+        onSessionChanged?.invoke(session, extendedSession)
     }
 
     /** 直接替换第二笔快照。 */
@@ -137,21 +139,21 @@ class BolusSessionHolder(
         if (extendedSession?.bolusId != delivery?.bolusId) lastCancelAtMillis.remove(BolusTarget.EXTENDED)
         extendedSession = delivery
         coerceSingleOwner()
-        onSessionChanged?.invoke(session)
+        onSessionChanged?.invoke(session, extendedSession)
     }
 
     /** 在现有主笔快照上做一次原子更新；没有主笔时不做任何事。 */
     fun update(now: Long = clock(), block: (BolusDelivery) -> BolusDelivery) {
         val current = session ?: return
         session = block(current).copy(lastEvidenceAtMillis = now)
-        onSessionChanged?.invoke(session)
+        onSessionChanged?.invoke(session, extendedSession)
     }
 
     /** 在第二笔快照上做一次原子更新；没有第二笔时不做任何事。 */
     fun updateExtended(now: Long = clock(), block: (BolusDelivery) -> BolusDelivery) {
         val current = extendedSession ?: return
         extendedSession = block(current).copy(lastEvidenceAtMillis = now)
-        onSessionChanged?.invoke(session)
+        onSessionChanged?.invoke(session, extendedSession)
     }
 
     /**
@@ -162,15 +164,17 @@ class BolusSessionHolder(
         state: BolusDeliveryState,
         result: BolusOutcome,
         now: Long = clock(),
+        terminalAtMillis: Long = now,
     ) {
         val current = extendedSession?.takeIf { !it.isFinished } ?: return
         extendedSession = current.copy(
             state = state,
-            finishedAtMillis = now,
-            endObservedAtMillis = current.endObservedAtMillis ?: now,
+            finishedAtMillis = terminalAtMillis,
+            endObservedAtMillis = current.endObservedAtMillis ?: terminalAtMillis,
+            extendedLegDoneAtMillis = current.extendedLegDoneAtMillis ?: terminalAtMillis,
             outcome = result,
         )
-        onSessionChanged?.invoke(session)
+        onSessionChanged?.invoke(session, extendedSession)
     }
 
     fun markReconciling(value: Boolean) {
@@ -183,14 +187,14 @@ class BolusSessionHolder(
         reconciling = false
         cancelAttempts.clear()
         lastCancelAtMillis.clear()
-        onSessionChanged?.invoke(null)
+        onSessionChanged?.invoke(null, null)
     }
 
     /** 只清会话，保留对账标记：对账期间的消息不能把「对账中」提前结束。 */
     fun clearSession() {
         session = null
         extendedSession = null
-        onSessionChanged?.invoke(null)
+        onSessionChanged?.invoke(null, null)
     }
 
     /** 新会话开始：清空上一笔的取消节流记录（两笔一起，新一笔从零起算）。 */
@@ -310,7 +314,7 @@ class BolusSessionHolder(
             BolusTarget.MAIN -> session = cancelling
             BolusTarget.EXTENDED -> extendedSession = cancelling
         }
-        onSessionChanged?.invoke(session)
+        onSessionChanged?.invoke(session, extendedSession)
         return CancelDecision.Send(bolusId, target)
     }
 

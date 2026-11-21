@@ -1452,7 +1452,6 @@
     <string name="ledger_bolus_note">Kept for 72 hours; cleared on restart</string>
     <string name="ledger_bolus_empty">No boluses recorded yet</string>
     <string name="ledger_bolus_section_pending">Pending</string>
-    <string name="ledger_bolus_section_history">History</string>
     <string name="ledger_bolus_phase_requesting">Requesting</string>
     <string name="ledger_bolus_phase_delivering">Delivering</string>
     <string name="ledger_bolus_phase_unknown">End not confirmed</string>

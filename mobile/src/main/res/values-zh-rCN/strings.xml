@@ -1447,7 +1447,6 @@
     <string name="ledger_bolus_note">仅保留 72 小时，重启后清空</string>
     <string name="ledger_bolus_empty">尚无记录</string>
     <string name="ledger_bolus_section_pending">待处理</string>
-    <string name="ledger_bolus_section_history">历史</string>
     <string name="ledger_bolus_phase_requesting">请求中</string>
     <string name="ledger_bolus_phase_delivering">输注中</string>
     <string name="ledger_bolus_phase_unknown">未确认结束</string>

@@ -138,6 +138,7 @@ class BolusSessionHolderTest {
         holder.begin(
             state = BolusDeliveryState.ACTIVE,
             bolusId = 42,
+            hasExtendedLeg = true,
             expectedEndAtMillis = now + 60_000,
             now = now,
         )

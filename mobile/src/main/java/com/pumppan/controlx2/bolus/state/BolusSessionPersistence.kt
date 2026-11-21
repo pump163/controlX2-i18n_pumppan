@@ -6,7 +6,7 @@ import org.json.JSONObject
 import timber.log.Timber
 
 /** 当前持久化信封版本。读到更高版本一律按未知会话处理，不自动发送、不自动取消。 */
-const val BOLUS_SESSION_SCHEMA_VERSION = 1
+const val BOLUS_SESSION_SCHEMA_VERSION = 2
 
 private const val PREFS_NAME = "bolus-session"
 private const val KEY_ENVELOPE = "envelope"
@@ -33,7 +33,10 @@ data class BolusSingleSession(
     val expectedEndAtWallClock: Long? = null,
     val lastEvidenceAtWallClock: Long? = null,
     val hasImmediateLeg: Boolean? = null,
+    val hasExtendedLeg: Boolean? = null,
     val immediateLegDoneAt: Long? = null,
+    val extendedLegDoneAt: Long? = null,
+    val endObservedAt: Long? = null,
     val outcome: BolusSessionOutcome? = null,
     val finishedAt: Long? = null,
 ) {
@@ -44,10 +47,13 @@ data class BolusSingleSession(
             state = parsedState,
             bolusId = bolusId,
             hasImmediateLeg = hasImmediateLeg ?: true,
+            hasExtendedLeg = hasExtendedLeg,
             startedAtMillis = startedAtWallClock,
             expectedEndAtMillis = expectedEndAtWallClock,
             lastEvidenceAtMillis = lastEvidenceAtWallClock ?: 0L,
             immediateLegDoneAtMillis = immediateLegDoneAt,
+            extendedLegDoneAtMillis = extendedLegDoneAt,
+            endObservedAtMillis = endObservedAt,
             finishedAtMillis = finishedAt,
             outcome = outcome?.toOutcome() ?: BolusOutcome.Pending,
         )
@@ -75,12 +81,18 @@ data class BolusSingleSession(
                 expectedEndAtWallClock = delivery.expectedEndAtMillis,
                 lastEvidenceAtWallClock = delivery.lastEvidenceAtMillis,
                 hasImmediateLeg = delivery.hasImmediateLeg,
+                hasExtendedLeg = delivery.hasExtendedLeg,
                 immediateLegDoneAt = delivery.immediateLegDoneAtMillis,
+                extendedLegDoneAt = delivery.extendedLegDoneAtMillis,
+                endObservedAt = delivery.endObservedAtMillis,
                 outcome = delivery.outcome.toSessionOutcome(),
                 finishedAt = delivery.finishedAtMillis,
             )
 
         private fun inferShape(delivery: BolusDelivery): String? = when {
+            delivery.hasExtendedLeg == false -> "NORMAL"
+            delivery.hasExtendedLeg == true && delivery.hasImmediateLeg -> "TWIN"
+            delivery.hasExtendedLeg == true -> "EXTENDED"
             delivery.expectedEndAtMillis == null -> "NORMAL"
             delivery.hasImmediateLeg -> "TWIN"
             else -> "EXTENDED"
@@ -169,6 +181,8 @@ data class BolusSessionEnvelope(
     val kind: BolusSessionKind = BolusSessionKind.SINGLE,
     val updatedAtWallClock: Long = 0L,
     val single: BolusSingleSession? = null,
+    /** 泵上并行、独立于主槽的第二笔（双槽扩展）；旧信封没有这个字段。 */
+    val extended: BolusSingleSession? = null,
     val chain: BolusChainSession? = null,
     val wizardDraft: BolusWizardDraft? = null,
 )
@@ -201,8 +215,8 @@ sealed interface BolusSessionLoad {
 class BolusSessionStore private constructor(
     private val prefs: SharedPreferences,
 ) {
-    /** 最近一次落盘的会话签名；null = 当前没有已落盘的单笔会话。 */
-    private var lastSignature: BolusDelivery? = null
+    /** 最近一次落盘的会话签名；null = 当前没有已落盘会话。 */
+    private var lastSignature: Pair<BolusDelivery?, BolusDelivery?>? = null
 
     constructor(context: Context) : this(
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -219,23 +233,28 @@ class BolusSessionStore private constructor(
     }
 
     /** 恢复后调用，避免把刚读出来的同一份状态再写一遍。 */
-    fun markRestored(delivery: BolusDelivery?) {
-        lastSignature = signatureOf(delivery)
+    fun markRestored(delivery: BolusDelivery?, extended: BolusDelivery? = null) {
+        lastSignature = signatureOf(delivery) to signatureOf(extended)
     }
 
-    fun onSessionChanged(delivery: BolusDelivery?, meta: BolusSessionMeta?) {
-        val signature = signatureOf(delivery)
+    fun onSessionChanged(
+        delivery: BolusDelivery?,
+        extended: BolusDelivery? = null,
+        meta: BolusSessionMeta? = null,
+    ) {
+        val signature = signatureOf(delivery) to signatureOf(extended)
         if (signature == lastSignature) return
-        if (delivery == null) {
+        if (delivery == null && extended == null) {
             prefs.edit().remove(KEY_ENVELOPE).commit()
-            lastSignature = null
+            lastSignature = signature
             return
         }
         val envelope = BolusSessionEnvelope(
             schemaVersion = BOLUS_SESSION_SCHEMA_VERSION,
             kind = BolusSessionKind.SINGLE,
             updatedAtWallClock = System.currentTimeMillis(),
-            single = BolusSingleSession.from(delivery, meta),
+            single = delivery?.let { BolusSingleSession.from(it, meta) },
+            extended = extended?.let { BolusSingleSession.from(it, null) },
         )
         prefs.edit().putString(KEY_ENVELOPE, envelope.toJson().toString()).commit()
         lastSignature = signature
@@ -248,8 +267,9 @@ class BolusSessionStore private constructor(
 
     private fun signatureOf(delivery: BolusDelivery?): BolusDelivery? = delivery?.copy(
         // 证据时间戳每次刷新都会变；不进签名，否则会退化成「随证据写盘」。
+        // endObservedAtMillis 必须进签名：47 活跃会把它清空，但状态可能仍是 ACTIVE，
+        // 若过滤掉这次变化，重启会把旧落盘的「已结束观察」还原出来，双波又被提前收尾。
         lastEvidenceAtMillis = 0L,
-        endObservedAtMillis = null,
     )
 }
 
@@ -259,6 +279,7 @@ fun BolusSessionEnvelope.toJson(): JSONObject = JSONObject().apply {
     put("kind", kind.name)
     put("updatedAtWallClock", updatedAtWallClock)
     single?.let { put("single", it.toJson()) }
+    extended?.let { put("extended", it.toJson()) }
     chain?.let { put("chain", it.toJson()) }
     wizardDraft?.let { put("wizardDraft", it.toJson()) }
 }
@@ -275,7 +296,10 @@ private fun BolusSingleSession.toJson(): JSONObject = JSONObject().apply {
     expectedEndAtWallClock?.let { put("expectedEndAtWallClock", it) }
     lastEvidenceAtWallClock?.let { put("lastEvidenceAtWallClock", it) }
     hasImmediateLeg?.let { put("hasImmediateLeg", it) }
+    hasExtendedLeg?.let { put("hasExtendedLeg", it) }
     immediateLegDoneAt?.let { put("immediateLegDoneAt", it) }
+    extendedLegDoneAt?.let { put("extendedLegDoneAt", it) }
+    endObservedAt?.let { put("endObservedAt", it) }
     outcome?.let { put("outcome", it.toJson()) }
     finishedAt?.let { put("finishedAt", it) }
 }
@@ -315,6 +339,7 @@ fun parseEnvelope(json: JSONObject): BolusSessionEnvelope = BolusSessionEnvelope
     kind = enumOrNull<BolusSessionKind>(json.optString("kind")) ?: BolusSessionKind.SINGLE,
     updatedAtWallClock = json.optLong("updatedAtWallClock", 0L),
     single = json.optJSONObject("single")?.let(::parseSingle),
+    extended = json.optJSONObject("extended")?.let(::parseSingle),
     chain = json.optJSONObject("chain")?.let(::parseChain),
     wizardDraft = json.optJSONObject("wizardDraft")?.let(::parseWizardDraft),
 ).also { envelope ->
@@ -335,7 +360,10 @@ private fun parseSingle(obj: JSONObject): BolusSingleSession = BolusSingleSessio
     expectedEndAtWallClock = obj.longOrNull("expectedEndAtWallClock"),
     lastEvidenceAtWallClock = obj.longOrNull("lastEvidenceAtWallClock"),
     hasImmediateLeg = obj.booleanOrNull("hasImmediateLeg"),
+    hasExtendedLeg = obj.booleanOrNull("hasExtendedLeg"),
     immediateLegDoneAt = obj.longOrNull("immediateLegDoneAt"),
+    extendedLegDoneAt = obj.longOrNull("extendedLegDoneAt"),
+    endObservedAt = obj.longOrNull("endObservedAt"),
     outcome = obj.optJSONObject("outcome")?.let(::parseOutcome),
     finishedAt = obj.longOrNull("finishedAt"),
 )

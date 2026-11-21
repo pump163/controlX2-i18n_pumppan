@@ -36,6 +36,8 @@ import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.pumppan.controlx2.bolus.state.BolusDelivery
 import com.pumppan.controlx2.bolus.state.BolusDeliveryState
+import com.pumppan.controlx2.bolus.state.BolusLegRules
+import com.pumppan.controlx2.bolus.state.BolusProgramKind
 import com.pumppan.controlx2.bolus.state.BolusTarget
 import com.pumppan.controlx2.bolus.state.CancelStatus
 import com.pumppan.controlx2.bolus.state.CancelRowState
@@ -186,7 +188,7 @@ private fun LegRow(
     cancelEnabled: Boolean,
     onCancel: () -> Unit,
 ) {
-    val extended = delivery.isExtendedBolus
+    val extended = delivery.programKind == BolusProgramKind.PURE_EXTENDED
     Column {
         Row(
             modifier = Modifier
@@ -280,11 +282,11 @@ private fun dotColor(delivery: BolusDelivery, cancelStatus: CancelStatus): Color
  * - 只认 `ACTIVE` / `CANCELLING`：CONFIRMING 是「已发出、等回包」，还没证据；
  * - 泵上发起的一笔同样会经 46 拿到 id 后显示，仍可取消，便利性不变。
  */
-private fun BolusDelivery.isStripVisible(): Boolean =
-    bolusId != null && !isFinished && state in setOf(
-        BolusDeliveryState.ACTIVE,
-        BolusDeliveryState.CANCELLING,
-    )
+private fun BolusDelivery.isStripVisible(): Boolean = BolusLegRules.isStripVisible(
+    bolusId = bolusId,
+    isFinished = isFinished,
+    state = state,
+)
 
 /** 取消三态的时间推进：与页面取消行一致，每秒刷新一次。 */
 private const val STRIP_TICK_MS = 1_000L

@@ -226,6 +226,7 @@ fun BolusFlowScreen(
                     BolusRuntime.coordinator?.onBolusInitiated(
                         bolusId = permission.bolusId,
                         hasImmediateLeg = plan.totalVolumeMilliunits > 0,
+                        hasExtendedLeg = plan.usesExtendedFields,
                         expectedEndAtMillis = if (plan.usesExtendedFields) {
                             System.currentTimeMillis() + plan.extendedSeconds * 1000L
                         } else {

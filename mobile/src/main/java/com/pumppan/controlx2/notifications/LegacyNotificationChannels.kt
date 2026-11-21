@@ -10,6 +10,7 @@ import timber.log.Timber
  * 启动时清理「已经没有创建点/发送点」的旧通知通道。
  *
  * 只删确认过没有活引用的通道：
+ * - `controlx2.service.v3`：importance=LOW 无法原地升级，被 v4 取代；
  * - `controlx2.service.v2`：被 v3 取代；
  * - `ControlX2 Background Notification`：旧上游通道，手机端已不再使用；
  * - `scheduled_bolus`：旧定时链通道，已被 `controlx2.scheduled.progress.v1` 取代。
@@ -23,6 +24,7 @@ object LegacyNotificationChannels {
 
     private val LEGACY_IDS = listOf(
         NotificationRegistry.LEGACY_SERVICE_CHANNEL_ID,
+        NotificationRegistry.LEGACY_SERVICE_V2_CHANNEL_ID,
         NotificationRegistry.LEGACY_BACKGROUND_CHANNEL_ID,
         NotificationRegistry.LEGACY_SCHEDULED_BOLUS_CHANNEL_ID,
     )

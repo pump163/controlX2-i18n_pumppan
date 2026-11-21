@@ -197,6 +197,31 @@ class BolusPollSchedulerTest {
     }
 
     @Test
+    fun extendedRunning_offPage_keepsLowFrequencyKeepAlive() {
+        scheduler.reset(0L)
+        val delivery = BolusDelivery(
+            state = BolusDeliveryState.ACTIVE,
+            bolusId = 77,
+            hasImmediateLeg = true,
+            immediateLegDoneAtMillis = 0L,
+            hasExtendedLeg = true,
+            expectedEndAtMillis = 1_000_000L,
+        )
+
+        // 离开大剂量页：延展活跃时不能完全停查，按 60s 保活。
+        assertTrue(scheduler.tick(delivery, connected = true, now = 60_000L, extendedPollAllowed = false))
+        assertFalse(scheduler.tick(delivery, connected = true, now = 60_001L, extendedPollAllowed = false))
+        assertTrue(scheduler.tick(delivery, connected = true, now = 120_000L, extendedPollAllowed = false))
+        assertEquals(2, extendedSent)
+        assertEquals(0, currentSent)
+
+        // 回页后恢复 300s 兜底，不额外叠加查询。
+        assertFalse(scheduler.tick(delivery, connected = true, now = 121_000L, extendedPollAllowed = true))
+        assertTrue(scheduler.tick(delivery, connected = true, now = 420_000L, extendedPollAllowed = true))
+        assertEquals(3, extendedSent)
+    }
+
+    @Test
     fun markReconciled_suppressesImmediatePollUntilNextInterval() {
         scheduler.reset(0L)
         val delivery = immediateActive()

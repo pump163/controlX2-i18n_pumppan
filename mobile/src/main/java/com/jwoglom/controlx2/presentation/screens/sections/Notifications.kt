@@ -294,11 +294,8 @@ fun Notifications(
                         }
                     }
                     if (history.isNotEmpty()) {
-                        item(key = "ledger-history") {
-                            PumppanBolusLedgerSectionLabel(
-                                stringResource(R.string.ledger_bolus_section_history)
-                            )
-                        }
+                        // 流水只有「进行中」才需要分组标题；已结束的笔直接续在下面，
+                        // 再加一个「历史」既不是另一种状态，也只会让卡片多一行。
                         items(history) { entry ->
                             PumppanBolusLedgerRow(entry)
                         }

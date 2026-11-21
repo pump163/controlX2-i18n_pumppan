@@ -29,6 +29,8 @@ class BolusPollScheduler(
     private val extendedRequest: () -> Message,
     private val immediatePollIntervalMs: Long = 10_000L,
     private val extendedPollIntervalMs: Long = 300_000L,
+    /** 延展段在跑但「大剂量」页不可见时的低频保活间隔；不能完全停，否则 47 归零无人收口。 */
+    private val extendedOffPageIntervalMs: Long = 60_000L,
     private val requestTimeoutMs: Long = 10_000L,
     /**
      * `44` 是否已交由查询器代管（大剂量确认窗开着时为 true）。
@@ -117,16 +119,12 @@ class BolusPollScheduler(
             }
         }
 
-        if (needsExtendedPoll(delivery, extendedPollAllowed)) {
+        val extendedInterval = extendedPollInterval(delivery, extendedPollAllowed)
+        if (extendedInterval != null) {
             // 确认阶段还没证明「已经开始」，用立即段间隔拿 46 证据；进入 ACTIVE 后回到 5 分钟兜底。
-            val interval = if (delivery.state == BolusDeliveryState.ACTIVE) {
-                extendedPollIntervalMs
-            } else {
-                immediatePollIntervalMs
-            }
             val r = port.request(
                 message = extendedRequest(),
-                minIntervalMs = interval,
+                minIntervalMs = extendedInterval,
                 timeoutMs = requestTimeoutMs,
                 now = now,
             )
@@ -139,30 +137,21 @@ class BolusPollScheduler(
         return sent
     }
 
-    private fun needsCurrentPoll(delivery: BolusDelivery): Boolean = when (delivery.state) {
-        BolusDeliveryState.CONFIRMING,
-        BolusDeliveryState.UNCONFIRMED,
-        BolusDeliveryState.CANCELLING,
-        -> delivery.legPhase == BolusLegPhase.IMMEDIATE
+    private fun needsCurrentPoll(delivery: BolusDelivery): Boolean = BolusLegRules.needsCurrentPoll(
+        state = delivery.state,
+        legPhase = delivery.legPhase,
+        endObservedAtMillis = delivery.endObservedAtMillis,
+    )
 
-        // 立即段尚未结束：10 秒一次；45 归零后立即段结束，改由 46 兜底延展段。
-        // 查询调度不复用 legPhase 的 EXTENDED：ACTIVE 且已拿到结束证据时相位仍可能是 IMMEDIATE，
-        // 但此时没有继续问 44 的意义，所以额外要求 endObservedAtMillis 为空。
-        BolusDeliveryState.ACTIVE ->
-            delivery.legPhase == BolusLegPhase.IMMEDIATE &&
-                delivery.endObservedAtMillis == null
-
-        else -> false
-    }
-
-    private fun needsExtendedPoll(delivery: BolusDelivery, allowed: Boolean): Boolean {
-        if (!allowed) return false
-        // 只有「可能存在延展段」才需要 46 兜底：纯方波，或立即段已结束（双波的延展腿）。
-        // 不能因 expectedEndAtMillis 为 null 就停轮询 —— 泵发起的延展常拿不到预计结束时刻，
-        // 一旦停轮询就永远等不到 46 归零的结束证据，状态会一直挂在 ACTIVE。
-        // 普通（NORMAL）大剂量：有立即段且尚未归零，也没有预计结束时刻，不发 46。
-        if (!delivery.mayHaveExtendedLeg) return false
-        return when (delivery.state) {
+    /**
+     * 返回本次 46 的节流间隔；null = 本次不查。
+     *
+     * 页面不可见时不再完全停 46：延展段仍在跑就用 [extendedOffPageIntervalMs] 低频保活，
+     * 否则 47 归零后没有后续 48 可触发，会话会一直挂到宽限超时。
+     */
+    private fun extendedPollInterval(delivery: BolusDelivery, allowed: Boolean): Long? {
+        if (!delivery.mayHaveExtendedLeg) return null
+        val activeState = when (delivery.state) {
             BolusDeliveryState.CONFIRMING,
             BolusDeliveryState.UNCONFIRMED,
             BolusDeliveryState.ACTIVE,
@@ -170,6 +159,22 @@ class BolusPollScheduler(
             -> true
 
             else -> false
+        }
+        if (!activeState) return null
+        // 立即段已结束但形态仍未知（普通还是双波）：用立即段间隔尽快问出 46，
+        // 不能按 5 分钟兜底，否则普通笔会在 45 归零后挂很久才敢收尾。
+        val shapeUnresolved = delivery.hasExtendedLeg == null && !delivery.isExtendedRunning
+        if (!allowed) {
+            return if (delivery.isExtendedRunning || shapeUnresolved) {
+                extendedOffPageIntervalMs
+            } else {
+                null
+            }
+        }
+        return if (delivery.state == BolusDeliveryState.ACTIVE && !shapeUnresolved) {
+            extendedPollIntervalMs
+        } else {
+            immediatePollIntervalMs
         }
     }
 }

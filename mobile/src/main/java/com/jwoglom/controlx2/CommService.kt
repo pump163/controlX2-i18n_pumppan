@@ -1038,12 +1038,15 @@ class CommService : Service(), CommServiceCallbacks {
         val notificationChannelId = NotificationRegistry.SERVICE_CHANNEL_ID
 
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        // 常驻通知的大剂量/临时基础率按钮在 MIUI 上被折叠，根因不是旧通道：
+        // action 确实在通知对象里，但 importance=LOW 会被 MIUI 当成“低重要性/静默”
+        // 通知，收起态不渲染 action。通道建好后 importance 不可改，因此使用新的
+        // `controlx2.service.v4`（DEFAULT）+ 无声音/无震动/无悬浮，既保持安静，
+        // 又让系统按普通通知展示按钮；旧 v3 在启动时删除。
         val channel = NotificationChannel(
             notificationChannelId,
             this.getString(R.string.notification_service_channel),
-            // LOW 仍然无声音、无震动、不打断；MIN 在 MIUI 上会被折叠成纯静默通知，
-            // 连“大剂量 / 临时基础率”快捷按钮都不展示。
-            NotificationManager.IMPORTANCE_LOW
+            NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = this@CommService.getString(R.string.notification_service_channel_desc)
             setShowBadge(false)
@@ -1075,21 +1078,17 @@ class CommService : Service(), CommServiceCallbacks {
         val showBolusAction = Prefs(applicationContext).showBolusNotificationButton() &&
             !BolusServiceNotice.hideBolusAction()
         val showTempRateAction = Prefs(applicationContext).showTempRateNotificationButton() && canTempRate
-        val hasAction = showBolusAction || showTempRateAction
+
+        val contentText = bolusSubtitle ?: getString(R.string.notification_service_text)
 
         builder
             .setContentTitle(getString(R.string.notification_service_title))
-            // 有动作按钮时隐藏正文/副标题，给按钮行让位；无按钮时才显示
-            // 大剂量状态，其次默认正文。
-            .setContentText(
-                if (hasAction) null
-                else (bolusSubtitle ?: getString(R.string.notification_service_text))
-            )
+            .setContentText(contentText)
             .setContentIntent(pendingIntent)
             .setSmallIcon(IconCompat.createWithResource(this, R.drawable.pump_notif_1d))
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            .setPriority(NotificationCompat.PRIORITY_LOW) // legacy pre-26，无 heads-up
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT) // legacy pre-26，无 heads-up
             .setOnlyAlertOnce(true)
             // 不再调用 setSilent(true)：它会让系统把通知归入 silent 折叠组，
             // 即使 addAction 成功也看不到按钮。静音改由通道 sound/vibration 控制。
@@ -1097,9 +1096,6 @@ class CommService : Service(), CommServiceCallbacks {
             .setOngoing(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
-        // Optional quick-action buttons that deep-link into the bolus / temp-rate
-        // entry screens (issue #152). Each is gated by its own preference and reuses
-        // MainActivity's exported ACTION_OPEN_* deep links.
         if (showBolusAction) {
             builder.addAction(
                 R.drawable.bolus_icon, getString(R.string.dashboard_bolus),

@@ -25,6 +25,8 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatu
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ExtendedBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ExtendedBolusStatusV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusV2Response
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusV3Response
 import com.pumppan.controlx2.bolus.state.BolusDelivery
 import com.pumppan.controlx2.bolus.state.BolusDeliveryState
 import com.pumppan.controlx2.bolus.state.BolusLegPhase
@@ -157,6 +159,8 @@ class PumppanBolusNotifier(
     private var immediateMilliunits: Long? = null
     private var extendedMilliunits: Long? = null
     private var deliveredMilliunits: Long? = null
+    private var deliveredImmediateMilliunits: Long? = null
+    private var deliveredExtendedMilliunits: Long? = null
     private var startTimeText: String? = null
 
     private var dismissedBolusId: Int? = null
@@ -231,7 +235,16 @@ class PumppanBolusNotifier(
 
                 is LastBolusStatusAbstractResponse -> {
                     val id = message.bolusId
-                    if (id != 0 && id == factsBolusId) deliveredMilliunits = message.deliveredVolume
+                    if (id != 0 && id == factsBolusId) {
+                        deliveredMilliunits = message.deliveredVolume
+                        // X2 的 -91/-92 是按腿返回；立即腿先到时不能覆盖整笔的已输注，
+                        // 否则终态只显示 0.5U（或只显示延展 1.5U）。
+                        if (isExtendedLegMessage(message)) {
+                            deliveredExtendedMilliunits = message.deliveredVolume
+                        } else {
+                            deliveredImmediateMilliunits = message.deliveredVolume
+                        }
+                    }
                 }
 
                 else -> Unit
@@ -627,10 +640,22 @@ class PumppanBolusNotifier(
     private fun doseTextFor(current: BolusDelivery): String? {
         val milliunits = when {
             current.legPhase == BolusLegPhase.EXTENDED -> extendedMilliunits ?: immediateMilliunits
-            current.isFinished -> deliveredMilliunits ?: totalMilliunits()
+            current.isFinished -> totalDeliveredMilliunits() ?: deliveredMilliunits ?: totalMilliunits()
             else -> immediateMilliunits ?: extendedMilliunits
         } ?: return null
         return twoDecimalPlaces1000Unit(milliunits)
+    }
+
+    private fun totalDeliveredMilliunits(): Long? = when {
+        deliveredImmediateMilliunits == null -> deliveredExtendedMilliunits
+        deliveredExtendedMilliunits == null -> deliveredImmediateMilliunits
+        else -> deliveredImmediateMilliunits!! + deliveredExtendedMilliunits!!
+    }
+
+    private fun isExtendedLegMessage(message: LastBolusStatusAbstractResponse): Boolean = when (message) {
+        is LastBolusStatusV2Response -> message.extendedBolusDuration > 0
+        is LastBolusStatusV3Response -> message.extendedBolusDuration > 0
+        else -> false
     }
 
     private fun totalMilliunits(): Long? = when {
@@ -645,6 +670,8 @@ class PumppanBolusNotifier(
         immediateMilliunits = null
         extendedMilliunits = null
         deliveredMilliunits = null
+        deliveredImmediateMilliunits = null
+        deliveredExtendedMilliunits = null
         startTimeText = null
     }
 

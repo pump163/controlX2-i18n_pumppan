@@ -1,18 +1,95 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-12**（docs 归档 8 份 / 查询器 overlays 移除 / DST 单测修复 / 定时大剂量与通知页流水两份设计定稿 / `HISTORY` 重复触发收口 / `waitForLoaded` 有上限收敛）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-21**（双波按腿终态 / 统一判定层 / 延展查询频次 / 流水去掉“历史” / 常驻通知按钮仍未解决）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
-> 当前 HEAD：以 `git log -1` 为准（本批：查询器收口 + `waitForLoaded` 收敛）。**已推送** `i18n-origin/pumppan`。
+> 当前 HEAD：以 `git log -1` 为准（本批 HEAD `88818d55` + 11-21 未提交工作树）。**已推送** `i18n-origin/pumppan`。
 > **提交范围（2026-11-12 晚）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。
 > 本文档自包含，可脱离对话记录直接接手。
+>
+> **2026-11-21 交接**：先读下面「2026-11-21 双波按腿收尾」；11-13~11-20 的已拍板/已实现/半成品查 `docs/决策台账.md`。
+
+## 2026-11-21 双波按腿收尾（先读）
+
+**一句话**：7011 证明 X2 的 `-91/-92` 是**按腿返回“最近完成的那条腿”**，不是整笔判决；旧逻辑只按 `bolusId` 匹配就 `finish`，把仍在跑的 4h 延展杀掉，表现为“查询后亮一下、切页/周期查询又灭”。
+
+**证据**
+- `7011` 双波：立即 0.5 U + 4 h 延展 1.5 U。
+- 本地 `01:00:45.186` 立即腿 `-91`：`bolusId=7011 / statusId=3 / delivered=500 / requested=500 / ext=0 / type=1 / timestamp=596077247`。
+- 同一 id 的 `47` 从 `01:00:45.217` 持续到 `05:00:44`，共 386 帧，`duration=14400 / requestedVolume=1500 / status=1`；`05:01:31` 归零。
+- 延展腿 `-91` 直到 `08:46` 的查询才拿到：`delivered=1500 / requested=1500 / ext=14400 / type=4 / timestamp=596091647`（本机 `05:00:47`）。
+- `47/-73` 只提供存在性：`bolusStatus` / `bolusId` / `timestamp`（腿开始，运行中恒定）/ `requestedVolume`（只含延展段）/ `duration`（秒）；**没有 delivered / remaining**。历史 `BolusDeliveryHistoryLog.deliveredTotal` 约每 5 分钟一条，可用于校正；历史 `extendedDurationRequested` 是分钟，不能与 47 秒互套。
+
+**已落代码（工作树，未提交）**
+- 新增 `bolus/state/BolusLegRules.kt`：`BolusProgramKind` / `BolusRunningLeg` / `LastBolusEvidence` / `LastBolusMeaning`；纯函数 `programKind` / `classifyLastBolus` / `isExtendedRunning` / `legPhase` / `mayHaveExtendedLeg` / `needsCurrentPoll`。细条、V2、流水、通知、调度统一调用。
+- `BolusSessionController`：立即腿 COMPLETE 只写 `immediateLegDoneAtMillis`，保持 ACTIVE；延展腿 COMPLETE 才 `finish`，`terminalAtMillis` 取泵 `timestamp`；`45` 空包不盖整笔结束；47 活跃时清 `endObservedAtMillis`；47 活跃转零置 `terminalProbeBolusId`，由协调器补一次 `LastBolusStatusV2Request`。
+- `BolusPollScheduler`：延展离页仍 60 s 保活；立即段结束但形态未知时按 10 s 问 46，不等 5 分钟。
+- `BolusSessionPersistence`：schema 升 v2，保存 `hasExtendedLeg` / `extendedLegDoneAt` / `endObservedAt` 与第二槽；`endObservedAtMillis` 进签名，避免重启还原旧“已结束观察”。
+- 流水 `LedgerEntry` / `BolusEpisodeTracker` / `PumppanBolusLedgerCard`：双腿 requested/delivered 合计；立即腿保持 DELIVERING，延展腿才 FINISHED；行时间进行中显示开始，结束后显示起止。
+- 通知 `PumppanBolusNotifier`：`-91/-92` 按腿分别记 delivered，终态优先合计，避免只显示 0.5 U 或 1.5 U。
+
+**常驻通知按钮**
+- 真机 `dumpsys notification --noredact`：旧通道 `controlx2.service.v3`、`mDeleted=false`、`actions=1`、动作 `"大剂量"` 仍在。**不是注册到昨晚删的旧通道**。
+- 旧通道 `importance=LOW`，MIUI 把“低重要性/静默”通知收起后不渲染 action。通道 importance 创建后不可改，因此迁到 `controlx2.service.v4`：`IMPORTANCE_DEFAULT` + 无声音/无震动，启动时删 v3；`setShowActionsInCompactView` 只属于 `MediaStyle`，不是 `NotificationCompat.Builder` API，已弃用。
+- **v4 真机结果**：`importance=3`、`actions=1`，但 MIUI 收起态仍只显示标题/正文，不渲染 action；说明不是单一 importance 问题。
+- **BigTextStyle 尝试**：`android.template=BigTextStyle`、`bigContentView=null`，仍无展开箭头和按钮，失败。
+- **RemoteViews 自定义布局尝试**：MIUI 直接把通知归入二级“更多通知”页（`custom_aggregate_notification`），自定义按钮不渲染，比原方案更差；已回退到标准 v4 通知，并删除新增的布局/背景资源。
+- 现状：标准 v4 通知 + `addAction`，通知恢复独立常驻卡；MIUI 收起态仍不显示按钮。结论未决，后续只能考虑换通知类别/媒体样式，或接受“展开/长按才能操作”。
+
+**流水文案**
+- 去掉“历史”分组标题：流水只有“进行中”需要分组，已结束的笔直接续在后面。
+
+**验证状态**
+- 7011 相关状态/流水测试 161 条已通过；统一 release `:mobile:assembleRelease :wear:assembleRelease` 已成功；mobile APK 已装机 `4c49b224`，通知回退后确认为独立常驻卡。
+- 仍待办：真机用 25% + 30 min 双波验收按腿收尾；确认常驻通知按钮是否还有可行实现。
+
+## 2026-11-13 ~ 11-20 本轮结论（先读）
+
+> 本节是 11-12 之后的最新交接；下面「重启前状态」「一句话现状」保留为历史快照，冲突时以本节和 `docs/决策台账.md` 为准。
+
+**一句话**：四条线都从“设计/试验”推进到“可日常用”，本周 18 个提交全部已在 `i18n-origin/pumppan`（最新 `88818d55`）；剩下的是真机验收、通知到点行为和文档收尾，不是主干返工。
+
+**蓝牙**
+- `bf777a85` 落地配对重试与重连看门狗：`BleLinkPolicy.pairingRetry`、`reconnect.watchdogStartMs`；`PumpCommHandler.onInvalidPairingCode` 与看门狗重挂已接。
+- 未验收：>2 分钟真实断链、冷启动即断链、泵端连续拒绝配对三条路径，仍只有代码没有真机证据。
+
+**查询**
+- `050ebe20` 落地 46 低频探测：页面 15s、后台 5min，间隔来自 `pump-capabilities.json` 的 `idleBolusProbeVisibleIntervalMs=15000` / `idleBolusProbeIntervalMs=300000`。
+- 设置三域退避已跑：60s 起步、连续 2 次不变退到 900s；但 `SettingsQueryBackoff` 的 60s/900s/2 次仍是常量，未进 `query-policy`。
+- 未做：CGM 启用后 300s→60s；S5 EDGE、S6 退场复核继续冻结。
+
+**通知**
+- `868398a8`（11-19）落 P0/P1/P3/P4/P5；服务通道从 v2 升到 `controlx2.service.v3`（LOW，v2 的 MIN 会被 MIUI 折叠到按钮都点不出来）。
+- 临床分级：`controlx2.clinical.v1`（HIGH，严重）/ `controlx2.clinical.warning.v1`（LOW，提示），ID 3100；显示名已改为“输注报警（严重）/（提示）”，22:57 装机后 `dumpsys` 已核对。
+- 定时链改为单条 `controlx2.scheduled.progress.v1` / ID 4102 / LOW，整条链原地改文案；旧 `scheduled_bolus` 与 4300+ 到点通知不再创建，4300 只用于清理残留。
+- 启动删除三条旧通道：`controlx2.service.v2`、`ControlX2 Background Notification`、`scheduled_bolus`；`Confirm Bolus` 仍被旧确认链使用，保留。22:57 装机启动后真机 `dumpsys` 三条均 `mDeleted=true`，`Confirm Bolus` / `pumppan_bolus_v2` 仍在。
+- 通知 policy 删死配置：删除 `service.foreground`、`scheduled.due`、`clinicalRepeatMs` / `maxClinicalRepeats` / `dueGraceMs` / `dueCriticalMs`；真在驱动行为的是 `bolus.progress/failure/unknown` + `service.bolusStatusTtlMs`，其余 entry 只是登记占位。常驻与定时链继续手写，不再做单一 renderer 收口。`:shared:testDebugUnitTest`、`:mobile:compileReleaseKotlin` 通过（`82f5ce13`）。
+- 未做：4102 到点仍不发声（当前最小实现只切换文案 + 取消；到点发声后续在同一条独立通知上补）；链终态直接 `cancel()`，没有“完成于 HH:mm”。
+
+**大剂量 / 定时链**
+- `60438647` 三笔链真机修复；自动输注默认开启，单条链通知，46 探测与 47 流水已落。
+- 时间口径已定：**首笔立即发是设计原则**；第二笔实测 `17:57:54` → `18:18:17`（`20m23s`），与 20 分钟相差几十秒属正常；**通知页显示的是收到“输注结束报文”的时间**，不是开始时间。以上都不是缺陷。
+- 终态 `ScheduledBolusNotifications.cancel()` 直接撤通知；`bolus.progress.terminalTtlMs=10000` 由 policy 驱动，不是硬编码。
+
+**文档**
+- 本文件补 11-19/20 结论；`docs/README.md` 改为双账本；通知文件清单、通知 P0、查询推进计划 §0 已按当前代码校准；决策台账 51 条。
+
+**工作树未提交（不要 `git switch -f`）**
+- `docs/HANDOFF-pumppan.md`、`docs/README.md`、`docs/决策台账.md`、`docs/feature/协议差异清单-出处表.md`（文档）
+- 源码：`BolusLegRules.kt`、`BolusDelivery.kt`、`BolusSessionHolder.kt`、`BolusSessionController.kt`、`BolusPollScheduler.kt`、`BolusSessionPersistence.kt`、`BolusStatusStrip.kt`、`BolusV2Section.kt`、`BolusFlowScreen.kt`、`BolusEntryCoordinator.kt`、`LedgerEntry.kt`、`BolusEpisodeTracker.kt`、`PumppanBolusLedgerCard.kt`、`PumppanBolusNotifier.kt`、`Notifications.kt`、`CommService.kt`
+- 测试：`BolusSessionControllerTest.kt`、`BolusEpisodeTrackerTest.kt`、`BolusPollSchedulerTest.kt`
+
+**下一步（用户可感知）**
+1. 定时链到点切 HIGH/alarm 渠道，验 MIUI 是否重新提醒；失败则 cancel 后重发。
+2. 终态保留 10s，文案“已完成 N/N · HH:mm”，再撤。
+
 
 ## 重启前状态（2026-11-03）
 
-### 三树 HEAD（均已推送）
+### 三树 HEAD（提交均已推送；pumppan 工作树另有未提交）
 
 | 树 | 分支 | HEAD | 主题 |
 |---|---|---|---|
-| pumppan | `pumppan` | 以 `git log -1` 为准 | 2026-11-12 提交范围：代码（查询器删 `overlays`/`PolicyResolver`、`coveredDomains`、`waitForLoaded` 收敛、DST 修复、只读白名单 + 测试）+ `HANDOFF-pumppan.md` / `upstream-pr-candidates.md`；其余 docs 仅工作区未入库。此前 `ce437f54` 切片 0 收口（`UNKNOWN` 65%→0%）+ 大剂量超时取证 + 状态闩锁自愈；`46a0399b` 查询层收敛定稿 + 通知页流水账草案、`c0c34b92` 断连取证迁危险指令页、`5d04c075` 查询层第 0 步、`7fb08b32` 底栏输注细条、`12d43634` 向导更名；11-08 `491d5d1d` IOB 口径（pumpx2→1.9.3）、`eb574055` 设置自检页、`e83e389d` 三段式页、`8c720c66` 输注期状态机；11-06 `8d665764` S6 发送适配层 |
+| pumppan | `pumppan` | `88818d55`（工作树仅 docs 未提交） | 2026-11-13~20：蓝牙配对重试/看门狗、46 低频探测、通知通道 v3 + 临床分级 + 旧通道清理、定时大剂量单条链通知、三笔链真机修复、policy 死配置清理；18 个提交均已推 `i18n-origin/pumppan`。历史批次见下方与 `docs/决策台账.md` |
 | i18n main | `main` | `f0543e1` | 归档已完成文档、未完成文档移交 pumppan（2026-11-05 复核，工作区干净） |
 | lab | `assets` | `e5c62321` | WORKLOG §95（2026-11-06）；2026-11-09 补记 §96–§103（未提交） |
 
@@ -60,7 +137,7 @@
 
 ---
 
-## 一句话现状
+## 一句话现状（2026-11-12 快照，最新见上方 11-20 节）
 
 pumppan 分支已完成「只读表达改造 + 设置页/Debug 页重排 + 暗色可读性修复 + 声音设置/睡眠计划/充电图标改造 + 术语收敛」，`:mobile:compileDebugKotlin` 通过。2026-11-04 这批：术语收敛（历史记录 / 消息缓存 / 本地数据库，38 key 只改取值、key 未改、en/zh `1090/1084`，`9c392f0`）· 自动读取历史记录开关恢复并单独成组（`de763ef` `728ecb2`）· 首页三项开关在调试页已去重（`8309cee`，回退点 `FeatureFlags.kt :: settingsOnlyFlags`）· 本地数据库 **C 方案**定稿（`1791a54`）· TIR 多日汇总列为远期目标（`aa07d41`）· 工作清单出档（`ec97202`）。release 包对应提交 `438aa3f`（用 debug keystore 签名，可直接安装）；**2026-11-04 已重新出包**：`D:\Programming\apk\mobile-release_pumppan.apk`，22,641,133 字节，SHA-256 `6C76E8FCB761043F…422CE4`，11-04 01:26 编译（`assembleRelease`，签名证书与旧包一致）。11-04 后续：缓存查看器改名以区分拉取入口（`82710ea`）、工作清单归档进 `docs/old/` 并并入 lab `WORKLOG.md` §78。**2026-11-05**：设置/调试/控制页行组件统一为 `BaseRow`（`ActionRow` / `NavigationRow` / `ToggleRow` 全部改调，`fe8a887`），`:mobile:compileDebugKotlin` 通过、未出包；同日 HTTP 调试 API 真机实测（设备 `buildVersion=82710ea`）——只读命令全过，`46/-74` 有响应**证实 V2 可用**，`-94` 权限与 `-96` 取消通过，`-98` 大剂量被 `PumpCommHandler.isBolusCommand` 在 BULK 通道拦截（Timeout → HTTP 500，**未送达未输注**），`debug-write-bt-characteristic` 为 stub 不可用；取消后 `CurrentBolusStatus` / `ExtendedBolusStatusV2` 均 Idle、无残留，泵侧今日零异常（详见 `docs/old/HTTP取证与真机点检.md` §8 与 lab WORKLOG §80–§82）；用户另将 `docs/pumppan-审查修改意见.md` 归档到 `docs/old/`（`ec92377`）。**2026-11-09 ~ 11-10**：查询层切片 0 补 `PumpTopic` 映射（`shared/.../query/PumpTopic.kt`，`fromRequestSimpleName`/`fromResponseSimpleName` 两轮补全；`UNKNOWN` 65%→**0%`，NOTIFICATIONS 可达）· 大剂量超时取证全链路闭环（`alert_trigger_20261109b.log`：`[ALERT, HOME_SCREEN_CHANGE]` → `AlertStatusResponse[INCOMPLETE_BOLUS_ALERT, cargo[1]=0x08]` → 通知页有反应 → 泵上取消 → 通知页消失）· **状态闩锁自愈修复**（`BolusReconciler.finish()` else → `UNCONFIRMED`；`BolusSessionController.onCurrentBolusEmpty` 对 `UNKNOWN` 收空证据 → 自愈 `IDLE`；根因：重连后对账整体超时 5s 落 Unknown 且不自愈，导致首页误报「正在输注/断联」）· release 出包 + `adb install -r` 直装（`ce437f54`，23,219,323 bytes）。WORKLOG 已补记 §104；`docs/feature/查询 通知 通知页/通知页-流水账-设计.md` §3 已修正（`dispatchExternalMessage` 数据源系**错误**，真实源为 Dashboard 批通知响应 + 泵推送事件）。
 
@@ -104,7 +181,7 @@ pumppan 分支已完成「只读表达改造 + 设置页/Debug 页重排 + 暗�
 4. **覆盖签名途径**：只能通过 JVM 系统属性 `-DRELEASE_STORE_FILE=… -DRELEASE_STORE_PASSWORD=… -DRELEASE_KEY_ALIAS=… -DRELEASE_KEY_PASSWORD=…`（`build.gradle` 读的是 `System.properties`）；写进 `gradle.properties` 无效。
 5. **注意**：debug 与 release 证书不同（`6d5cd025…` vs `1289b7a3…`），同一 `applicationId` 不能互相覆盖安装，切换前先卸载。
 
-**当前产物状态**（2026-11-10 复核）：`D:\Programming\apk\mobile-release_pumppan.apk`，23,219,323 bytes，2026-11-10 01:18 构建（`buildVersion=ce437f54`、`buildTime=11/10/2026 00:07:17`、`pumpx2 1.9.3`），签名 `1289b7a3…`，已 `adb install -r` 直装（设备 `4c49b224`）。**含切片 0 映射 + 状态闩锁自愈修复**。
+**当前产物状态**（2026-11-20 22:56/22:57）：`88818d55` 的 mobile + wear release 构建成功；`mobile-release_pumppan.apk` 23,665,186 B / SHA-256 `80E8E272…517EE4`，`wear-release_pumppan.apk` 23,692,127 B / SHA-256 `440855E5…E7754E`，均已复制到 `D:\Programming\apk`。mobile 已于 22:57:36 `adb install -r` 到 `4c49b224`，启动后 PID 正常、旧通道删除与临床改名已核对。上一版 `ce437f54`（23,219,323 bytes，11-10）保留作回退参照。
 
 ### 1.2 环境与单测
 

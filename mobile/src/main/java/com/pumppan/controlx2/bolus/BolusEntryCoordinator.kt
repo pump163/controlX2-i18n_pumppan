@@ -206,25 +206,28 @@ class BolusEntryCoordinator(
         ensureIdleProbeTicker()
         // 启动对账：没有可恢复的活跃会话时，撤掉上一次进程留下的 3001，避免孤儿通知。
         reconcileStartupNotification()
-        controller.holder.onSessionChanged = { delivery ->
+        controller.holder.onSessionChanged = { delivery, extended ->
             if (mode() == BolusControllerMode.V2) {
-                val meta = if (sendMeta != null && delivery?.bolusId == sendMetaBolusId) {
+                val meta = if (sendMeta != null &&
+                    (delivery?.bolusId == sendMetaBolusId || extended?.bolusId == sendMetaBolusId)
+                ) {
                     sendMeta
                 } else {
                     null
                 }
-                store?.onSessionChanged(delivery, meta)
+                store?.onSessionChanged(delivery, extended, meta)
             }
-            // 会话落定（结束 / 清空）就关掉 1s 窗口，别让「确认完了还每秒问一遍」占链路。
-            if (delivery == null || delivery.isFinished) {
+            val anyLive = listOfNotNull(delivery, extended).any { !it.isFinished }
+            // 会话落定（两槽都结束 / 清空）就关掉 1s 窗口，别让「确认完了还每秒问一遍」占链路。
+            if (!anyLive) {
                 QueryCoordinatorHolder.current()?.closeWindow(QueryDomainRequests.BOLUS_OUTCOME)
             }
             // 状态进来了、驱动循环必须跟着起来。外部发起（泵上直接打）与对账把会话推进到
             // ACTIVE/CONFIRMING 时，都不经过 onBolusInitiated，只有这里能保证 ticker 不死：
             // 2026-11-11 实测 22:36:21 落 UNKNOWN 后 ticker 退出，22:47:37 对账已 ACTIVE，
             // 到 22:49:03 取消为止 90s 内没有任何 44 轮询。
-            if (mode() == BolusControllerMode.V2 && delivery != null && !delivery.isFinished &&
-                needsTicker(delivery)
+            if (mode() == BolusControllerMode.V2 &&
+                listOfNotNull(delivery, extended).any { !it.isFinished && needsTicker(it) }
             ) {
                 ensureTicker()
             }
@@ -299,39 +302,45 @@ class BolusEntryCoordinator(
             )
 
             is BolusSessionLoad.Restored -> {
-                val single = loaded.envelope.single ?: run {
-                    store.clear()
-                    return
-                }
-                val delivery = single.toDelivery() ?: run {
-                    store.clear()
-                    return
-                }
-                if (loaded.envelope.schemaVersion < BOLUS_SESSION_SCHEMA_VERSION || delivery.isFinished) {
-                    store.clear()
-                    return
-                }
-                // 过渡态（等确认 / 未确认 / 取消中）不还原：这些相位既没有泵侧证据、
-                // 也没有可继续推进的起点（尤其是 -94 授权后未发出 -98 的 CONFIRMING），
-                // 还原出来就是一个出不去且会再次落盘的卡死屏。
-                // 直接丢弃，交给冷启动对账用只读的 44/46/48 重新发现真实会话。
-                if (delivery.state == BolusDeliveryState.CONFIRMING ||
-                    delivery.state == BolusDeliveryState.UNCONFIRMED ||
-                    delivery.state == BolusDeliveryState.CANCELLING
-                ) {
-                    Timber.w("bolus: 落盘会话停在过渡态 %s，丢弃并交给冷启动对账", delivery.state)
-                    store.clear()
-                    return
-                }
+                val main = loaded.envelope.single?.toDelivery()
+                val second = loaded.envelope.extended?.toDelivery()
                 val now = System.currentTimeMillis()
-                if (now - delivery.lastEvidenceAtMillis > limits.staleNoBolusMillis) {
+
+                fun restorable(delivery: BolusDelivery?): Boolean {
+                    if (delivery == null || delivery.isFinished) return false
+                    // 过渡态（等确认 / 未确认 / 取消中）不还原：这些相位既没有泵侧证据、
+                    // 也没有可继续推进的起点（尤其是 -94 授权后未发出 -98 的 CONFIRMING），
+                    // 还原出来就是一个出不去且会再次落盘的卡死屏。
+                    if (delivery.state == BolusDeliveryState.CONFIRMING ||
+                        delivery.state == BolusDeliveryState.UNCONFIRMED ||
+                        delivery.state == BolusDeliveryState.CANCELLING
+                    ) {
+                        Timber.w("bolus: 落盘会话停在过渡态 %s，丢弃并交给冷启动对账", delivery.state)
+                        return false
+                    }
+                    if (now - delivery.lastEvidenceAtMillis > limits.staleNoBolusMillis) return false
+                    return true
+                }
+
+                val restoredMain = main?.takeIf(::restorable)
+                val restoredSecond = second?.takeIf(::restorable)
+                // 主槽已结束、第二槽仍在跑：把第二槽抬成主槽，保留展示与取消入口。
+                val primary = restoredMain ?: restoredSecond
+                val secondary = if (restoredMain != null) restoredSecond else null
+                if (primary == null) {
                     store.clear()
                     return
                 }
-                sendMeta = single.toMeta()
-                sendMetaBolusId = delivery.bolusId
-                controller.restoreSession(delivery)
-                store.markRestored(delivery)
+
+                val metaBlock = when {
+                    main?.bolusId == primary.bolusId -> loaded.envelope.single
+                    second?.bolusId == primary.bolusId -> loaded.envelope.extended
+                    else -> loaded.envelope.single
+                }
+                sendMeta = metaBlock?.toMeta()
+                sendMetaBolusId = primary.bolusId
+                controller.restoreSession(primary, secondary)
+                store.markRestored(primary, secondary)
                 pushState()
                 notifications?.refresh()
                 // 恢复出来的「运行中」只有旧快照、没有新鲜证据：给查询器一个短窗口（15s、1s 一次），
@@ -372,6 +381,7 @@ class BolusEntryCoordinator(
     fun onBolusInitiated(
         bolusId: Int,
         hasImmediateLeg: Boolean,
+        hasExtendedLeg: Boolean? = null,
         expectedEndAtMillis: Long? = null,
         meta: BolusSessionMeta? = null,
     ) {
@@ -381,7 +391,13 @@ class BolusEntryCoordinator(
             // 先登记输入元数据，状态机写入会话时才能把 shape/剂量一起落盘。
             sendMeta = meta
             sendMetaBolusId = bolusId
-            controller.markInitiateSent(bolusId, hasImmediateLeg, expectedEndAtMillis, now)
+            controller.markInitiateSent(
+                bolusId = bolusId,
+                hasImmediateLeg = hasImmediateLeg,
+                hasExtendedLeg = hasExtendedLeg,
+                expectedEndAtMillis = expectedEndAtMillis,
+                now = now,
+            )
             scheduler.reset(now)
             // S4：确认期的 44 交给查询器（1s、≤60s 的窗口），调度器不再自己 10s 发一条。
             QueryCoordinatorHolder.current()?.openWindow(QueryDomainRequests.BOLUS_OUTCOME, now = now)
@@ -482,7 +498,7 @@ class BolusEntryCoordinator(
             QueryCoordinatorHolder.requestNow(QueryDomainRequests.BOLUS_OUTCOME)
             // 46 是条件查询（协调器域里刻意不含它，避免 1s 窗口变 2 条/秒），仍按需补一条。
             if (!isPumpConnected()) return
-            if (controller.holder.extendedSession?.takeIf { !it.isFinished } == null) return
+            if (!needsExtendedEvidence()) return
             Timber.d("bolus: 进入大剂量页，补一条只读延展核对（46）")
             queryPort.request(ExtendedBolusStatusRequest(), timeoutMs = limits.requestTimeoutMillis)
         } catch (e: Exception) {
@@ -512,10 +528,13 @@ class BolusEntryCoordinator(
             if (now - lastStripStatusRefreshAt < STRIP_STATUS_REFRESH_MIN_INTERVAL_MS) return
             lastStripStatusRefreshAt = now
             queryPort.request(CurrentBolusStatusRequest(), timeoutMs = limits.requestTimeoutMillis)
-            if (controller.holder.extendedSession?.takeIf { !it.isFinished } != null) {
+            if (needsExtendedEvidence()) {
                 queryPort.request(ExtendedBolusStatusRequest(), timeoutMs = limits.requestTimeoutMillis)
             }
-            Timber.d("bolus: 细条展开，已下发一次状态核对（44%s）", if (controller.holder.extendedSession != null) "+46" else "")
+            Timber.d(
+                "bolus: 细条展开，已下发一次状态核对（44%s）",
+                if (needsExtendedEvidence()) "+46" else "",
+            )
         } catch (e: Exception) {
             // 核对失败不影响取消：细条继续用旧快照渲染。
             Timber.e(e, "bolus: 细条状态核对失败，已忽略")
@@ -548,6 +567,10 @@ class BolusEntryCoordinator(
             Timber.e(e, "bolus: 关闭结局页失败，已忽略")
         }
     }
+
+    private fun needsExtendedEvidence(): Boolean =
+        controller.holder.extendedSession?.takeIf { !it.isFinished } != null ||
+            controller.session?.mayHaveExtendedLeg == true
 
     private fun pushState() {
         // 兜底：即便未来再有人把状态声明移到 init 之后，恢复路径也不能因此崩溃。
@@ -636,6 +659,17 @@ class BolusEntryCoordinator(
                     val wasReconciling = reconciler.running
 
                     controller.onTick(now)
+                    // 47 由活跃转零时补一条 48：延展腿的终态只能从 -91/-92/-69 拿到，
+                    // 不补这一条会一直等周期查询，流水/通知停在「进行中」。
+                    controller.consumeTerminalProbeRequest()?.let { bolusId ->
+                        if (isPumpConnected()) {
+                            Timber.d("bolus: 47 归零，补一条 48 核对终态（%d）", bolusId)
+                            queryPort.request(
+                                LastBolusStatusV2Request(),
+                                timeoutMs = limits.requestTimeoutMillis,
+                            )
+                        }
+                    }
                     if (wasReconciling) reconciler.onTick()
                     // 静置期满后发起连接对账；空转则由 reconciler 自己排有上限的重试。
                     val dueAt = reconcileDueAtMillis
@@ -646,7 +680,7 @@ class BolusEntryCoordinator(
                     }
                     if (isPumpConnected()) reconciler.retryIfDue(now)
                     scheduler.tick(
-                        controller.session,
+                        controller.session ?: controller.holder.extendedSession,
                         isPumpConnected(),
                         now,
                         extendedPollAllowed = bolusPageVisible,

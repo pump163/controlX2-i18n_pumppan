@@ -59,6 +59,14 @@ data class LedgerEntry(
     val repeatCount: Int = 0,
     /** 首次观测到空态的时刻；用于宽限期判定。 */
     val emptySinceMillis: Long? = null,
+    /** 立即腿：请求量 / 已交付 / 终态时刻。X2 双波先返回立即腿终态，不能当成整笔结束。 */
+    val immediateRequestedMilliUnits: Long? = null,
+    val immediateDeliveredMilliUnits: Long? = null,
+    val immediateLegDoneAtMillis: Long? = null,
+    /** 延展腿：请求量 / 已交付 / 终态时刻；`extendedBolusDuration>0` 的 -91 才写这里。 */
+    val extendedRequestedMilliUnits: Long? = null,
+    val extendedDeliveredMilliUnits: Long? = null,
+    val extendedLegDoneAtMillis: Long? = null,
 ) {
     val isOngoing: Boolean
         get() = phase == BolusLedgerPhase.REQUESTING || phase == BolusLedgerPhase.DELIVERING
@@ -69,6 +77,28 @@ data class LedgerEntry(
     /** 排序用时刻：已终态按终态时刻，进行中按最近一次上报。 */
     val sortAtMillis: Long
         get() = terminalAtMillis ?: lastSeenAtMillis
+
+    /** 两条腿的请求量合计；腿字段缺失时回落到总量字段（兼容旧条目/旧测试）。 */
+    val legRequestedTotal: Long?
+        get() {
+            val sum = listOfNotNull(immediateRequestedMilliUnits, extendedRequestedMilliUnits).sum()
+            return if (sum > 0) sum else requestedMilliUnits
+        }
+
+    /** 两条腿的已交付合计；X2 终态是按腿返回，单腿的 delivered 不能当整笔。 */
+    val legDeliveredTotal: Long?
+        get() {
+            val sum = listOfNotNull(immediateDeliveredMilliUnits, extendedDeliveredMilliUnits).sum()
+            return if (sum > 0) sum else deliveredMilliUnits
+        }
+
+    /** 行上展示的开始时刻：双波取立即腿开始；纯延展取延展腿开始。 */
+    val startedAtForRowMillis: Long
+        get() = immediateLegDoneAtMillis?.let { startedAtMillis } ?: startedAtMillis
+
+    /** 行上展示的结束时刻：延展腿终态优先，其次整笔终态。 */
+    val endedAtForRowMillis: Long?
+        get() = extendedLegDoneAtMillis ?: terminalAtMillis
 }
 
 /**

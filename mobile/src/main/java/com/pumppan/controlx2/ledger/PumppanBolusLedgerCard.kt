@@ -192,7 +192,7 @@ private fun LedgerRow(entry: LedgerEntry, ongoing: Boolean) {
             )
             Spacer(Modifier.weight(1f))
             Text(
-                text = clock(entry.sortAtMillis),
+                text = rowTimeText(entry, ongoing),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -202,8 +202,8 @@ private fun LedgerRow(entry: LedgerEntry, ongoing: Boolean) {
 
 @Composable
 private fun statusLine(entry: LedgerEntry): String {
-    val delivered = entry.deliveredMilliUnits
-    val requested = entry.requestedMilliUnits
+    val delivered = entry.legDeliveredTotal
+    val requested = entry.legRequestedTotal
     val lastAt = clock(entry.lastSeenAtMillis)
 
     return when (entry.phase) {
@@ -228,8 +228,8 @@ private fun statusLine(entry: LedgerEntry): String {
 
 @Composable
 private fun finishedLine(entry: LedgerEntry): String {
-    val delivered = entry.deliveredMilliUnits
-    val requested = entry.requestedMilliUnits
+    val delivered = entry.legDeliveredTotal
+    val requested = entry.legRequestedTotal
     val terminal = terminalText(entry.terminalStatusId)
 
     // 部分输注：只有 V2（或已有 requested）才能判定，V1 先标「请求量待确认」。
@@ -257,6 +257,16 @@ private fun terminalText(statusId: Int?): String = when (statusId) {
     TERMINAL_REJECTED -> stringResource(R.string.ledger_bolus_term_rejected)
     TERMINAL_PLGS -> stringResource(R.string.ledger_bolus_term_plgs)
     else -> stringResource(R.string.ledger_bolus_phase_unknown)
+}
+
+private fun rowTimeText(entry: LedgerEntry, ongoing: Boolean): String {
+    val start = clock(entry.startedAtMillis)
+    val end = entry.endedAtForRowMillis
+    return when {
+        ongoing -> start
+        end != null && end != entry.startedAtMillis -> "$start–${clock(end)}"
+        else -> clock(entry.sortAtMillis)
+    }
 }
 
 /** 毫单位 → U（两位小数）。只做展示，不改数据层精度。 */

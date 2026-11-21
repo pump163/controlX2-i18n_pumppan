@@ -142,12 +142,12 @@ class BolusEpisodeTracker(
                 episodes[endedId] = ended.copy(lastSeenAtMillis = now)
                 return
             }
+            // 47 归零只说明延展段不再报「在跑」，不是终态。留 60s 宽限等 -91：
+            // 双波 7011 在 05:00:47 结束、05:01:31 才看到 47 归零，若当场收 UNKNOWN，
+            // 迟到几十秒的终态就会把整笔写成「未确认结束」。
             episodes[endedId] = ended.copy(
-                phase = BolusLedgerPhase.UNKNOWN,
-                terminalAtMillis = now,
-                terminalStatusId = null,
                 lastSeenAtMillis = now,
-                emptySinceMillis = null,
+                emptySinceMillis = now,
             )
             return
         }
@@ -185,20 +185,25 @@ class BolusEpisodeTracker(
         }
 
         // 47 只能把笔往前推：REQUESTING → DELIVERING；已经 FINISHED 的不得被迟到帧改回在输。
-        // UNKNOWN 是「45 空态宽限到期」的临时结论，47 仍在报在输时允许复活。
+        // 例外：只有立即腿终态（extendedLegDoneAt 为空）时，47 活跃是「延展腿还在跑」的直接证据，
+        // 必须复活为 DELIVERING；7011 的 01:00 误判就是死在这条。
+        val extendedTerminalLanded = existing.extendedLegDoneAtMillis != null
         val nextPhase = when {
-            existing.phase == BolusLedgerPhase.FINISHED -> existing.phase
+            existing.phase == BolusLedgerPhase.FINISHED && extendedTerminalLanded -> existing.phase
             existing.phase == BolusLedgerPhase.DELIVERING ||
-                phase == BolusLedgerPhase.DELIVERING -> BolusLedgerPhase.DELIVERING
+                phase == BolusLedgerPhase.DELIVERING ||
+                existing.phase == BolusLedgerPhase.FINISHED -> BolusLedgerPhase.DELIVERING
             else -> phase
         }
-        val stillFinished = existing.phase == BolusLedgerPhase.FINISHED
+        val stillFinished = existing.phase == BolusLedgerPhase.FINISHED && extendedTerminalLanded
         episodes[bolusId] = existing.copy(
             phase = nextPhase,
             lastSeenAtMillis = now,
             requestedMilliUnits = existing.requestedMilliUnits
                 ?: requestedMilliUnits.takeIf { it > 0 },
             extendedDurationSec = durationSec,
+            extendedRequestedMilliUnits = requestedMilliUnits.takeIf { it > 0 }
+                ?: existing.extendedRequestedMilliUnits,
             // 47 证明延展还在输；必须清掉 45 立即段结束留下的空态计时，
             // 否则 60 秒后会把一笔数小时的延展误收成「未确认结束」。
             emptySinceMillis = null,
@@ -225,17 +230,20 @@ class BolusEpisodeTracker(
         reportedAtMillis: Long? = null,
     ) {
         if (bolusId == 0) return
-        if (activeExtendedBolusId == bolusId) activeExtendedBolusId = null
 
         val existing = episodes[bolusId]
         val endedAt = reportedAtMillis ?: now
+        val isExtendedLeg = extendedDurationSec > 0L
 
-        // 从未见过开笔（App 中途启动 / 抓取晚到）：只在「刚结束」时补录，
-        // 否则每次启动都会被泵回放的旧终态塞进一条并不属于本次运行的流水。
+        // 只有延展腿终态才清「47 活跃 id」；立即腿的 -91（ext=0）在双波里先到，
+        // 绝不能把仍在跑的延展段当成已结束（真机 7011）。
+        if (activeExtendedBolusId == bolusId && isExtendedLeg) {
+            activeExtendedBolusId = null
+        }
+
+        // 从未见过开笔（App 中途启动 / 抓取晚到）：只在「刚结束」时补录。
         if (existing == null) {
-            if (reportedAtMillis != null && now - reportedAtMillis > adoptTerminalWithinMs) {
-                return
-            }
+            if (reportedAtMillis != null && now - reportedAtMillis > adoptTerminalWithinMs) return
             episodes[bolusId] = LedgerEntry(
                 key = keyOf(bolusId),
                 bolusId = bolusId,
@@ -247,34 +255,99 @@ class BolusEpisodeTracker(
                 terminalAtMillis = endedAt,
                 terminalStatusId = bolusStatusId.takeIf { isKnownTerminal(it) },
                 extendedDurationSec = extendedDurationSec,
+                immediateRequestedMilliUnits = requestedMilliUnits?.takeIf { !isExtendedLeg && it > 0 },
+                immediateDeliveredMilliUnits = deliveredMilliUnits.takeIf { !isExtendedLeg && it > 0 },
+                immediateLegDoneAtMillis = endedAt.takeIf { !isExtendedLeg },
+                extendedRequestedMilliUnits = requestedMilliUnits?.takeIf { isExtendedLeg && it > 0 },
+                extendedDeliveredMilliUnits = deliveredMilliUnits.takeIf { isExtendedLeg && it > 0 },
+                extendedLegDoneAtMillis = endedAt.takeIf { isExtendedLeg },
             )
             evictIfNeeded()
             return
         }
 
-        // 终态只落一次；已落定后的重复到达只累加计数、补齐交付量（§19.2 规则 2）。
+        // 已经落定过：重复立即腿不改变终态；迟到的延展腿终态要纠正
+        // terminalAt / delivered / isExtended（流水原来停在 01:00 的直接原因）。
         if (existing.terminalStatusId != null) {
+            val correctExtendedTerminal = isExtendedLeg &&
+                existing.extendedDurationSec > 0 &&
+                existing.extendedLegDoneAtMillis == null
             episodes[bolusId] = existing.copy(
                 lastSeenAtMillis = now,
                 deliveredMilliUnits = maxOfNullable(existing.deliveredMilliUnits, deliveredMilliUnits),
                 requestedMilliUnits = existing.requestedMilliUnits
                     ?: requestedMilliUnits?.takeIf { it > 0 },
+                terminalAtMillis = if (correctExtendedTerminal) endedAt else existing.terminalAtMillis,
+                extendedLegDoneAtMillis = if (correctExtendedTerminal) endedAt else existing.extendedLegDoneAtMillis,
+                extendedDeliveredMilliUnits = if (isExtendedLeg) {
+                    maxOfNullable(existing.extendedDeliveredMilliUnits, deliveredMilliUnits)
+                } else {
+                    existing.extendedDeliveredMilliUnits
+                },
+                extendedRequestedMilliUnits = if (isExtendedLeg) {
+                    existing.extendedRequestedMilliUnits ?: requestedMilliUnits?.takeIf { it > 0 }
+                } else {
+                    existing.extendedRequestedMilliUnits
+                },
                 repeatCount = existing.repeatCount + 1,
             )
             return
         }
 
-        val known = isKnownTerminal(bolusStatusId)
+        val knownTerminal = isKnownTerminal(bolusStatusId)
+        if (!knownTerminal) {
+            episodes[bolusId] = existing.copy(
+                phase = BolusLedgerPhase.UNKNOWN,
+                lastSeenAtMillis = now,
+                terminalAtMillis = endedAt,
+                terminalStatusId = null,
+                emptySinceMillis = null,
+            )
+            return
+        }
+
+        // 双波立即腿：只更新立即段，episode 保持 DELIVERING，等延展腿终态再 FINISHED。
+        if (!isExtendedLeg && existing.extendedDurationSec > 0L) {
+            episodes[bolusId] = existing.copy(
+                phase = BolusLedgerPhase.DELIVERING,
+                lastSeenAtMillis = now,
+                immediateRequestedMilliUnits = requestedMilliUnits?.takeIf { it > 0 }
+                    ?: existing.immediateRequestedMilliUnits,
+                immediateDeliveredMilliUnits = deliveredMilliUnits.takeIf { it > 0 }
+                    ?: existing.immediateDeliveredMilliUnits,
+                immediateLegDoneAtMillis = endedAt,
+                emptySinceMillis = null,
+            )
+            return
+        }
+
+        // 延展腿终态 / 普通大剂量终态：整笔到此收尾。
         episodes[bolusId] = existing.copy(
-            phase = if (known) BolusLedgerPhase.FINISHED else BolusLedgerPhase.UNKNOWN,
+            phase = BolusLedgerPhase.FINISHED,
             lastSeenAtMillis = now,
             terminalAtMillis = endedAt,
-            terminalStatusId = bolusStatusId.takeIf { known },
+            terminalStatusId = bolusStatusId,
             deliveredMilliUnits = maxOfNullable(existing.deliveredMilliUnits, deliveredMilliUnits),
             requestedMilliUnits = existing.requestedMilliUnits
                 ?: requestedMilliUnits?.takeIf { it > 0 },
             extendedDurationSec = if (extendedDurationSec > 0) extendedDurationSec else existing.extendedDurationSec,
             emptySinceMillis = null,
+            immediateRequestedMilliUnits = if (isExtendedLeg) existing.immediateRequestedMilliUnits else
+                (requestedMilliUnits?.takeIf { it > 0 } ?: existing.immediateRequestedMilliUnits),
+            immediateDeliveredMilliUnits = if (isExtendedLeg) existing.immediateDeliveredMilliUnits else
+                (deliveredMilliUnits.takeIf { it > 0 } ?: existing.immediateDeliveredMilliUnits),
+            immediateLegDoneAtMillis = if (isExtendedLeg) existing.immediateLegDoneAtMillis else endedAt,
+            extendedRequestedMilliUnits = if (isExtendedLeg) {
+                requestedMilliUnits?.takeIf { it > 0 } ?: existing.extendedRequestedMilliUnits
+            } else {
+                existing.extendedRequestedMilliUnits
+            },
+            extendedDeliveredMilliUnits = if (isExtendedLeg) {
+                deliveredMilliUnits.takeIf { it > 0 } ?: existing.extendedDeliveredMilliUnits
+            } else {
+                existing.extendedDeliveredMilliUnits
+            },
+            extendedLegDoneAtMillis = if (isExtendedLeg) endedAt else existing.extendedLegDoneAtMillis,
         )
     }
 

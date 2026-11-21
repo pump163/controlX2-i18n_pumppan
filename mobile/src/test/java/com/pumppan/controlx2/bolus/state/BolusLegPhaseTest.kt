@@ -31,6 +31,7 @@ class BolusLegPhaseTest {
             state = BolusDeliveryState.ACTIVE,
             bolusId = 1,
             hasImmediateLeg = true,
+            hasExtendedLeg = true,
             immediateLegDoneAtMillis = 1_000L,
         )
         assertEquals(BolusLegPhase.EXTENDED, delivery.legPhase)

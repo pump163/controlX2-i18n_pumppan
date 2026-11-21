@@ -95,13 +95,18 @@ fun BolusV2Section(
     var panelMode by rememberSaveable {
         mutableStateOf(BolusPanelMode.fromPref(prefs.bolusPanelMode()))
     }
-    val delivery = BolusRuntime.coordinator?.sessionState?.value
-    val outcome = BolusRuntime.coordinator?.outcomeState?.value ?: BolusOutcome.Pending
+    val coordinator = BolusRuntime.coordinator
+    val mainDelivery = coordinator?.sessionState?.value
+    val extendedDelivery = coordinator?.extendedState?.value
+    // 页面只认「还在跑的那一槽」：主槽已落定而泵上另一笔延展仍在跑时，不能把页面打回草稿。
+    val delivery = mainDelivery?.takeIf { !it.isFinished }
+        ?: extendedDelivery?.takeIf { !it.isFinished }
+        ?: mainDelivery
+    val outcome = coordinator?.outcomeState?.value ?: BolusOutcome.Pending
     val page = deliveryToPage(delivery, outcome)
 
     // 延展结束补证（46 轮询）只在「大剂量」页开着时进行；离开即停，
     // 避免在首页 / 通知页等位置做无谓取证，加重 BLE 通信负担。立即段的 44 不受此门控。
-    val coordinator = BolusRuntime.coordinator
     DisposableEffect(coordinator) {
         coordinator?.bolusPageVisible = true
         // 进页即补一条只读 44：恢复出来的旧会话（可能是泵上早已结束的上一笔）在没有新鲜证据前

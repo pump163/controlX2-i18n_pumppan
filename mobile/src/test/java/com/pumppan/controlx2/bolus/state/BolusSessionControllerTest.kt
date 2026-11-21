@@ -2,6 +2,7 @@ package com.pumppan.controlx2.bolus.state
 
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.helpers.Dates
+import com.jwoglom.controlx2.shared.util.pumpTimeToLocalTz
 import com.jwoglom.pumpx2.pump.messages.response.control.BolusPermissionResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.CancelBolusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
@@ -224,6 +225,80 @@ class BolusSessionControllerTest {
         assertEquals(BolusOutcome.Pending, controller.outcome)
     }
 
+    // ---------- 7011：双波按腿收尾（真机帧） ----------
+
+    @Test
+    fun twinBolus_immediateLegComplete_keepsWholeSessionActive() {
+        val extendedStart = 596077247L
+        val durationSec = 14_400L
+        controller.applyMessage(deliveringBolus(7011))
+        controller.applyMessage(
+            ExtendedBolusStatusResponse(1, 7011, extendedStart, 1500, durationSec, 0)
+        )
+        controller.applyMessage(CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0))
+
+        // 7011 立即腿终态：同一个 bolusId、extendedBolusDuration=0、COMPLETE。
+        controller.applyMessage(
+            LastBolusStatusV2Response(1, 7011, extendedStart, 500, 3, 0, 1, 0, 500)
+        )
+
+        val session = controller.session!!
+        assertEquals(BolusDeliveryState.ACTIVE, session.state)
+        assertEquals(false, session.isFinished)
+        assertEquals(true, session.hasExtendedLeg)
+        assertEquals(true, session.isExtendedRunning)
+        assertNotNull(session.immediateLegDoneAtMillis)
+        assertNull(session.endObservedAtMillis)
+        // 立即腿的 -91 回放 21 次也不能改变整笔状态。
+        repeat(3) {
+            controller.applyMessage(
+                LastBolusStatusV2Response(1, 7011, extendedStart, 500, 3, 0, 1, 0, 500)
+            )
+        }
+        assertEquals(BolusDeliveryState.ACTIVE, controller.session!!.state)
+        assertEquals(true, controller.session!!.isExtendedRunning)
+    }
+
+    @Test
+    fun twinBolus_running47_afterImmediateLeg_doesNotFlipFinished() {
+        controller.applyMessage(deliveringBolus(7011))
+        controller.applyMessage(
+            LastBolusStatusV2Response(1, 7011, 596077247L, 500, 3, 0, 1, 0, 500)
+        )
+        controller.applyMessage(
+            ExtendedBolusStatusResponse(1, 7011, 596077247L, 1500, 14_400L, 0)
+        )
+
+        val session = controller.session!!
+        assertEquals(BolusDeliveryState.ACTIVE, session.state)
+        assertEquals(true, session.isExtendedRunning)
+        assertEquals(null, session.endObservedAtMillis)
+    }
+
+    @Test
+    fun twinBolus_extendedLegComplete_finishesAtPumpTerminalTime() {
+        controller.applyMessage(deliveringBolus(7011))
+        controller.applyMessage(
+            ExtendedBolusStatusResponse(1, 7011, 596077247L, 1500, 14_400L, 0)
+        )
+        controller.applyMessage(
+            LastBolusStatusV2Response(1, 7011, 596077247L, 500, 3, 0, 1, 0, 500)
+        )
+
+        val extendedTerminal = 596091647L
+        controller.applyMessage(
+            LastBolusStatusV2Response(1, 7011, extendedTerminal, 1500, 3, 0, 4, 14_400L, 1500)
+        )
+
+        val finishedAt = pumpMillis(extendedTerminal)
+        val session = controller.session!!
+        assertEquals(BolusDeliveryState.IDLE, session.state)
+        assertEquals(true, session.isFinished)
+        assertEquals(BolusOutcome.Success, controller.outcome)
+        assertEquals(finishedAt, session.finishedAtMillis)
+        assertEquals(finishedAt, session.extendedLegDoneAtMillis)
+    }
+
     // ---------- 结局页「关闭」 ----------
 
     @Test
@@ -335,6 +410,10 @@ class BolusSessionControllerTest {
         val offsetSeconds = TimeZone.getDefault().getOffset(millis) / 1000
         return Dates.fromInstantToJan12008EpochSeconds(Instant.ofEpochMilli(millis + offsetSeconds * 1000))
     }
+
+    /** 与 controller 内部 `pumpMillis` 同口径：泵秒 → 本机毫秒。 */
+    private fun pumpMillis(timestampSeconds: Long): Long =
+        pumpTimeToLocalTz(Dates.fromJan12008EpochSecondsToDate(timestampSeconds)).toEpochMilli()
 
     private fun assertRemaining(durationSeconds: Long) {
         val end = controller.session?.expectedEndAtMillis

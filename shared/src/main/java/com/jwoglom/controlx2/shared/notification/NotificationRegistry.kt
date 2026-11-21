@@ -10,12 +10,14 @@ package com.jwoglom.controlx2.shared.notification
 object NotificationRegistry {
 
     // ---- 现有通道（改动前先确认没有第二条创建路径） ----
-    // v2 建成了 IMPORTANCE_MIN，系统/MIUI 会把常驻通知折叠成纯“静默”样式，
-    // 快捷按钮虽然已经 addAction 也点不出来。通道重要级别创建后不可改，
-    // 因此升到 v3 并用 LOW：仍然不响不震，但保留展开与动作按钮。
-    const val SERVICE_CHANNEL_ID = "controlx2.service.v3"
-    /** 旧 v2 服务通道：已被 v3 取代，启动时删除。 */
-    const val LEGACY_SERVICE_CHANNEL_ID = "controlx2.service.v2"
+    // v2 建成了 IMPORTANCE_MIN，MIUI 会把常驻通知折叠成纯“静默”样式，快捷按钮点不出来。
+    // v3 用 LOW，仍被 MIUI 当成低重要性通知、收起态不渲染 action；通道重要级别创建后不可改，
+    // 因此迁到 v4：DEFAULT + 无声音/无震动，按普通通知展示动作按钮，但不打断。
+    const val SERVICE_CHANNEL_ID = "controlx2.service.v4"
+    /** 旧 v3 服务通道：importance=LOW 且无法原地升级，启动时删除后改用 v4。 */
+    const val LEGACY_SERVICE_CHANNEL_ID = "controlx2.service.v3"
+    /** 更旧的 v2 服务通道：IMPORTANCE_MIN，启动时一并清理。 */
+    const val LEGACY_SERVICE_V2_CHANNEL_ID = "controlx2.service.v2"
     const val CLIENT_SERVICE_CHANNEL_ID = "ControlX2 Client Service"
     /** 旧上游服务通道：手机端已无创建点，启动时删除；手表端是另一个包，不受影响。 */
     const val LEGACY_BACKGROUND_CHANNEL_ID = "ControlX2 Background Notification"

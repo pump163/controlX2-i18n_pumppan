@@ -303,8 +303,10 @@ class BolusEpisodeTrackerTest {
 
         tracker.onExtendedBolusStatus(1, 6860, 500L, 900L, t)
         t += 900_000L
-        // 47 归零本身不能判定完成 / 取消（D6），只能先收成未确认结束。
+        // 47 归零本身不能判定完成 / 取消（D6）：先记空态，等宽限期再收成未确认结束。
         tracker.onExtendedBolusStatus(0, 0, 0L, 0L, t)
+        assertEquals(BolusLedgerPhase.DELIVERING, tracker.snapshot().single().phase)
+        tracker.sweep(t + 61_000L)
         assertEquals(BolusLedgerPhase.UNKNOWN, tracker.snapshot().single().phase)
 
         // 1.86 秒后 -91 到达，回填同一笔并保留延展身份（E7）。
@@ -323,5 +325,51 @@ class BolusEpisodeTrackerTest {
         assertTrue(entry.isExtended)
         assertEquals(500L, entry.deliveredMilliUnits)
         assertEquals(3, entry.terminalStatusId)
+    }
+
+    @Test
+    fun `7011 twin immediate terminal keeps ledger delivering until extended terminal`() {
+        val tracker = tracker()
+        var t = 1_000_000L
+
+        // 7011：25% 立即 + 4h 延展。
+        tracker.onExtendedBolusStatus(1, 7011, 1500L, 14_400L, t)
+        tracker.onCurrentBolusStatus(1, 7011, 500L, t)
+        t += 45_000L
+        tracker.onCurrentBolusStatus(0, 0, 0L, t)
+
+        // 立即腿 COMPLETE（ext=0）：只结束立即腿，流水保持 DELIVERING。
+        tracker.onLastBolusStatus(
+            bolusId = 7011,
+            bolusStatusId = 3,
+            deliveredMilliUnits = 500L,
+            requestedMilliUnits = 500L,
+            extendedDurationSec = 0L,
+            now = t,
+            reportedAtMillis = t,
+        )
+        val delivering = tracker.snapshot().single()
+        assertEquals(BolusLedgerPhase.DELIVERING, delivering.phase)
+        assertEquals(500L, delivering.immediateDeliveredMilliUnits!!)
+        assertNull(delivering.terminalAtMillis)
+
+        // 05:00:47 延展腿终态才收尾，终态时间取该条记录。
+        t = 5 * 60 * 60_000L
+        tracker.onLastBolusStatus(
+            bolusId = 7011,
+            bolusStatusId = 3,
+            deliveredMilliUnits = 1500L,
+            requestedMilliUnits = 1500L,
+            extendedDurationSec = 14_400L,
+            now = t,
+            reportedAtMillis = t,
+        )
+
+        val finished = tracker.snapshot().single()
+        assertEquals(BolusLedgerPhase.FINISHED, finished.phase)
+        assertEquals(t, finished.terminalAtMillis)
+        assertEquals(t, finished.extendedLegDoneAtMillis)
+        assertEquals(1500L, finished.extendedDeliveredMilliUnits!!)
+        assertEquals(2000L, finished.legDeliveredTotal!!)
     }
 }

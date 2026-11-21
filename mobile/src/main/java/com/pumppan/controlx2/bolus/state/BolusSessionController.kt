@@ -56,15 +56,26 @@ class BolusSessionController(
     var outcome: BolusOutcome = BolusOutcome.Pending
         private set
 
+    /** 47 由活跃转零时，需要立即补一条 48（一次性）；协调器消费后清空。 */
+    private var terminalProbeBolusId: Int? = null
+
+    fun consumeTerminalProbeRequest(): Int? {
+        val id = terminalProbeBolusId
+        terminalProbeBolusId = null
+        return id
+    }
+
     /**
      * 本 App 发出 `-98` 时调用：进入 [BolusDeliveryState.CONFIRMING]，从此刻起算确认阶梯。
      *
      * @param hasImmediateLeg 本次是否含立即段；false = 纯方波，`45` 全程为零不可用。
+     * @param hasExtendedLeg 本次是否含延展段；普通大剂量显式 false，双波/方波 true。
      * @param expectedEndAtMillis 纯方波 / 双波的延展预计结束时刻（可空）。
      */
     fun markInitiateSent(
         bolusId: Int,
         hasImmediateLeg: Boolean,
+        hasExtendedLeg: Boolean? = null,
         expectedEndAtMillis: Long? = null,
         now: Long = clock(),
     ) {
@@ -76,6 +87,7 @@ class BolusSessionController(
                 state = BolusDeliveryState.CONFIRMING,
                 bolusId = bolusId.takeIf { it != 0 },
                 hasImmediateLeg = hasImmediateLeg,
+                hasExtendedLeg = hasExtendedLeg,
                 startedAtMillis = now,
                 expectedEndAtMillis = expectedEndAtMillis,
                 lastEvidenceAtMillis = now,
@@ -84,13 +96,14 @@ class BolusSessionController(
     }
 
     /**
-     * 进程重启后从落盘信封恢复单笔会话：只还原快照与结局，**不发送、不取消**。
+     * 进程重启后从落盘信封恢复两槽会话：只还原快照与结局，**不发送、不取消**。
      * 是否仍有效（是否过期）由调用方判断。
      */
-    fun restoreSession(delivery: BolusDelivery) {
+    fun restoreSession(delivery: BolusDelivery, extended: BolusDelivery? = null) {
         if (mode() != BolusControllerMode.V2) return
         outcome = delivery.outcome
         holder.set(delivery)
+        if (extended != null) holder.setExtended(extended)
     }
 
     /**
@@ -149,9 +162,11 @@ class BolusSessionController(
             }
 
             BolusDeliveryState.ACTIVE -> {
-                val expectedEnd = current.expectedEndAtMillis ?: return
-                if (now > expectedEnd + limits.staleExtendedGraceMillis) {
-                    Timber.w("bolus: 延展预计结束 %dms 后仍无 47/-91，落 UNKNOWN", limits.staleExtendedGraceMillis)
+                // 47 已归零（endObserved）但 48 还没落终态时，用「预计结束 / 最后结束证据」
+                // + 宽限兜底；不能因为 timestamp=0 导致 expectedEnd=null 就永远不出口。
+                val fallbackEnd = current.expectedEndAtMillis ?: current.endObservedAtMillis ?: return
+                if (now > fallbackEnd + limits.staleExtendedGraceMillis) {
+                    Timber.w("bolus: 延展结束 %dms 后仍无 47/-91，落 UNKNOWN", limits.staleExtendedGraceMillis)
                     holder.update(now) { it.copy(state = BolusDeliveryState.UNKNOWN) }
                 }
             }
@@ -206,10 +221,10 @@ class BolusSessionController(
             }
 
             BolusDeliveryState.ACTIVE -> {
-                val expectedEnd = extended.expectedEndAtMillis ?: return
-                if (now > expectedEnd + limits.staleExtendedGraceMillis) {
+                val fallbackEnd = extended.expectedEndAtMillis ?: extended.endObservedAtMillis ?: return
+                if (now > fallbackEnd + limits.staleExtendedGraceMillis) {
                     Timber.w(
-                        "bolus: 扩展笔预计结束 %dms 后仍无 47/-91，落 UNKNOWN",
+                        "bolus: 扩展笔结束 %dms 后仍无 47/-91，落 UNKNOWN",
                         limits.staleExtendedGraceMillis,
                     )
                     holder.finishExtended(
@@ -234,8 +249,8 @@ class BolusSessionController(
                 is ExtendedBolusStatusV2Response ->
                     onExtendedBolus(message.bolusStatus, message.bolusId, message.timestamp, message.duration)
                 is LastBolusStatusV3Response -> onLastBolusV3(message)
-                is LastBolusStatusResponse -> onLastBolus(message.bolusId, message.bolusStatus)
-                is LastBolusStatusV2Response -> onLastBolus(message.bolusId, message.bolusStatus)
+                is LastBolusStatusResponse -> onLastBolus(evidenceOf(message))
+                is LastBolusStatusV2Response -> onLastBolus(evidenceOf(message))
                 is InitiateBolusResponse -> onInitiateBolus(message)
                 is BolusPermissionResponse -> onPermission(message)
                 is CancelBolusResponse -> onCancel(message)
@@ -286,12 +301,21 @@ class BolusSessionController(
             BolusDeliveryState.ACTIVE -> {
                 if (immediateStillRunning) {
                     holder.update(now) {
-                        it.copy(
+                        // 确认有延展 / 预计结束时刻存在时，45 空包只代表立即段结束，
+                        // 不能顺手把整笔盖成「已结束」——否则双波会被 47 反复点亮又熄灭。
+                        val mayHaveExtended = BolusLegRules.mayHaveExtendedLeg(
+                            hasImmediateLeg = it.hasImmediateLeg,
                             immediateLegDoneAtMillis = now,
-                            endObservedAtMillis = if (it.expectedEndAtMillis == null) {
-                                it.endObservedAtMillis ?: now
-                            } else {
+                            hasExtendedLeg = it.hasExtendedLeg,
+                            expectedEndAtMillis = it.expectedEndAtMillis,
+                            endObservedAtMillis = null,
+                        )
+                        it.copy(
+                            immediateLegDoneAtMillis = it.immediateLegDoneAtMillis ?: now,
+                            endObservedAtMillis = if (mayHaveExtended) {
                                 it.endObservedAtMillis
+                            } else {
+                                it.endObservedAtMillis ?: now
                             },
                         )
                     }
@@ -350,6 +374,7 @@ class BolusSessionController(
             holder.update(now) {
                 it.copy(
                     hasImmediateLeg = true,
+                    hasExtendedLeg = true,
                     state = if (it.state == BolusDeliveryState.CANCELLING) {
                         BolusDeliveryState.CANCELLING
                     } else {
@@ -413,9 +438,11 @@ class BolusSessionController(
         if (status == EXTENDED_STATUS_NONE || bolusId == 0 || durationSeconds <= 0) {
             val extended = holder.extendedSession
             if (extended != null && !extended.isFinished) {
+                val wasRunning = extended.isExtendedRunning
                 holder.updateExtended(now) {
                     if (it.endObservedAtMillis == null) it.copy(endObservedAtMillis = now) else it
                 }
+                if (wasRunning) extended.bolusId?.let { terminalProbeBolusId = it }
                 return
             }
             val current = holder.session
@@ -424,9 +451,11 @@ class BolusSessionController(
             // 46 与 -74 是两个独立请求：其中一个刚报「在跑」，另一个的空结果只说明
             // 「该请求无记录」，不能当作结束证据。留一个短防抖，真正的结束交给 -91 / 后续空结果。
             if (now - current.lastEvidenceAtMillis < EXTENDED_END_DEBOUNCE_MS) return
+            val wasRunning = current.isExtendedRunning
             holder.update(now) {
                 if (it.endObservedAtMillis == null) it.copy(endObservedAtMillis = now) else it
             }
+            if (wasRunning) terminalProbeBolusId = current.bolusId
             return
         }
 
@@ -446,6 +475,7 @@ class BolusSessionController(
                         state = BolusDeliveryState.ACTIVE,
                         bolusId = bolusId,
                         hasImmediateLeg = false,
+                        hasExtendedLeg = true,
                         startedAtMillis = now,
                         expectedEndAtMillis = expectedEnd,
                         lastEvidenceAtMillis = now,
@@ -456,6 +486,7 @@ class BolusSessionController(
                     it.copy(
                         state = BolusDeliveryState.ACTIVE,
                         bolusId = bolusId,
+                        hasExtendedLeg = true,
                         expectedEndAtMillis = expectedEnd ?: it.expectedEndAtMillis,
                     )
                 }
@@ -474,6 +505,7 @@ class BolusSessionController(
                 BolusDeliveryState.ACTIVE,
                 bolusId,
                 hasImmediateLeg = false,
+                hasExtendedLeg = true,
                 expectedEndAtMillis = expectedEnd,
                 now = now,
             )
@@ -487,6 +519,7 @@ class BolusSessionController(
                         state = BolusDeliveryState.ACTIVE,
                         bolusId = bolusId,
                         hasImmediateLeg = false,
+                        hasExtendedLeg = true,
                         startedAtMillis = now,
                         expectedEndAtMillis = expectedEnd,
                         lastEvidenceAtMillis = now,
@@ -497,6 +530,7 @@ class BolusSessionController(
                     it.copy(
                         state = BolusDeliveryState.ACTIVE,
                         bolusId = bolusId,
+                        hasExtendedLeg = true,
                         expectedEndAtMillis = expectedEnd ?: it.expectedEndAtMillis,
                     )
                 }
@@ -512,6 +546,8 @@ class BolusSessionController(
                     holder.update(now) {
                         it.copy(
                             state = BolusDeliveryState.ACTIVE,
+                            hasExtendedLeg = true,
+                            endObservedAtMillis = null,
                             expectedEndAtMillis = expectedEnd ?: it.expectedEndAtMillis,
                             lastEvidenceAtMillis = now,
                         )
@@ -521,6 +557,7 @@ class BolusSessionController(
                         BolusDeliveryState.ACTIVE,
                         bolusId,
                         hasImmediateLeg = false,
+                        hasExtendedLeg = true,
                         expectedEndAtMillis = expectedEnd,
                         now = now,
                     )
@@ -538,6 +575,10 @@ class BolusSessionController(
                         // 46 的 id 只在主笔还没有 id 时用于认领；绝不改写已有的 id，
                         // 否则主笔会被写成第二槽那笔的 id，两槽重合。
                         bolusId = it.bolusId ?: bolusId,
+                        // 47 活跃是「存在延展」的直接证据；同 id 立即腿终态先到也不得结束整笔。
+                        hasExtendedLeg = true,
+                        // 47 活跃时清掉之前 45 空包/迟到的结束观察，双波不能被提前盖棺。
+                        endObservedAtMillis = null,
                         hasImmediateLeg = if (adoptingPlaceholder) false else it.hasImmediateLeg,
                         expectedEndAtMillis = expectedEnd ?: it.expectedEndAtMillis,
                         lastEvidenceAtMillis = now,
@@ -592,80 +633,197 @@ class BolusSessionController(
     }
 
     /**
-     * 48：最近一次大剂量。仅在 `bolusId` 与当前会话吻合时采纳，避免把几小时前的
-     * 旧记录套到新会话上。`bolusStatusId`：3 = 完成，0 = 取消（§4.9 结束判据）。
+     * 48：最近一次大剂量。**必须按腿归属**，不能只按 bolusId 匹配：
+     * X2 双波在立即段完成时就会用同一个 bolusId 返回一条 `extendedBolusDuration=0` 的
+     * COMPLETE，随后延展段还在跑。只按 id 收尾会把仍在输的延展段杀掉（真机 7011）。
      */
-    private fun onLastBolus(bolusId: Int, status: BolusStatus?) {
+    private fun onLastBolus(
+        evidence: LastBolusEvidence,
+        now: Long = clock(),
+        knownHasExtendedLeg: Boolean? = null,
+    ) {
+        if (evidence.bolusId == 0) return
+        val status = BolusStatus.fromId(evidence.statusId)
         if (status == null) {
-            anomaly("LastBolusStatus", "未知 bolusStatusId")
+            anomaly("LastBolusStatus", "未知 bolusStatusId=${evidence.statusId}")
             return
         }
-        val now = clock()
+        val reportedAt = evidence.reportedAtMillis ?: now
 
         // 先认领第二槽：旧扩展被取消时，它的 id 已经不在主笔上。
         // 若仍按「只认当前会话」过滤，这条终止证据会被丢掉，5 秒兜底随即误报
         // Bolus Not Stopped（真机 6919 的假警即由此产生）。
         val extended = holder.extendedSession
-        if (bolusId != 0 && extended != null && !extended.isFinished && extended.bolusId == bolusId) {
-            applyTerminalStatusToExtended(status, now)
+        if (extended != null && !extended.isFinished && extended.bolusId == evidence.bolusId) {
+            applyTerminalStatusToExtended(status, now, reportedAt)
             return
         }
 
-        if (!matchesCurrentSession(bolusId)) return
+        if (!matchesCurrentSession(evidence.bolusId)) return
         val current = holder.session ?: return
         if (current.isFinished) return
-        applyTerminalStatus(status)
+
+        val hasExtendedLeg = knownHasExtendedLeg ?: current.hasExtendedLeg
+        when (BolusLegRules.classifyLastBolus(evidence, current.hasImmediateLeg, hasExtendedLeg)) {
+            LastBolusMeaning.IMMEDIATE_LEG -> {
+                // 立即腿完成，但延展腿还在跑：只标立即腿结束，整笔保持 ACTIVE。
+                holder.update(now) {
+                    it.copy(
+                        state = BolusDeliveryState.ACTIVE,
+                        hasImmediateLeg = true,
+                        hasExtendedLeg = true,
+                        immediateLegDoneAtMillis = it.immediateLegDoneAtMillis ?: reportedAt,
+                        endObservedAtMillis = null,
+                        lastEvidenceAtMillis = now,
+                    )
+                }
+            }
+
+            LastBolusMeaning.EXTENDED_LEG -> applyTerminalStatus(
+                status,
+                now = now,
+                terminalAtMillis = reportedAt,
+                hasExtendedLeg = true,
+                extendedLegDoneAtMillis = reportedAt,
+            )
+
+            LastBolusMeaning.WHOLE -> applyTerminalStatus(
+                status,
+                now = now,
+                terminalAtMillis = reportedAt,
+                hasExtendedLeg = false,
+            )
+
+            LastBolusMeaning.IGNORE -> Unit
+        }
     }
 
     /** 第二笔（扩展）的落定：只改第二槽，主笔的结局与取消三态不受影响。 */
-    private fun applyTerminalStatusToExtended(status: BolusStatus, now: Long) {
+    private fun applyTerminalStatusToExtended(
+        status: BolusStatus,
+        now: Long,
+        terminalAtMillis: Long = now,
+    ) {
         when (status) {
             BolusStatus.COMPLETE ->
-                holder.finishExtended(BolusDeliveryState.IDLE, BolusOutcome.Success, now)
+                holder.finishExtended(BolusDeliveryState.IDLE, BolusOutcome.Success, now, terminalAtMillis)
 
             BolusStatus.STOPPED_USER_TERMINATED,
             BolusStatus.STOPPED_WIRELESS,
-            -> holder.finishExtended(BolusDeliveryState.CANCELLED, BolusOutcome.Cancelled, now)
+            -> holder.finishExtended(BolusDeliveryState.CANCELLED, BolusOutcome.Cancelled, now, terminalAtMillis)
 
             BolusStatus.STOPPED_ALARM,
             BolusStatus.STOPPED_MALFUNCTION,
             BolusStatus.TERMINATED_PLGS,
-            -> holder.finishExtended(BolusDeliveryState.IDLE, BolusOutcome.Failed(BolusError.ALARM), now)
+            -> holder.finishExtended(
+                BolusDeliveryState.IDLE,
+                BolusOutcome.Failed(BolusError.ALARM),
+                now,
+                terminalAtMillis,
+            )
 
             BolusStatus.REJECTED_WIRELESS ->
-                holder.finishExtended(BolusDeliveryState.IDLE, BolusOutcome.Failed(BolusError.NACK), now)
+                holder.finishExtended(
+                    BolusDeliveryState.IDLE,
+                    BolusOutcome.Failed(BolusError.NACK),
+                    now,
+                    terminalAtMillis,
+                )
         }
     }
 
     private fun onLastBolusV3(message: LastBolusStatusV3Response) {
-        when {
-            message.isStandardBolusPresent ->
-                onLastBolus(message.standardBolusId, BolusStatus.fromId(message.standardBolusStatusId))
-            message.isExtendedBolusPresent ->
-                onLastBolus(message.extendedBolusId, BolusStatus.fromId(message.extendedBolusStatusId))
+        // V3 的 status id 是 BolusStatusC：4=FINISHED；其余（0/3）不是终态。
+        val finishedId = 3
+        val hasBoth = message.isStandardBolusPresent && message.isExtendedBolusPresent
+        if (message.isStandardBolusPresent) {
+            onLastBolus(
+                evidence = LastBolusEvidence(
+                    bolusId = message.standardBolusId,
+                    statusId = if (message.standardBolusStatusId == V3_STATUS_FINISHED) finishedId else 0,
+                    deliveredMilliUnits = message.standardBolusDeliveredVolume,
+                    requestedMilliUnits = message.standardBolusRequestedVolume.takeIf { it > 0 },
+                    extendedDurationSec = 0,
+                    bolusTypeBitmask = message.standardBolusTypeBitmask,
+                    timestampSeconds = message.standardBolusTimestamp,
+                    reportedAtMillis = pumpMillis(message.standardBolusTimestamp),
+                    explicitLeg = BolusRunningLeg.IMMEDIATE,
+                ),
+                knownHasExtendedLeg = if (hasBoth) true else null,
+            )
         }
+        if (message.isExtendedBolusPresent) {
+            onLastBolus(
+                evidence = LastBolusEvidence(
+                    bolusId = message.extendedBolusId,
+                    statusId = if (message.extendedBolusStatusId == V3_STATUS_FINISHED) finishedId else 0,
+                    deliveredMilliUnits = message.extendedBolusDeliveredVolume,
+                    requestedMilliUnits = message.extendedBolusRequestedVolume.takeIf { it > 0 },
+                    extendedDurationSec = message.extendedBolusDuration,
+                    bolusTypeBitmask = message.extendedBolusTypeBitmask,
+                    timestampSeconds = message.extendedBolusTimestamp,
+                    reportedAtMillis = pumpMillis(message.extendedBolusTimestamp),
+                    explicitLeg = BolusRunningLeg.EXTENDED,
+                ),
+                knownHasExtendedLeg = true,
+            )
+        }
+    }
+
+    private fun evidenceOf(message: LastBolusStatusResponse): LastBolusEvidence = LastBolusEvidence(
+        bolusId = message.bolusId,
+        statusId = message.bolusStatusId,
+        deliveredMilliUnits = message.deliveredVolume,
+        requestedMilliUnits = null,
+        extendedDurationSec = 0,
+        bolusTypeBitmask = message.bolusTypeBitmask,
+        timestampSeconds = message.timestamp,
+        reportedAtMillis = pumpMillis(message.timestamp),
+        explicitLeg = null,
+    )
+
+    private fun evidenceOf(message: LastBolusStatusV2Response): LastBolusEvidence = LastBolusEvidence(
+        bolusId = message.bolusId,
+        statusId = message.bolusStatusId,
+        deliveredMilliUnits = message.deliveredVolume,
+        requestedMilliUnits = message.requestedVolume.takeIf { it > 0 },
+        extendedDurationSec = message.extendedBolusDuration,
+        bolusTypeBitmask = message.bolusTypeBitmask,
+        timestampSeconds = message.timestamp,
+        reportedAtMillis = pumpMillis(message.timestamp),
+        explicitLeg = null,
+    )
+
+    private fun pumpMillis(timestampSeconds: Long): Long? {
+        if (timestampSeconds <= 0) return null
+        return pumpTimeToLocalTz(Dates.fromJan12008EpochSecondsToDate(timestampSeconds)).toEpochMilli()
     }
 
     private fun matchesCurrentSession(bolusId: Int): Boolean =
         bolusId != 0 && holder.session?.bolusId == bolusId
 
-    private fun applyTerminalStatus(status: BolusStatus) {
-        val now = clock()
+    private fun applyTerminalStatus(
+        status: BolusStatus,
+        now: Long = clock(),
+        terminalAtMillis: Long = now,
+        hasExtendedLeg: Boolean? = null,
+        extendedLegDoneAtMillis: Long? = null,
+    ) {
         when (status) {
             BolusStatus.COMPLETE ->
-                finish(BolusDeliveryState.IDLE, BolusOutcome.Success, now)
+                finish(BolusDeliveryState.IDLE, BolusOutcome.Success, now, terminalAtMillis, hasExtendedLeg, extendedLegDoneAtMillis)
 
             BolusStatus.STOPPED_USER_TERMINATED,
             BolusStatus.STOPPED_WIRELESS,
-            -> finish(BolusDeliveryState.CANCELLED, BolusOutcome.Cancelled, now)
+            -> finish(BolusDeliveryState.CANCELLED, BolusOutcome.Cancelled, now, terminalAtMillis, hasExtendedLeg, extendedLegDoneAtMillis)
 
             BolusStatus.STOPPED_ALARM,
             BolusStatus.STOPPED_MALFUNCTION,
             BolusStatus.TERMINATED_PLGS,
-            -> finish(BolusDeliveryState.IDLE, BolusOutcome.Failed(BolusError.ALARM), now)
+            -> finish(BolusDeliveryState.IDLE, BolusOutcome.Failed(BolusError.ALARM), now, terminalAtMillis, hasExtendedLeg, extendedLegDoneAtMillis)
 
             BolusStatus.REJECTED_WIRELESS ->
-                finish(BolusDeliveryState.IDLE, BolusOutcome.Failed(BolusError.NACK), now)
+                finish(BolusDeliveryState.IDLE, BolusOutcome.Failed(BolusError.NACK), now, terminalAtMillis, hasExtendedLeg, extendedLegDoneAtMillis)
         }
     }
 
@@ -730,7 +888,7 @@ class BolusSessionController(
         }
 
         if (cancelled) {
-            finish(BolusDeliveryState.CANCELLED, BolusOutcome.Cancelled, now, bolusId)
+            finish(BolusDeliveryState.CANCELLED, BolusOutcome.Cancelled, now, bolusId = bolusId)
         } else {
             Timber.w("bolus: 取消失败 status=%s reason=%s", message.status, message.reason)
             // 泵没有确认停止：不能声称已停。用 UNKNOWN 保留「可能仍在输注」的不确定性，
@@ -744,7 +902,7 @@ class BolusSessionController(
                     fromCancel = true,
                 ),
                 now,
-                bolusId,
+                bolusId = bolusId,
             )
         }
     }
@@ -756,6 +914,9 @@ class BolusSessionController(
         state: BolusDeliveryState,
         result: BolusOutcome,
         now: Long,
+        terminalAtMillis: Long = now,
+        hasExtendedLeg: Boolean? = null,
+        extendedLegDoneAtMillis: Long? = null,
         bolusId: Int? = null,
     ) {
         outcome = result
@@ -763,8 +924,10 @@ class BolusSessionController(
             it.copy(
                 state = state,
                 bolusId = bolusId ?: it.bolusId,
-                finishedAtMillis = now,
-                endObservedAtMillis = it.endObservedAtMillis ?: now,
+                finishedAtMillis = terminalAtMillis,
+                endObservedAtMillis = it.endObservedAtMillis ?: terminalAtMillis,
+                hasExtendedLeg = hasExtendedLeg ?: it.hasExtendedLeg,
+                extendedLegDoneAtMillis = extendedLegDoneAtMillis ?: it.extendedLegDoneAtMillis,
                 outcome = result,
             )
         }
@@ -776,6 +939,7 @@ class BolusSessionController(
 
     private companion object {
         const val EXTENDED_STATUS_NONE = 0
+        const val V3_STATUS_FINISHED = 4
 
         /** 活跃证据后 3 秒内的空结果不作结束证据（46 / -74 语义不同，见 onExtendedBolus）。 */
         const val EXTENDED_END_DEBOUNCE_MS = 3_000L

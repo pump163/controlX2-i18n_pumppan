@@ -59,6 +59,9 @@ enum class BolusLegPhase {
  * 一次大剂量会话的完整快照（单一真相）。
  *
  * @param hasImmediateLeg 本次是否含立即段（双波 / 普通为 true，纯方波为 false）。
+ * @param hasExtendedLeg 本次是否含延展段；**null 表示未知**（泵上发起的会话在只看到 45 时无法
+ *   仅凭证据区分普通与双波，等 47 或明确腿终态收敛）。普通大剂量显式写 false。
+ * @param extendedLegDoneAtMillis 延展腿终态（`-91 extendedBolusDuration>0` / V3 延展子记录）时刻。
  * @param startedAtMillis 发起时刻（`-98` 发出时写入）；确认阶梯从这里起算。
  * @param expectedEndAtMillis 延展段预计结束时刻（`46`/`47` 报文带入）；**只用于展示，不参与「延展是否在跑」的判定**，可能为 null。
  * @param immediateLegDoneAtMillis 立即段结束证据（`45 bolusId=0`）到达时刻。
@@ -70,10 +73,12 @@ data class BolusDelivery(
     val state: BolusDeliveryState = BolusDeliveryState.IDLE,
     val bolusId: Int? = null,
     val hasImmediateLeg: Boolean = true,
+    val hasExtendedLeg: Boolean? = null,
     val startedAtMillis: Long? = null,
     val expectedEndAtMillis: Long? = null,
     val lastEvidenceAtMillis: Long = 0L,
     val immediateLegDoneAtMillis: Long? = null,
+    val extendedLegDoneAtMillis: Long? = null,
     val endObservedAtMillis: Long? = null,
     val finishedAtMillis: Long? = null,
     /** 结局（与状态同一快照，页面/通知都从这里读）。 */
@@ -90,9 +95,17 @@ data class BolusDelivery(
      * [expectedEndAtMillis] 只用于展示（预计结束时刻、剩余量）。
      */
     val isExtendedRunning: Boolean
-        get() = state == BolusDeliveryState.ACTIVE &&
-            endObservedAtMillis == null &&
-            (!hasImmediateLeg || immediateLegDoneAtMillis != null)
+        get() = BolusLegRules.isExtendedRunning(
+            state = state,
+            hasImmediateLeg = hasImmediateLeg,
+            immediateLegDoneAtMillis = immediateLegDoneAtMillis,
+            hasExtendedLeg = hasExtendedLeg,
+            endObservedAtMillis = endObservedAtMillis,
+        )
+
+    /** 会话形态：普通 / 双波 / 纯方波 / 未知。 */
+    val programKind: BolusProgramKind
+        get() = BolusLegRules.programKind(hasImmediateLeg, hasExtendedLeg)
 
     /**
      * 这一笔的**会话身份**：纯延展（方波）为 true，普通 / 双波为 false。
@@ -109,17 +122,13 @@ data class BolusDelivery(
      * 顺序不能反：先判延展（纯方波，或双波立即段已结束），再判立即；两者互斥。
      */
     val legPhase: BolusLegPhase
-        get() = when {
-            isExtendedRunning -> BolusLegPhase.EXTENDED
-            isImmediateLegLive -> BolusLegPhase.IMMEDIATE
-            state == BolusDeliveryState.CONFIRMING ||
-                state == BolusDeliveryState.UNCONFIRMED ||
-                state == BolusDeliveryState.ACTIVE ||
-                state == BolusDeliveryState.CANCELLING ||
-                state == BolusDeliveryState.UNKNOWN -> BolusLegPhase.UNKNOWN
-
-            else -> BolusLegPhase.NONE
-        }
+        get() = BolusLegRules.legPhase(
+            state = state,
+            hasImmediateLeg = hasImmediateLeg,
+            immediateLegDoneAtMillis = immediateLegDoneAtMillis,
+            hasExtendedLeg = hasExtendedLeg,
+            endObservedAtMillis = endObservedAtMillis,
+        )
 
     /**
      * 查询调度用：这一笔是否仍**可能**存在延展段（不代表正在输）。
@@ -132,8 +141,13 @@ data class BolusDelivery(
      * 本属性只回答「还要不要发 46 兜底」，所以确认阶梯 / 取消中也要算。
      */
     val mayHaveExtendedLeg: Boolean
-        get() = endObservedAtMillis == null &&
-            (!hasImmediateLeg || immediateLegDoneAtMillis != null || expectedEndAtMillis != null)
+        get() = BolusLegRules.mayHaveExtendedLeg(
+            hasImmediateLeg = hasImmediateLeg,
+            immediateLegDoneAtMillis = immediateLegDoneAtMillis,
+            hasExtendedLeg = hasExtendedLeg,
+            expectedEndAtMillis = expectedEndAtMillis,
+            endObservedAtMillis = endObservedAtMillis,
+        )
 
     /**
      * 立即段是否仍在输注（含申请中 / 未确认 / 取消中）。
@@ -146,15 +160,11 @@ data class BolusDelivery(
      * 用它判「延展在跑」会把「正在打的延展」误判成不存在。
      */
     val isImmediateLegLive: Boolean
-        get() = hasImmediateLeg && immediateLegDoneAtMillis == null && when (state) {
-            BolusDeliveryState.CONFIRMING,
-            BolusDeliveryState.UNCONFIRMED,
-            BolusDeliveryState.ACTIVE,
-            BolusDeliveryState.CANCELLING,
-            -> true
-
-            else -> false
-        }
+        get() = BolusLegRules.isImmediateLegLive(
+            state = state,
+            hasImmediateLeg = hasImmediateLeg,
+            immediateLegDoneAtMillis = immediateLegDoneAtMillis,
+        )
 
     /** 是否处于「可能还在输注」的活跃态。 */
     val isLive: Boolean
