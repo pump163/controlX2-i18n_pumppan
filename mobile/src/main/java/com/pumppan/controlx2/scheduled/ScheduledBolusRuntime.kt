@@ -28,7 +28,12 @@ object ScheduledBolusRuntime {
     /** 进程级发送器；由 Application 注册，保证闹钟唤醒进程时也能发。 */
     private var senderScope: CoroutineScope? = null
     private var senderAction: (suspend (Long) -> ScheduledBolusSender.SendResult)? = null
+    private var cancelAction: ((Int) -> Unit)? = null
     private var sendInFlight = false
+    /** 上一次发送尝试时刻；宽限期内按固定间隔重试，避免界面 1s tick 把 BLE 打满。 */
+    private var lastSendAttemptAtMillis = 0L
+
+    private const val SEND_RETRY_INTERVAL_MS = 30_000L
 
     fun currentPlan(): ScheduledPlan? = synchronized(lock) { planValue }
 
@@ -52,7 +57,32 @@ object ScheduledBolusRuntime {
         synchronized(lock) {
             senderScope = null
             senderAction = null
+            cancelAction = null
         }
+    }
+
+    /** 宽限结束撤销本笔用；与发送器分开注册，避免把「发送」和「撤销」混成一个入口。 */
+    fun installCancelAction(action: (bolusId: Int) -> Unit) {
+        synchronized(lock) { cancelAction = action }
+    }
+
+    private fun shouldRetrySend(
+        snapshot: ScheduledBolusChain.Snapshot,
+        now: Long,
+        config: ScheduledBolusConfig,
+    ): Boolean {
+        if (snapshot.state != ScheduledBolusChain.State.SENDING) return false
+        val run = snapshot.currentRun ?: return false
+        // 已经登记 bolusId / 已交出 -98 / 已有开始证据，任何情况都不再重发。
+        if (run.bolusId != null || run.sentAtMillis != null || run.startedAtMillis != null) return false
+        if (sendInFlight || now < snapshot.dueAtMillis) return false
+        if (now >= snapshot.dueAtMillis + config.reconnectGraceMs) return false
+        return now - lastSendAttemptAtMillis >= SEND_RETRY_INTERVAL_MS
+    }
+
+    private fun requestCancel(bolusId: Int) {
+        val action = synchronized(lock) { cancelAction }
+        action?.invoke(bolusId)
     }
 
     /** 进程启动/回到前台时对账：过期即作废，并把「已错过」只提醒一次（R10）。 */
@@ -199,8 +229,8 @@ object ScheduledBolusRuntime {
     }
 
     /** `-94` 已拿到 bolusId：登记白名单，供流水观测认领。 */
-    fun registerPermission(context: Context, bolusId: Int) {
-        mutate(context) { snapshot -> ScheduledBolusChain.registerPermission(snapshot, bolusId) }
+    fun registerPermission(context: Context, bolusId: Int, now: Long = System.currentTimeMillis()) {
+        mutate(context) { snapshot -> ScheduledBolusChain.registerPermission(snapshot, bolusId, now) }
     }
 
     /**
@@ -359,22 +389,28 @@ object ScheduledBolusRuntime {
             val plan = planValue ?: return
             val before = snapshot
 
-            // 已进入 SENDING（-98 已发出）但迟迟等不到泵的「开始」证据：
-            // 不重试（防重复给药），到 linkLossAbortMs 直接作废并给出 SEND_UNKNOWN 结果。
+            // 已进入 SENDING（-98 已发出 / 正在重试）但迟迟等不到泵的「开始」证据：
+            // 宽限期内保持链，允许重连后由流水认领；宽限结束仍无证据才撤销本笔并作废。
+            // 宽限从「本机交出 -98」起算：连接晚恢复时按到点起算会把刚发出的笔误判死。
+            val sendingRun = snapshot.currentRun
+            val graceDeadline = (sendingRun?.sentAtMillis ?: snapshot.dueAtMillis) + config.reconnectGraceMs
             if (snapshot.state == ScheduledBolusChain.State.SENDING &&
-                snapshot.currentRun?.startedAtMillis == null &&
-                now >= snapshot.dueAtMillis + config.linkLossAbortMs
+                sendingRun?.startedAtMillis == null &&
+                now >= graceDeadline &&
+                !sendInFlight
             ) {
-                val unknown = ScheduledBolusChain.abort(
+                // 只撤销「已交出 -98」的笔；从未发出的不需要取消。
+                sendingRun?.bolusId?.let { requestCancel(it) }
+                val expired = ScheduledBolusChain.abort(
                     snapshot,
-                    ScheduledBolusChain.AbortReason.SEND_UNKNOWN,
+                    ScheduledBolusChain.AbortReason.GRACE_EXPIRED,
                 )
-                snapshotValue = unknown
+                snapshotValue = expired
                 persist(context)
                 ScheduledBolusStore.clear(context)
                 ScheduledBolusAlarms.cancel(context)
                 ScheduledBolusNotifications.cancelLegacyDue(context)
-                notifyAbort(context, unknown, unknown.abortReason)
+                notifyAbort(context, expired, expired.abortReason)
                 return@synchronized
             }
 
@@ -402,6 +438,8 @@ object ScheduledBolusRuntime {
 
             if (after == before) {
                 // 状态没变也要保证下一条闹钟在（防厂商清理后丢失）。
+                // SENDING 且还没发出：宽限期内按 30s 节奏重试，不因一次断连就把链判死。
+                dispatch = shouldRetrySend(after, now, config)
                 scheduleNext(context, now)
                 return@synchronized
             }
@@ -423,8 +461,10 @@ object ScheduledBolusRuntime {
             }
 
             // 到点：状态机已进入 SENDING，触发唯一发送入口；通知文案由上方统一刷新。
+            // 已进入 SENDING 但一次 preflight 因断连失败，也在宽限内按节奏重试。
             if (after.state == ScheduledBolusChain.State.SENDING &&
-                before.state != ScheduledBolusChain.State.SENDING
+                (before.state != ScheduledBolusChain.State.SENDING ||
+                    shouldRetrySend(after, now, config))
             ) {
                 dispatch = true
             }
@@ -447,7 +487,8 @@ object ScheduledBolusRuntime {
      * 进入 `SENDING` 后的唯一发送入口。
      *
      * `-94` 拿到 bolusId 后先登记白名单（R22 时序），再等流水认领；
-     * 明确失败即整链作废，绝不重试（防止重复给药）。
+     * 已交出 `-98` 后绝不重发（防重复给药）；只有「还没交出去」的链路/权限失败
+     * 才在宽限期内按 [SEND_RETRY_INTERVAL_MS] 重试。
      */
     private fun dispatchDue(context: Context) {
         val action: suspend (Long) -> ScheduledBolusSender.SendResult
@@ -467,17 +508,27 @@ object ScheduledBolusRuntime {
                 return
             }
             sendInFlight = true
+            lastSendAttemptAtMillis = System.currentTimeMillis()
         }
         scope.launch {
             val result = runCatching { action(dose) }.getOrElse {
                 ScheduledBolusSender.SendResult.Failed(R.string.bolus_v2_send_build_failed)
             }
             when (result) {
-                is ScheduledBolusSender.SendResult.Sent ->
-                    registerPermission(context, result.bolusId)
+                is ScheduledBolusSender.SendResult.Sent -> {
+                    val sentAt = System.currentTimeMillis()
+                    registerPermission(context, result.bolusId, sentAt)
+                    // 宽限期从 sentAt 起算；成功登记后立即把兜底闹钟改到宽限截止。
+                    scheduleNext(context, sentAt)
+                }
 
-                is ScheduledBolusSender.SendResult.Failed ->
-                    abort(context, ScheduledBolusChain.AbortReason.SEND_FAILED)
+                is ScheduledBolusSender.SendResult.Failed -> {
+                    // 只有「还没交出 -98」的链路/权限失败可以重试；
+                    // 明确失败（外来大剂量 / 延展冲突等）立即作废，绝不下第二刀。
+                    if (!result.retryable) {
+                        abort(context, ScheduledBolusChain.AbortReason.SEND_FAILED)
+                    }
+                }
             }
             synchronized(lock) { sendInFlight = false }
         }
@@ -600,8 +651,18 @@ object ScheduledBolusRuntime {
             ScheduledBolusChain.State.ARMED -> snapshot.dueAtMillis
             ScheduledBolusChain.State.ALERTING,
             ScheduledBolusChain.State.WARNING -> snapshot.confirmDeadlineAtMillis ?: snapshot.dueAtMillis
-            // 已发出但还没等到开始证据：排一次兜底检查，到点没有证据就按 SEND_UNKNOWN 作废。
-            ScheduledBolusChain.State.SENDING -> snapshot.dueAtMillis + config.linkLossAbortMs
+            // 已发出但还没等到开始证据：宽限期内复查；未发出则按重试节奏再试，
+            // 兜底时刻到仍无证据就按 GRACE_EXPIRED 撤销并作废。
+            ScheduledBolusChain.State.SENDING -> {
+                val run = snapshot.currentRun
+                val deadline = (run?.sentAtMillis ?: snapshot.dueAtMillis) + config.reconnectGraceMs
+                if (run?.bolusId == null && run?.sentAtMillis == null) {
+                    val retryAt = maxOf(now + 1_000L, lastSendAttemptAtMillis + SEND_RETRY_INTERVAL_MS)
+                    minOf(deadline, retryAt)
+                } else {
+                    deadline
+                }
+            }
             else -> null
         } ?: return
         ScheduledBolusAlarms.schedule(context, at, now)

@@ -30,7 +30,7 @@
       "scheduledAdvanceNoticeMaxMs": 300000,
       "scheduledMaxBgAgeMs": 600000,
       "scheduledConfirmTimeoutMs": 300000,
-      "scheduledReconnectGraceMs": 0,
+      "scheduledReconnectGraceMs": 300000,
       "scheduledMinChainLinks": 2,
       "scheduledPreflightLinkFreshMs": 15000,
       "scheduledMinLinkIntervalMs": 300000,

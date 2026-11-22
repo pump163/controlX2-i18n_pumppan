@@ -48,6 +48,7 @@ object ScheduledBolusChain {
         PUMP_ABORTED,     // 本链这笔被用户/报警/故障中止（STOPPED_*）
         SEND_FAILED,      // 权限失败 / 明确拒绝
         SEND_UNKNOWN,     // 发出后无开始证据（不重试，防加倍给药）
+        GRACE_EXPIRED,    // 宽限期内未确认开始，已请求撤销本笔
         FEATURE_DISABLED, // 控制页入口开关关闭（强制关链，不是用户主动取消）
         CROSSES_MIDNIGHT, // 首笔晚开始导致后续笔落到次日（R19：不许跨天）
         PREFLIGHT_FAILED, // 执行前置检查不通过（链路不新鲜 / 有计划外大剂量）
@@ -68,6 +69,8 @@ object ScheduledBolusChain {
     data class LinkRun(
         val link: Link,
         val startedAtMillis: Long? = null,
+        /** 本机交出 `-98` 的时刻；宽限期从这里起算，不能用到点时刻（连接晚恢复时会被误判）。 */
+        val sentAtMillis: Long? = null,
         val bolusId: Int? = null,
         val deliveredMilliunits: Long? = null,
         val terminalStatusId: Int? = null,
@@ -234,11 +237,14 @@ object ScheduledBolusChain {
     /**
      * `-94` 已拿到 bolusId：**发送前**登记白名单（R22 的时序要求），再发 `-98`。
      */
-    fun registerPermission(snapshot: Snapshot, bolusId: Int): Snapshot {
+    fun registerPermission(snapshot: Snapshot, bolusId: Int, now: Long = System.currentTimeMillis()): Snapshot {
         if (snapshot.state != State.SENDING || bolusId <= 0) return snapshot
         val run = snapshot.currentRun ?: return snapshot
         val runs = snapshot.runs.toMutableList()
-        runs[snapshot.index] = run.copy(bolusId = bolusId)
+        runs[snapshot.index] = run.copy(
+            bolusId = bolusId,
+            sentAtMillis = run.sentAtMillis ?: now,
+        )
         return snapshot.copy(runs = runs, pendingBolusIds = snapshot.pendingBolusIds + bolusId)
     }
 

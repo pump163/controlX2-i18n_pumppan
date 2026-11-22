@@ -21,6 +21,7 @@ internal object PumppanPrefs {
     private const val KEY_SCHEDULED_MAX_CHAIN = "pumppan-scheduled-max-chain"
     private const val KEY_SCHEDULED_MAX_PRESET = "pumppan-scheduled-max-preset"
     private const val KEY_SCHEDULED_LINK_LOSS_MS = "pumppan-scheduled-link-loss-ms"
+    private const val KEY_SCHEDULED_RECONNECT_GRACE_MS = "pumppan-scheduled-reconnect-grace-ms"
     private const val KEY_SCHEDULED_ADVANCE_MS = "pumppan-scheduled-advance-ms"
     private const val KEY_SCHEDULED_CONFIRM_MS = "pumppan-scheduled-confirm-ms"
     private const val KEY_SCHEDULED_MAX_BG_AGE_MS = "pumppan-scheduled-max-bg-age-ms"
@@ -135,6 +136,18 @@ internal object PumppanPrefs {
 
     fun setScheduledLinkLossAbortMs(context: Context, ms: Long) =
         prefs(context).edit().putLong(KEY_SCHEDULED_LINK_LOSS_MS, ms).apply()
+
+    fun scheduledReconnectGraceMs(context: Context): Long? =
+        prefs(context).let {
+            if (it.contains(KEY_SCHEDULED_RECONNECT_GRACE_MS)) {
+                it.getLong(KEY_SCHEDULED_RECONNECT_GRACE_MS, 300_000L)
+            } else {
+                null
+            }
+        }
+
+    fun setScheduledReconnectGraceMs(context: Context, ms: Long) =
+        prefs(context).edit().putLong(KEY_SCHEDULED_RECONNECT_GRACE_MS, ms).apply()
 
     fun scheduledAdvanceNoticeMs(context: Context): Long? =
         prefs(context).let {

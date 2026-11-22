@@ -1608,6 +1608,7 @@
     <string name="scheduled_abort_pump_aborted">泵中止了这笔</string>
     <string name="scheduled_abort_send_failed">发送被拒绝</string>
     <string name="scheduled_abort_send_unknown">发出后没有开始证据</string>
+    <string name="scheduled_abort_grace_expired">宽限期内未确认开始，已撤销本笔</string>
     <string name="notification_service_title">ControlX2 正在运行</string>
     <string name="notification_service_text">点按打开 ControlX2</string>
     <string name="notification_service_channel">后台服务</string>

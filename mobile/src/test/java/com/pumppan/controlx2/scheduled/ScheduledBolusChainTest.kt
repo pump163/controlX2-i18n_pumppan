@@ -135,8 +135,10 @@ class ScheduledBolusChainTest {
         assertEquals(ScheduledBolusChain.State.SENDING, chain.state)
 
         // 发送前先登记 bolusId（R22：先登记，防止报文先于本地状态）
-        chain = ScheduledBolusChain.registerPermission(chain, 8801)
+        chain = ScheduledBolusChain.registerPermission(chain, 8801, now = 620_000L)
         assertTrue(chain.pendingBolusIds.contains(8801))
+        // 宽限期锚点是「本机交出 -98」的时刻，不是到点时刻。
+        assertEquals(620_000L, chain.currentRun?.sentAtMillis)
 
         // 泵确认开始 → ACTIVE，锚点为开始时刻
         chain = ScheduledBolusChain.onStartObservation(chain, started(8801, 700_000L))

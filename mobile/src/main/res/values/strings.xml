@@ -1615,6 +1615,7 @@
     <string name="scheduled_abort_pump_aborted">Pump stopped this bolus</string>
     <string name="scheduled_abort_send_failed">Send was rejected</string>
     <string name="scheduled_abort_send_unknown">No start evidence after send</string>
+    <string name="scheduled_abort_grace_expired">No start within grace period; dose cancelled</string>
     <string name="notification_service_title">ControlX2 is running</string>
     <string name="notification_service_text">Tap to open ControlX2</string>
     <string name="notification_service_channel">Background service</string>

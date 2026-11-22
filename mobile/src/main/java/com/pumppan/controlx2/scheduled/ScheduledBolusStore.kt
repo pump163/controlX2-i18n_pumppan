@@ -57,6 +57,7 @@ object ScheduledBolusStore {
                     .put("delay", run.link.delayAfterPreviousMs)
                     .apply { run.link.absoluteAtMillis?.let { put("absoluteAt", it) } }
                     .put("startedAt", run.startedAtMillis ?: -1L)
+                    .put("sentAt", run.sentAtMillis ?: -1L)
                     .put("bolusId", run.bolusId ?: 0)
                     .put("delivered", run.deliveredMilliunits ?: -1L)
                     .put("terminal", run.terminalStatusId ?: -1))
@@ -106,6 +107,7 @@ object ScheduledBolusStore {
             ScheduledBolusChain.LinkRun(
                 link = link,
                 startedAtMillis = obj.optLong("startedAt", -1L).takeIf { it > 0 },
+                sentAtMillis = obj.optLong("sentAt", -1L).takeIf { it > 0 },
                 bolusId = obj.optInt("bolusId", 0).takeIf { it > 0 },
                 deliveredMilliunits = obj.optLong("delivered", -1L).takeIf { it > 0 },
                 terminalStatusId = obj.optInt("terminal", -1).takeIf { it >= 0 },

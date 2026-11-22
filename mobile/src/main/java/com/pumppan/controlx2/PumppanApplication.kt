@@ -68,19 +68,27 @@ class PumppanApplication : Application() {
         // 定时大剂量：到点发送的唯一执行器。放在 Application 而不是 Composable，
         // 这样闹钟唤醒进程（Activity 未创建）时也能走同一套 preflight + -94/-98。
         val bus = MessageBusFactory.createMessageBus(this)
+        val sendPumpCommands: (SendType, List<Message>) -> Unit = { type, msgs ->
+            if (msgs.isNotEmpty()) {
+                bus.sendMessage(
+                    "${MessagePaths.PREFIX_TO_PUMP}${type.slug}",
+                    PumpMessageSerializer.toBulkBytes(msgs),
+                    MessageBusSender.MOBILE_UI,
+                )
+            }
+        }
+        // 宽限期结束撤销本笔；即使 pumpConnected 已变 false 也要把取消指令交出去，
+        // 让重连后的服务端按 bolusId 处理，而不是把「已发出」的笔留在泵上。
+        ScheduledBolusRuntime.installCancelAction { bolusId ->
+            ScheduledBolusSender.cancelBolus(sendPumpCommands, bolusId)
+        }
         ScheduledBolusRuntime.installSender(scheduledScope) { doseMilliunits ->
             if (dataStore.pumpConnected.value != true) {
-                ScheduledBolusSender.SendResult.Failed(com.jwoglom.controlx2.R.string.scheduled_preflight_link)
+                ScheduledBolusSender.SendResult.Failed(
+                    com.jwoglom.controlx2.R.string.scheduled_preflight_link,
+                    retryable = true,
+                )
             } else {
-                val sendPumpCommands: (SendType, List<Message>) -> Unit = { type, msgs ->
-                    if (msgs.isNotEmpty()) {
-                        bus.sendMessage(
-                            "${MessagePaths.PREFIX_TO_PUMP}${type.slug}",
-                            PumpMessageSerializer.toBulkBytes(msgs),
-                            MessageBusSender.MOBILE_UI,
-                        )
-                    }
-                }
                 val sendMessage: (String, ByteArray) -> Unit = { path, bytes ->
                     bus.sendMessage(path, bytes, MessageBusSender.MOBILE_UI)
                 }

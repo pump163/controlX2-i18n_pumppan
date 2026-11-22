@@ -74,6 +74,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import com.pumppan.controlx2.bolus.LastBolusReminder
 import com.jwoglom.pumpx2.pump.messages.Message
 
 /**
@@ -299,6 +300,9 @@ fun ScheduledBolusTab(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
+            LastBolusReminder(modifier = Modifier.padding(top = 8.dp))
+        }
+        item {
             Text(
                 text = stringResource(R.string.scheduled_tab_hint),
                 fontSize = 12.sp,
@@ -520,8 +524,11 @@ fun ScheduledBolusTab(
                     item { IssueList(issues, limits) }
                 }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { goNext() }) { Text(stringResource(R.string.scheduled_next)) }
+                    Button(
+                        onClick = { goNext() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.scheduled_next))
                     }
                 }
             }
@@ -1098,6 +1105,7 @@ private fun abortLabel(reason: ScheduledBolusChain.AbortReason): String = string
         ScheduledBolusChain.AbortReason.PUMP_ABORTED -> R.string.scheduled_abort_pump_aborted
         ScheduledBolusChain.AbortReason.SEND_FAILED -> R.string.scheduled_abort_send_failed
         ScheduledBolusChain.AbortReason.SEND_UNKNOWN -> R.string.scheduled_abort_send_unknown
+        ScheduledBolusChain.AbortReason.GRACE_EXPIRED -> R.string.scheduled_abort_grace_expired
         ScheduledBolusChain.AbortReason.FEATURE_DISABLED -> R.string.scheduled_abort_feature_disabled
         ScheduledBolusChain.AbortReason.CROSSES_MIDNIGHT -> R.string.scheduled_abort_crosses_midnight
         ScheduledBolusChain.AbortReason.PREFLIGHT_FAILED -> R.string.scheduled_abort_preflight_failed

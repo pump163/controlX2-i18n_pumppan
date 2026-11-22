@@ -25,8 +25,8 @@ data class ScheduledBolusConfig(
     val maxBgAgeMs: Long = DEFAULT_MAX_BG_AGE_MS,
     /** 到点后仍未二次确认的放弃时限（R13）；超时即整链作废。 */
     val confirmTimeoutMs: Long = DEFAULT_CONFIRM_TIMEOUT_MS,
-    /** 到点断连宽限；R14 固定 0，连不上即作废。 */
-    val reconnectGraceMs: Long = 0L,
+    /** 到点后等待重连/开始证据的宽限；宽限内不判死，宽限结束仍无证据才撤销本笔。 */
+    val reconnectGraceMs: Long = DEFAULT_RECONNECT_GRACE_MS,
     /**
      * 相邻两笔的最小间隔（从上一笔**开始证据**算起）。防止把两笔排得太近。
      * 初始值 5 分钟，属待实测校准的可配项。
@@ -49,6 +49,7 @@ data class ScheduledBolusConfig(
         advanceNoticeMs = advanceNoticeMs.coerceIn(0L, advanceNoticeMaxMs),
         confirmTimeoutMs = confirmTimeoutMs.coerceAtLeast(0L),
         linkLossAbortMs = linkLossAbortMs.coerceAtLeast(0L),
+        reconnectGraceMs = reconnectGraceMs.coerceAtLeast(0L),
         minLinkIntervalMs = minLinkIntervalMs.coerceAtLeast(1L),
         maxLinkIntervalMs = maxLinkIntervalMs.coerceAtLeast(minLinkIntervalMs.coerceAtLeast(1L)),
         minChainLinks = minChainLinks.coerceIn(1, maxChainCount.coerceAtLeast(1)),
@@ -59,6 +60,8 @@ data class ScheduledBolusConfig(
         const val DEFAULT_MAX_CHAIN_COUNT = 3
         const val DEFAULT_MAX_PRESET_COUNT = 6
         const val DEFAULT_LINK_LOSS_ABORT_MS = 120_000L
+        /** 用户 2026-11-22 现场口径：到点后给 5 分钟宽限，期间重连并认领已发出的本笔。 */
+        const val DEFAULT_RECONNECT_GRACE_MS = 300_000L
         const val DEFAULT_ADVANCE_NOTICE_MS = 120_000L
         const val DEFAULT_ADVANCE_NOTICE_MAX_MS = 300_000L
         const val DEFAULT_MAX_BG_AGE_MS = 600_000L
@@ -80,6 +83,7 @@ data class ScheduledBolusConfig(
                     maxChainCount = PumppanPrefs.scheduledMaxChainCount(context) ?: base.maxChainCount,
                     maxPresetCount = PumppanPrefs.scheduledMaxPresetCount(context) ?: base.maxPresetCount,
                     linkLossAbortMs = PumppanPrefs.scheduledLinkLossAbortMs(context) ?: base.linkLossAbortMs,
+                    reconnectGraceMs = PumppanPrefs.scheduledReconnectGraceMs(context) ?: base.reconnectGraceMs,
                     advanceNoticeMs = PumppanPrefs.scheduledAdvanceNoticeMs(context) ?: base.advanceNoticeMs,
                     maxBgAgeMs = PumppanPrefs.scheduledMaxBgAgeMs(context) ?: base.maxBgAgeMs,
                     confirmTimeoutMs = PumppanPrefs.scheduledConfirmTimeoutMs(context) ?: base.confirmTimeoutMs,
@@ -102,7 +106,7 @@ data class ScheduledBolusConfig(
                 advanceNoticeMaxMs = limits.optLong("scheduledAdvanceNoticeMaxMs", DEFAULT_ADVANCE_NOTICE_MAX_MS),
                 maxBgAgeMs = limits.optLong("scheduledMaxBgAgeMs", DEFAULT_MAX_BG_AGE_MS),
                 confirmTimeoutMs = limits.optLong("scheduledConfirmTimeoutMs", DEFAULT_CONFIRM_TIMEOUT_MS),
-                reconnectGraceMs = limits.optLong("scheduledReconnectGraceMs", 0L),
+                reconnectGraceMs = limits.optLong("scheduledReconnectGraceMs", DEFAULT_RECONNECT_GRACE_MS),
                 minLinkIntervalMs = limits.optLong("scheduledMinLinkIntervalMs", DEFAULT_MIN_LINK_INTERVAL_MS),
                 maxLinkIntervalMs = limits.optLong("scheduledMaxLinkIntervalMs", DEFAULT_MAX_LINK_INTERVAL_MS),
                 minChainLinks = limits.optInt("scheduledMinChainLinks", DEFAULT_MIN_CHAIN_LINKS),

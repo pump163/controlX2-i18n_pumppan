@@ -11,6 +11,7 @@ import com.jwoglom.controlx2.shared.PumpMessageSerializer
 import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.request.control.BolusPermissionRequest
+import com.jwoglom.pumpx2.pump.messages.request.control.CancelBolusRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ExtendedBolusStatusRequest
@@ -39,7 +40,11 @@ object ScheduledBolusSender {
 
     sealed interface SendResult {
         data class Sent(val bolusId: Int) : SendResult
-        data class Failed(val reasonRes: Int) : SendResult
+        /**
+         * @param retryable 仅表示「本次没有交出 -98」的链路/权限失败，可在宽限期内重试；
+         *   一旦 `-98` 已交出，绝不重试，防止重复给药。
+         */
+        data class Failed(val reasonRes: Int, val retryable: Boolean = false) : SendResult
     }
 
     private const val PERMISSION_POLL_MS = 200L
@@ -99,6 +104,18 @@ object ScheduledBolusSender {
     }
 
     /**
+     * 宽限结束仍未拿到开始证据时撤销这笔已交出的 `-98`。
+     * 只发一次取消请求，不等待回执；结果由既有的 `CancelBolusResponse` 链路自行处理。
+     */
+    fun cancelBolus(
+        sendPumpCommands: (SendType, List<Message>) -> Unit,
+        bolusId: Int,
+    ) {
+        if (bolusId <= 0) return
+        sendPumpCommands(SendType.BUST_CACHE, listOf(CancelBolusRequest(bolusId)))
+    }
+
+    /**
      * 到点自动路径：先做执行前置检查，再发当前一笔。
      *
      * 自动模式没有「继续 / 终止」交互，因此链路不新鲜、泵上已有另一笔、
@@ -113,7 +130,7 @@ object ScheduledBolusSender {
     ): SendResult {
         val pf = preflight(context, dataStore, sendPumpCommands)
         return when {
-            !pf.linkFresh -> SendResult.Failed(R.string.scheduled_preflight_link)
+            !pf.linkFresh -> SendResult.Failed(R.string.scheduled_preflight_link, retryable = true)
             pf.foreignBolus -> SendResult.Failed(R.string.scheduled_preflight_foreign)
             pf.extendedActive -> SendResult.Failed(R.string.scheduled_preflight_extended)
             pf.extendedUnknown -> SendResult.Failed(R.string.scheduled_preflight_extended_unknown)
@@ -149,7 +166,7 @@ object ScheduledBolusSender {
 
         val permission = granted
         if (permission == null || !permission.isPermissionGranted || permission.bolusId <= 0) {
-            return SendResult.Failed(R.string.bolus_v2_send_permission_failed)
+            return SendResult.Failed(R.string.bolus_v2_send_permission_failed, retryable = true)
         }
 
         // 普通大剂量：FOOD2 掩码沿用既有行为；carbs/bg/iob 一律 0，不在泵上留医疗记录。

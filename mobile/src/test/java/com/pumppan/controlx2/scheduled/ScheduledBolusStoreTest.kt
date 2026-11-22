@@ -28,7 +28,9 @@ class ScheduledBolusStoreTest {
             ),
         )
         var snapshot = ScheduledBolusChain.start("c1", plan.resolvedLinks(), 1_000L, config())
-        snapshot = snapshot.copy(pendingBolusIds = setOf(8801, 8802))
+        val runs = snapshot.runs.toMutableList()
+        runs[0] = runs[0].copy(bolusId = 8801, sentAtMillis = 61_000L)
+        snapshot = snapshot.copy(runs = runs, pendingBolusIds = setOf(8801, 8802))
 
         ScheduledBolusStore.save(context, plan, snapshot)
         val loaded = ScheduledBolusStore.load(context)!!
@@ -38,6 +40,8 @@ class ScheduledBolusStoreTest {
         assertEquals(2, loaded.plan.links.size)
         assertEquals(5_000L, loaded.plan.links[1].absoluteAtMillis)
         assertEquals(setOf(8801, 8802), loaded.snapshot.pendingBolusIds)
+        // sentAt 必须跨进程保留：否则重连后宽限期会从错误的锚点重算。
+        assertEquals(61_000L, loaded.snapshot.runs[0].sentAtMillis)
         assertEquals(ScheduledBolusChain.State.COUNTING, loaded.snapshot.state)
         assertEquals(snapshot.dueAtMillis, loaded.snapshot.dueAtMillis)
     }
