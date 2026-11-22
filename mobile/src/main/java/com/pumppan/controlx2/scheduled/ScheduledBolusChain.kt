@@ -102,6 +102,16 @@ object ScheduledBolusChain {
         val pendingBolusIds: Set<Int> = emptySet(),
         /** 链外但已知属于本链历史的 bolusId（首笔）——它的重复回放不算外来大剂量。 */
         val knownBolusIds: Set<Int> = emptySet(),
+        /**
+         * 首笔本机交出 `-98` 的时刻。只随链持久化，不依赖内存流水；
+         * 进程重启后「执行列表 · 已发出」仍能显示真实首笔时刻，而不是被推进后的 anchor。
+         */
+        val firstSentAtMillis: Long? = null,
+        /**
+         * 首笔泵侧开始证据的时刻。用于「第 1 笔 · 已开始」；
+         * 必须在首笔的 [onStartObservation] 里写入，否则重启后只能退回首笔发出时刻。
+         */
+        val firstStartedAtMillis: Long? = null,
         val lastNotifiedAtMillis: Long? = null,
         val abortReason: AbortReason? = null,
         /** 倒数期间是否改过剂量；R23 免确认仅对「未改」生效。 */
@@ -139,6 +149,10 @@ object ScheduledBolusChain {
         now: Long = anchorAtMillis,
         /** 首笔自己的 bolusId：泵会回放它，登记后不会被当作外来大剂量。 */
         firstBolusId: Int? = null,
+        /** 首笔本机交出 `-98` 的时刻；与 [anchorAtMillis]（开始证据）分开保存。 */
+        firstSentAtMillis: Long? = null,
+        /** 首笔泵侧开始证据的时刻；只在已有开始证据时传入，不要拿发送时刻冒充。 */
+        firstStartedAtMillis: Long? = null,
         requireConfirmation: Boolean = false,
     ): Snapshot {
         require(links.isNotEmpty()) { "链至少需要 1 笔后续预约" }
@@ -156,6 +170,8 @@ object ScheduledBolusChain {
             dueAtMillis = anchorAtMillis + first.delayAfterPreviousMs,
             lastNotifiedAtMillis = null,
             knownBolusIds = firstBolusId?.let { setOf(it) } ?: emptySet(),
+            firstSentAtMillis = firstSentAtMillis,
+            firstStartedAtMillis = firstStartedAtMillis,
             requireConfirmation = requireConfirmation,
         )
     }
@@ -271,7 +287,11 @@ object ScheduledBolusChain {
         val bolusId = observation.bolusId
         if (bolusId <= 0) return snapshot
         // 首笔（不在 runs 里）的重复回放：已知、不是外来笔。
-        if (bolusId in snapshot.knownBolusIds) return snapshot
+        // 但第一次看到它进入「开始」时必须留下时刻，否则进程重启后 UI 只能退回到已推进的 anchor。
+        if (bolusId in snapshot.knownBolusIds) {
+            if (snapshot.firstStartedAtMillis != null) return snapshot
+            return snapshot.copy(firstStartedAtMillis = observation.observedAtMillis)
+        }
 
         if (bolusId in snapshot.pendingBolusIds) {
             val run = snapshot.currentRun ?: return snapshot

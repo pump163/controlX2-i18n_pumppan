@@ -27,10 +27,22 @@ class ScheduledBolusStoreTest {
                 ScheduledBolusChain.Link(2_000L, 60 * 60 * 1000L, absoluteAtMillis = 5_000L),
             ),
         )
-        var snapshot = ScheduledBolusChain.start("c1", plan.resolvedLinks(), 1_000L, config())
+        var snapshot = ScheduledBolusChain.start(
+            chainId = "c1",
+            links = plan.resolvedLinks(),
+            anchorAtMillis = 1_000L,
+            config = config(),
+            firstBolusId = 8800,
+            firstSentAtMillis = 900L,
+        )
         val runs = snapshot.runs.toMutableList()
         runs[0] = runs[0].copy(bolusId = 8801, sentAtMillis = 61_000L)
-        snapshot = snapshot.copy(runs = runs, pendingBolusIds = setOf(8801, 8802))
+        snapshot = snapshot.copy(
+            runs = runs,
+            pendingBolusIds = setOf(8801, 8802),
+            knownBolusIds = setOf(8800),
+            firstStartedAtMillis = 1_500L,
+        )
 
         ScheduledBolusStore.save(context, plan, snapshot)
         val loaded = ScheduledBolusStore.load(context)!!
@@ -40,6 +52,10 @@ class ScheduledBolusStoreTest {
         assertEquals(2, loaded.plan.links.size)
         assertEquals(5_000L, loaded.plan.links[1].absoluteAtMillis)
         assertEquals(setOf(8801, 8802), loaded.snapshot.pendingBolusIds)
+        // 首笔身份与两个时刻必须跨进程保留，否则重启后 UI 只能退回 anchor。
+        assertEquals(setOf(8800), loaded.snapshot.knownBolusIds)
+        assertEquals(900L, loaded.snapshot.firstSentAtMillis)
+        assertEquals(1_500L, loaded.snapshot.firstStartedAtMillis)
         // sentAt 必须跨进程保留：否则重连后宽限期会从错误的锚点重算。
         assertEquals(61_000L, loaded.snapshot.runs[0].sentAtMillis)
         assertEquals(ScheduledBolusChain.State.COUNTING, loaded.snapshot.state)

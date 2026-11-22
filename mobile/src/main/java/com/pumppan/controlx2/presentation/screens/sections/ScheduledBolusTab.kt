@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -45,6 +46,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +56,7 @@ import com.jwoglom.controlx2.LocalDataStore
 import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.controlx2.shared.enums.GlucoseUnit
 import com.jwoglom.controlx2.shared.util.GlucoseConverter
+import com.pumppan.controlx2.bolus.BolusBottomBar
 import com.pumppan.controlx2.bolus.BolusDeliveryEvidence
 import com.pumppan.controlx2.bolus.bolusDeliveryEvidence
 import com.pumppan.controlx2.bolus.state.BolusLimits
@@ -367,10 +371,58 @@ fun ScheduledBolusTab(
     // 到点发送统一由 ScheduledBolusRuntime 的进程级发送器执行（Application 注册），
     // UI 只负责确认 / 取消，不再自己判断到点或调用 sendBolus。
 
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    /** 底栏「清除」：一键清空表单与校验/确认残留，不动已保存的预设。 */
+    fun clearForm() {
+        for (i in doses.indices) doses[i] = ""
+        for (i in intervals.indices) intervals[i] = ""
+        for (i in times.indices) times[i] = ""
+        confirming = false
+        confirmPlan = null
+        issues = emptyList()
+        preflight = null
+        fatalText = null
+        pendingApply = null
+        askExtendedUnknown = false
+        waitingLinkRemaining = null
+        toastText = null
+    }
+
+    /** 底栏「＋」：把当前表单（第 2 或第 3 行）存为一条新预设。 */
+    fun addPresetFromForm() {
+        if (presets.size >= config.maxPresetCount) {
+            toastText = context.getString(R.string.scheduled_preset_full, config.maxPresetCount)
+            return
+        }
+        val preset = currentPresetFromForm()
+        if (preset == null) {
+            toastText = context.getString(R.string.scheduled_preset_need_values)
+            return
+        }
+        ScheduledPresetsStore.append(context, preset)
+        reloadPresets(presets, context, config)
+        toastText = context.getString(R.string.bolus_v2_preset_added)
+    }
+
+    /** 执行中取消：先让入口代际失效，再落盘终止，避免旧协程在取消后继续发首笔。 */
+    fun cancelActiveRun() {
+        executionToken++
+        executing = false
+        waitingLinkRemaining = null
+        askExtendedUnknown = false
+        ScheduledBolusRuntime.cancel(context)
+        snapshot = ScheduledBolusRuntime.currentSnapshot()
+    }
+
+    val terminalNow = snapshot?.isTerminal == true
+    val activeNow = snapshot != null && !terminalNow
+    val confirmNow = confirming && confirmPlan != null
+
+    // 内容区可滚动，操作栏固定在底部（与「大剂量」页同一套底栏样式）。
+    Column(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
         item {
             LastBolusReminder(modifier = Modifier.padding(top = 8.dp))
         }
@@ -384,7 +436,8 @@ fun ScheduledBolusTab(
         }
 
         // ---- 预约槽（短按套用，长按/管理进弹层）；执行中隐藏，避免改了表单却不影响已 arm 的链 ----
-        if (snapshot == null) item {
+        // 没有预设时整块不渲染：新增入口已移到下方操作栏中间的「＋」，这里只展示已有预设。
+        if (snapshot == null && presets.isNotEmpty()) item {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -401,13 +454,6 @@ fun ScheduledBolusTab(
                             }
                         },
                         onLongClick = { sheetSlot = index },
-                    )
-                }
-                if (presets.size < config.maxPresetCount) {
-                    SlotChip(
-                        label = stringResource(R.string.scheduled_preset_add),
-                        onClick = { sheetSlot = -1 },
-                        onLongClick = null,
                     )
                 }
             }
@@ -519,12 +565,11 @@ fun ScheduledBolusTab(
                 return context.getString(R.string.scheduled_row_due_at, clockText(at))
             }
 
-            // 首笔的「已开始」时刻只认流水里记下的实际发出时刻。
-            // 不能用 anchorAtMillis：确认第 2 笔时链会把 anchor 推进到确认时刻，
-            // 第 1 行就会从 23:16 跳成 23:26（真机 23:27 复现）。
+            // 首笔的「已开始」时刻优先取链里持久化的值：进程重启会清空内存流水，
+            // 只靠 ledger 会退回 anchorAtMillis（它已被后一笔推进，显示成错误时间）。
             BolusLedger.version.value
-            val firstStartedAt = snap?.knownBolusIds?.firstOrNull()
-                ?.let { BolusLedger.entry(it)?.startedAtMillis }
+            val firstStartedAt = snap?.firstStartedAtMillis
+                ?: snap?.knownBolusIds?.firstOrNull()?.let { BolusLedger.entry(it)?.startedAtMillis }
             val firstHint: String? = when {
                 snap == null -> null
                 // 首笔等待链路期间不能显示「预计 点击时刻」，那只是参考值。
@@ -534,7 +579,7 @@ fun ScheduledBolusTab(
                     context.getString(R.string.scheduled_row_planned_at, clockText(snap.dueAtMillis))
                 else -> context.getString(
                     R.string.scheduled_row_started_at,
-                    clockText(firstStartedAt ?: snap.anchorAtMillis),
+                    clockText(firstStartedAt ?: snap.firstSentAtMillis ?: snap.anchorAtMillis),
                 )
             }
 
@@ -598,14 +643,6 @@ fun ScheduledBolusTab(
                 if (issues.isNotEmpty()) {
                     item { IssueList(issues, limits) }
                 }
-                item {
-                    Button(
-                        onClick = { goNext() },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.scheduled_next))
-                    }
-                }
             }
         }
 
@@ -633,14 +670,6 @@ fun ScheduledBolusTab(
                             modifier = Modifier.weight(0.3f),
                         )
                         Text(uText(point.doseMilliunits) + " U", modifier = Modifier.weight(0.25f))
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { confirming = false }) {
-                        Text(stringResource(R.string.scheduled_back))
-                    }
-                    Button(onClick = { startExecution(false) }, enabled = !executing) {
-                        Text(stringResource(R.string.scheduled_run))
                     }
                 }
                 waitingLinkRemaining?.let { seconds ->
@@ -734,9 +763,13 @@ fun ScheduledBolusTab(
                             BolusDeliveryEvidence.FAILED -> context.getString(R.string.scheduled_row_failed)
                             BolusDeliveryEvidence.SENT -> context.getString(
                                 R.string.scheduled_row_sent_at,
-                                // 已发出：用流水里这笔记下的实际发出时刻；
-                                // 退回到 anchorAtMillis（IDLE 未发出时不展示「已开始」）。
-                                clockOf(firstEntry?.startedAtMillis ?: snapNow.anchorAtMillis),
+                                // 已发出：优先链里持久化的首笔发出时刻（跨进程有效）；
+                                // 再退回流水 / anchor。不能只用 anchor：它会被后一笔推进。
+                                clockOf(
+                                    snapNow.firstSentAtMillis
+                                        ?: firstEntry?.startedAtMillis
+                                        ?: snapNow.anchorAtMillis,
+                                ),
                             )
                             BolusDeliveryEvidence.NONE ->
                                 if (snapNow.state == ScheduledBolusChain.State.IDLE) context.getString(
@@ -899,19 +932,80 @@ fun ScheduledBolusTab(
                         ) { Text(stringResource(R.string.scheduled_confirm_twice)) }
                         else -> Unit
                     }
-                    OutlinedButton(onClick = { ScheduledBolusRuntime.cancel(context) }) {
-                        Text(stringResource(R.string.scheduled_ui_cancel))
-                    }
                 } else {
-                    // 已终止（完成 / 中止）后必须留一个出口，否则「下一步」不渲染，
-                    // 用户会锁在终止态无法新建计划（真机 23:29 复现）。
-                    OutlinedButton(onClick = {
+                    // 终止后由固定底栏提供唯一出口「完成」，这里不再重复放按钮。
+                }
+            }
+        }
+        }
+
+        // ---- 固定操作栏：编辑 [清除 / ＋ / 下一步]；确认 [取消 / ＋ / 执行] ----
+        BolusBottomBar {
+            when {
+                terminalNow -> Button(
+                    onClick = {
                         ScheduledBolusRuntime.dismiss(context)
                         issues = emptyList()
                         fatalText = null
                         snapshot = ScheduledBolusRuntime.currentSnapshot()
-                    }) {
-                        Text(stringResource(R.string.scheduled_ui_dismiss))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.scheduled_ui_dismiss))
+                }
+
+                else -> Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            when {
+                                activeNow -> cancelActiveRun()
+                                confirmNow -> {
+                                    confirming = false
+                                    confirmPlan = null
+                                    issues = emptyList()
+                                }
+                                executing -> cancelActiveRun()
+                                else -> clearForm()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            stringResource(
+                                when {
+                                    activeNow -> R.string.scheduled_ui_cancel
+                                    confirmNow -> R.string.scheduled_ui_cancel_short
+                                    executing -> R.string.scheduled_ui_cancel
+                                    else -> R.string.scheduled_ui_clear
+                                },
+                            ),
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { addPresetFromForm() },
+                        enabled = snapshot == null && !executing,
+                        modifier = Modifier.semantics {
+                            contentDescription = context.getString(R.string.scheduled_preset_add_action)
+                        },
+                    ) {
+                        Text("+", style = MaterialTheme.typography.titleLarge)
+                    }
+                    Button(
+                        onClick = {
+                            if (confirmNow) startExecution(false) else goNext()
+                        },
+                        enabled = !executing,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            stringResource(
+                                if (confirmNow) R.string.scheduled_run else R.string.scheduled_next,
+                            ),
+                        )
                     }
                 }
             }

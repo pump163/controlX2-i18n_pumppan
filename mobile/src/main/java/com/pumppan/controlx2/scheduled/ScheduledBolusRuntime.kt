@@ -177,6 +177,7 @@ object ScheduledBolusRuntime {
                 config = config,
                 now = sentAtMillis,
                 firstBolusId = firstBolusId,
+                firstSentAtMillis = sentAtMillis,
                 requireConfirmation = requireConfirmation,
             )
             val nextMidnight = java.time.Instant.ofEpochMilli(sentAtMillis)
@@ -632,6 +633,7 @@ object ScheduledBolusRuntime {
                         // 首笔自己的 bolusId 也登记：泵会回放这一笔的状态，
                         // 不登记就会被后续重复报文当成「外来大剂量」。
                         firstBolusId = observation.bolusId,
+                        firstStartedAtMillis = observation.observedAtMillis,
                         requireConfirmation = !PumppanPrefs.scheduledAutoSend(context),
                     )
                     snapshotValue = started

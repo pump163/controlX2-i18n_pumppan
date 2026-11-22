@@ -1528,6 +1528,10 @@
     <string name="scheduled_ui_save">保存预约</string>
     <string name="scheduled_ui_saved">预约已保存</string>
     <string name="scheduled_ui_cancel">取消预约</string>
+    <string name="scheduled_ui_cancel_short">取消</string>
+    <string name="scheduled_ui_clear">清除</string>
+    <string name="scheduled_preset_add_action">增加预设</string>
+    <string name="scheduled_preset_full">预设已满，最多 %1$d 条</string>
     <string name="scheduled_ui_dismiss">完成</string>
     <string name="scheduled_ui_none">当前没有预约。</string>
     <string name="scheduled_ui_state">状态 %1$s，已完成 %2$d / %3$d 笔</string>

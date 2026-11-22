@@ -73,6 +73,9 @@ object ScheduledBolusStore {
             .put("dueAt", snapshot.dueAtMillis)
             .apply { snapshot.confirmDeadlineAtMillis?.let { put("confirmDeadlineAt", it) } }
             .put("pending", JSONArray().apply { snapshot.pendingBolusIds.forEach { put(it) } })
+            .put("known", JSONArray().apply { snapshot.knownBolusIds.forEach { put(it) } })
+            .apply { snapshot.firstSentAtMillis?.let { put("firstSentAt", it) } }
+            .apply { snapshot.firstStartedAtMillis?.let { put("firstStartedAt", it) } }
             .apply { snapshot.lastNotifiedAtMillis?.let { put("lastNotifiedAt", it) } }
             .apply { snapshot.abortReason?.let { put("abortReason", it.name) } }
             .put("doseEdited", snapshot.doseEdited)
@@ -118,6 +121,11 @@ object ScheduledBolusStore {
         chainJson.optJSONArray("pending")?.let { arr ->
             for (i in 0 until arr.length()) pending += arr.getInt(i)
         }
+        // v1 的链 JSON 没有 known；旧记录读回空集，不阻断升级。
+        val known = mutableSetOf<Int>()
+        chainJson.optJSONArray("known")?.let { arr ->
+            for (i in 0 until arr.length()) known += arr.getInt(i)
+        }
 
         val snapshot = ScheduledBolusChain.Snapshot(
             chainId = chainJson.getString("chainId"),
@@ -128,6 +136,9 @@ object ScheduledBolusStore {
             dueAtMillis = chainJson.getLong("dueAt"),
             confirmDeadlineAtMillis = chainJson.optLong("confirmDeadlineAt", -1L).takeIf { it > 0 },
             pendingBolusIds = pending,
+            knownBolusIds = known,
+            firstSentAtMillis = chainJson.optLong("firstSentAt", -1L).takeIf { it > 0 },
+            firstStartedAtMillis = chainJson.optLong("firstStartedAt", -1L).takeIf { it > 0 },
             lastNotifiedAtMillis = chainJson.optLong("lastNotifiedAt", -1L).takeIf { it > 0 },
             abortReason = chainJson.optString("abortReason").takeIf { it.isNotEmpty() }
                 ?.let { runCatching { ScheduledBolusChain.AbortReason.valueOf(it) }.getOrNull() },

@@ -127,6 +127,8 @@ class ScheduledBolusChainTest {
         val after = ScheduledBolusChain.onStartObservation(chain, started(6939, 20_000L))
         assertEquals(ScheduledBolusChain.State.COUNTING, after.state)
         assertNull(after.abortReason)
+        // 首笔回放要留下真实开始时刻；否则进程重启后 UI 会退回到已推进的 anchor。
+        assertEquals(20_000L, after.firstStartedAtMillis)
     }
 
     @Test

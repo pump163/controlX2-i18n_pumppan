@@ -1535,6 +1535,10 @@
     <string name="scheduled_ui_save">Save appointment</string>
     <string name="scheduled_ui_saved">Appointment saved</string>
     <string name="scheduled_ui_cancel">Cancel appointment</string>
+    <string name="scheduled_ui_cancel_short">Cancel</string>
+    <string name="scheduled_ui_clear">Clear</string>
+    <string name="scheduled_preset_add_action">Add preset</string>
+    <string name="scheduled_preset_full">Preset limit reached (max %1$d)</string>
     <string name="scheduled_ui_dismiss">Done</string>
     <string name="scheduled_ui_none">No appointment saved.</string>
     <string name="scheduled_ui_state">State %1$s, %2$d of %3$d done</string>
