@@ -1,6 +1,6 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-21**（Phase 0：G7/`model!!`/型号覆盖清除均已提交；方案审读与两份证据文档）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-22**（定时链 5 分钟宽限 + 撤销；向导/定时顶部上次大剂量；定时“下一步”全宽）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
 > 当前 HEAD：以 `git log -1` 为准（本批代码提交 `4bb1b4f2`，文档见最新提交）。**已推送** `i18n-origin/pumppan`。
 > **提交范围（2026-11-12 晚）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。
@@ -8,7 +8,20 @@
 >
 > **2026-11-21 交接**：先读下面「2026-11-21 Phase 0」；再读「2026-11-21 双波按腿收尾」；11-13~11-20 的已拍板/已实现/半成品查 `docs/决策台账.md`。
 
-## 2026-11-21 Phase 0（最新，先读）
+## 2026-11-22 定时链宽限与撤销（最新，先读）
+
+**一句话**：定时第二笔在断连恢复后实际输注成功，但旧链路在 `due + 120s` 就判死。现改为从“本机交出 `-98`”起算 5 分钟宽限；宽限内无 bolusId 时按 30s 重试 preflight，宽限结束仍无开始证据才发 `CancelBolusRequest(bolusId)` 撤销本笔并报 `GRACE_EXPIRED`。
+
+**实现要点**
+- `ScheduledBolusChain.LinkRun.sentAtMillis`：本机交出 `-98` 的锚点，随链 JSON 持久化；`registerPermission` 同时登记 bolusId 与 sentAt。
+- `ScheduledBolusRuntime.tick()`：`SENDING` 的截止时刻 = `sentAtMillis ?: dueAtMillis` + `reconnectGraceMs`，且发送协程在飞时不判死。
+- `ScheduledBolusRuntime.dispatchDue()`：只有“尚未交出 `-98`”的 `scheduled_preflight_link` / 权限失败可重试；已登记 bolusId 或已交出 `-98` 后绝不重发。
+- `PumppanApplication` 注册独立的取消动作；`ScheduledBolusSender.cancelBolus()` 走与大剂量页相同的 `SendType.BUST_CACHE + CancelBolusRequest`。
+- 配置：`scheduledReconnectGraceMs` 默认 300000，JSON 与 `PumppanPrefs` 均可覆盖；旧 `scheduledLinkLossAbortMs` 保留但不再作为 `SENDING` 的判死阈值。
+- UI：向导、定时标签页顶部加 `LastBolusReminder`；定时“下一步”改为 `fillMaxWidth()`，与大剂量/向导一致。
+- 回归：定向 `ScheduledBolusChainTest`/`ScheduledBolusStoreTest` 与全量 `:mobile:testReleaseUnitTest` 通过；release mobile+wear 构建通过。真机 `4c49b224` 已验证：向导/定时顶部显示“最后一次 6.00 U 大剂量于 12:11”，定时“下一步”全宽。
+
+## 2026-11-21 Phase 0（先读）
 
 **一句话**：外部“挑刺”方案已审读并按判断开工。G7 与 `model!!` 已修、测试、提交并推 Gitee；型号覆盖一键清除已编译、真机验证、提交 `4bb1b4f2`。G2/G3 的大改仍后移，安全闸门仍最后。
 
