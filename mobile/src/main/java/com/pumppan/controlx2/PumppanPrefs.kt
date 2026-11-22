@@ -34,6 +34,9 @@ internal object PumppanPrefs {
     private const val KEY_SCHEDULED_PRESETS_JSON = "pumppan-scheduled-presets-json"
     /** 执行前置检查：最近一条成功报文的最大年龄（容忍度）。 */
     private const val KEY_SCHEDULED_LINK_FRESH_MS = "pumppan-scheduled-link-fresh-ms"
+    /** 首笔点击「执行」后等待链路就绪的上限与轮询间隔。 */
+    private const val KEY_SCHEDULED_FIRST_LINK_WAIT_MS = "pumppan-scheduled-first-link-wait-ms"
+    private const val KEY_SCHEDULED_LINK_WAIT_POLL_MS = "pumppan-scheduled-link-wait-poll-ms"
     /** 泵侧安全上限缓存：只在 App 启动与进入安全限制页时刷新。 */
     private const val KEY_PUMP_MAX_BOLUS_MILLIUNITS = "pumppan-pump-max-bolus-milliunits"
     private const val KEY_PUMP_MAX_BASAL_MILLIUNITS = "pumppan-pump-max-basal-milliunits"
@@ -222,6 +225,32 @@ internal object PumppanPrefs {
 
     fun setScheduledLinkFreshMs(context: Context, ms: Long) =
         prefs(context).edit().putLong(KEY_SCHEDULED_LINK_FRESH_MS, ms).apply()
+
+    /** 首笔点「执行」后等链路的上限；null = 用机型 JSON / 代码默认（60s）。 */
+    fun scheduledFirstSendLinkWaitMs(context: Context): Long? =
+        prefs(context).let {
+            if (it.contains(KEY_SCHEDULED_FIRST_LINK_WAIT_MS)) {
+                it.getLong(KEY_SCHEDULED_FIRST_LINK_WAIT_MS, 60_000L)
+            } else {
+                null
+            }
+        }
+
+    fun setScheduledFirstSendLinkWaitMs(context: Context, ms: Long) =
+        prefs(context).edit().putLong(KEY_SCHEDULED_FIRST_LINK_WAIT_MS, ms).apply()
+
+    /** 首笔等待链路的轮询间隔；null = 用机型 JSON / 代码默认（1s）。 */
+    fun scheduledLinkWaitPollMs(context: Context): Long? =
+        prefs(context).let {
+            if (it.contains(KEY_SCHEDULED_LINK_WAIT_POLL_MS)) {
+                it.getLong(KEY_SCHEDULED_LINK_WAIT_POLL_MS, 1_000L)
+            } else {
+                null
+            }
+        }
+
+    fun setScheduledLinkWaitPollMs(context: Context, ms: Long) =
+        prefs(context).edit().putLong(KEY_SCHEDULED_LINK_WAIT_POLL_MS, ms).apply()
 
     // ── 泵侧安全上限缓存 ────────────────────────────────────────────────────────
     // 读取时 <=0 一律当“没有缓存”，避免 0 被误当成合法上限。

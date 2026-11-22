@@ -52,6 +52,7 @@ object ScheduledBolusChain {
         FEATURE_DISABLED, // 控制页入口开关关闭（强制关链，不是用户主动取消）
         CROSSES_MIDNIGHT, // 首笔晚开始导致后续笔落到次日（R19：不许跨天）
         PREFLIGHT_FAILED, // 执行前置检查不通过（链路不新鲜 / 有计划外大剂量）
+        PREFLIGHT_TIMEOUT, // 首笔点执行后等待链路就绪超时（未发出首笔）
     }
 
     /**

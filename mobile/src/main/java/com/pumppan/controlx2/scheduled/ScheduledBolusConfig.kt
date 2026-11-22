@@ -41,6 +41,15 @@ data class ScheduledBolusConfig(
     val minChainLinks: Int = DEFAULT_MIN_CHAIN_LINKS,
     /** 执行前置检查的「链路新鲜度」容忍度：最近一条成功报文不得超过该年龄。 */
     val preflightLinkFreshMs: Long = DEFAULT_PREFLIGHT_LINK_FRESH_MS,
+    /**
+     * 用户点「执行」后，首笔等待链路就绪的最长时间。用户 2026-11-22 口径：
+     * 首笔是点击触发，人就在手机旁，最多等 1 分钟；超时判负，不补发。
+     * 后续第 2/3 笔不走这个等待，沿用 [reconnectGraceMs]（默认 3 分钟，
+     * 相对 5 分钟链间隔留 2 分钟余量）。
+     */
+    val firstSendLinkWaitMs: Long = DEFAULT_FIRST_SEND_LINK_WAIT_MS,
+    /** 首笔等待链路时的轮询间隔。 */
+    val linkWaitPollMs: Long = DEFAULT_LINK_WAIT_POLL_MS,
 ) {
     /** 夹取到合法区间：提前量 0–上限；链长至少 1。 */
     fun normalized(): ScheduledBolusConfig = copy(
@@ -54,14 +63,16 @@ data class ScheduledBolusConfig(
         maxLinkIntervalMs = maxLinkIntervalMs.coerceAtLeast(minLinkIntervalMs.coerceAtLeast(1L)),
         minChainLinks = minChainLinks.coerceIn(1, maxChainCount.coerceAtLeast(1)),
         preflightLinkFreshMs = preflightLinkFreshMs.coerceAtLeast(1_000L),
+        firstSendLinkWaitMs = firstSendLinkWaitMs.coerceIn(0L, 5L * 60 * 1000),
+        linkWaitPollMs = linkWaitPollMs.coerceIn(200L, 5_000L),
     )
 
     companion object {
         const val DEFAULT_MAX_CHAIN_COUNT = 3
         const val DEFAULT_MAX_PRESET_COUNT = 6
         const val DEFAULT_LINK_LOSS_ABORT_MS = 120_000L
-        /** 用户 2026-11-22 现场口径：到点后给 5 分钟宽限，期间重连并认领已发出的本笔。 */
-        const val DEFAULT_RECONNECT_GRACE_MS = 300_000L
+        /** 用户 2026-11-22 口径：后续第 2/3 笔到点后最多等 3 分钟（5 分钟间隔留 2 分钟余量）。 */
+        const val DEFAULT_RECONNECT_GRACE_MS = 180_000L
         const val DEFAULT_ADVANCE_NOTICE_MS = 120_000L
         const val DEFAULT_ADVANCE_NOTICE_MAX_MS = 300_000L
         const val DEFAULT_MAX_BG_AGE_MS = 600_000L
@@ -70,6 +81,9 @@ data class ScheduledBolusConfig(
         const val DEFAULT_MAX_LINK_INTERVAL_MS = 24L * 60 * 60 * 1000
         const val DEFAULT_MIN_CHAIN_LINKS = 2
         const val DEFAULT_PREFLIGHT_LINK_FRESH_MS = 15_000L
+        /** 用户 2026-11-22 口径：首笔等人/等链最多 1 分钟，超时判负。 */
+        const val DEFAULT_FIRST_SEND_LINK_WAIT_MS = 60_000L
+        const val DEFAULT_LINK_WAIT_POLL_MS = 1_000L
 
         private const val ASSET_NAME = "pump-capabilities.json"
 
@@ -88,6 +102,8 @@ data class ScheduledBolusConfig(
                     maxBgAgeMs = PumppanPrefs.scheduledMaxBgAgeMs(context) ?: base.maxBgAgeMs,
                     confirmTimeoutMs = PumppanPrefs.scheduledConfirmTimeoutMs(context) ?: base.confirmTimeoutMs,
                     preflightLinkFreshMs = PumppanPrefs.scheduledLinkFreshMs(context),
+                    firstSendLinkWaitMs = PumppanPrefs.scheduledFirstSendLinkWaitMs(context) ?: base.firstSendLinkWaitMs,
+                    linkWaitPollMs = PumppanPrefs.scheduledLinkWaitPollMs(context) ?: base.linkWaitPollMs,
                 )
             }.normalized()
         }
@@ -111,6 +127,8 @@ data class ScheduledBolusConfig(
                 maxLinkIntervalMs = limits.optLong("scheduledMaxLinkIntervalMs", DEFAULT_MAX_LINK_INTERVAL_MS),
                 minChainLinks = limits.optInt("scheduledMinChainLinks", DEFAULT_MIN_CHAIN_LINKS),
                 preflightLinkFreshMs = limits.optLong("scheduledPreflightLinkFreshMs", DEFAULT_PREFLIGHT_LINK_FRESH_MS),
+                firstSendLinkWaitMs = limits.optLong("scheduledFirstSendLinkWaitMs", DEFAULT_FIRST_SEND_LINK_WAIT_MS),
+                linkWaitPollMs = limits.optLong("scheduledLinkWaitPollMs", DEFAULT_LINK_WAIT_POLL_MS),
             )
         }
     }

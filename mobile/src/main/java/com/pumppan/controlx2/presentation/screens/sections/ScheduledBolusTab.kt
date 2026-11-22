@@ -112,6 +112,10 @@ fun ScheduledBolusTab(
     var askExtendedUnknown by remember { mutableStateOf(false) }
     var executing by remember { mutableStateOf(false) }
     var fatalText by remember { mutableStateOf<String?>(null) }
+    /** 首笔等链路时的剩余秒数；null = 不在等待。 */
+    var waitingLinkRemaining by remember { mutableStateOf<Int?>(null) }
+    /** 执行入口代际：旧协程不得回写新一次点击的链。 */
+    var executionToken by remember { mutableStateOf(0) }
 
     // ---- 预约槽 ----
     val presets = remember { mutableStateListOf<ScheduledPreset>() }
@@ -228,66 +232,134 @@ fun ScheduledBolusTab(
 
     fun startExecution(extendedUnknownAccepted: Boolean) {
         val plan = confirmPlan ?: return
-        val now = System.currentTimeMillis()
-        val refreshed = plan.copy(firstAtMillis = now)
-        val found = refreshed.validate(config, limits, now)
+        val clickAt = System.currentTimeMillis()
+        val refreshed = plan.copy(firstAtMillis = clickAt)
+        val found = refreshed.validate(config, limits, clickAt)
         if (found.isNotEmpty()) {
             issues = found
             confirming = false
             return
         }
+
+        // 点击即生成「本次唯一」的执行链：先落盘 IDLE，后续等待/发送/判定全部读这条链。
+        // 点击前界面上的时间只作参考，不参与任何判定。
+        val token = ++executionToken
         executing = true
+        waitingLinkRemaining = null
+        fatalText = null
         scope.launch {
-            val pf = ScheduledBolusSender.preflight(context, dataStore, sendPumpCommands)
-            preflight = pf
-            if (!pf.linkFresh) {
-                fatalText = context.getString(R.string.scheduled_preflight_link)
+            var handedOff = false
+            fun abortFirst(reason: ScheduledBolusChain.AbortReason, messageRes: Int? = null) {
+                if (token != executionToken) return
+                if (messageRes != null) fatalText = context.getString(messageRes)
+                ScheduledBolusRuntime.cancel(context, reason)
+                snapshot = ScheduledBolusRuntime.currentSnapshot()
+                waitingLinkRemaining = null
                 executing = false
-                return@launch
-            }
-            if (pf.foreignBolus) {
-                fatalText = context.getString(R.string.scheduled_preflight_foreign)
-                executing = false
-                return@launch
-            }
-            if (pf.extendedActive) {
-                fatalText = context.getString(R.string.scheduled_preflight_extended)
-                executing = false
-                return@launch
-            }
-            if (pf.extendedUnknown && !extendedUnknownAccepted) {
-                askExtendedUnknown = true
-                executing = false
-                return@launch
             }
 
-            val armIssues = ScheduledBolusRuntime.arm(context, refreshed, now)
-            if (armIssues.isNotEmpty()) {
-                issues = armIssues
-                confirming = false
-                executing = false
-                return@launch
-            }
-
-            when (val result = ScheduledBolusSender.sendBolus(
-                context, dataStore, sendPumpCommands, sendMessage, refreshed.firstDoseMilliunits,
-            )) {
-                is ScheduledBolusSender.SendResult.Failed ->
-                    fatalText = context.getString(result.reasonRes)
-
-                is ScheduledBolusSender.SendResult.Sent -> {
-                    // 首笔已交出：立刻把链推进到 COUNTING（第 2 笔从此刻起算 +delay）。
-                    // 不能等流水「开始证据」——0.05 U 可能在两次轮询之间就输完，永远等不到。
-                    ScheduledBolusRuntime.startAfterFirstSend(context, result.bolusId)
+            try {
+                val armIssues = ScheduledBolusRuntime.arm(context, refreshed, clickAt)
+                if (armIssues.isNotEmpty()) {
+                    issues = armIssues
                     confirming = false
                     executing = false
-                    snapshot = ScheduledBolusRuntime.currentSnapshot()
-                    toastText = context.getString(R.string.scheduled_exec_started)
+                    return@launch
                 }
-            }
-            if (fatalText != null) {
-                ScheduledBolusRuntime.cancel(context, ScheduledBolusChain.AbortReason.SEND_FAILED)
-                executing = false
+                snapshot = ScheduledBolusRuntime.currentSnapshot()
+
+                val waitConfig = ScheduledBolusConfig.load(context)
+                val deadline = clickAt + waitConfig.firstSendLinkWaitMs
+                waitingLinkRemaining =
+                    ((deadline - System.currentTimeMillis()) / 1_000L).coerceAtLeast(0L).toInt()
+
+                // 首笔最多等 1 分钟链路；后续第 2/3 笔不走这里，到点后由 reconnectGraceMs（默认 3 分钟）兜底。
+                while (true) {
+                    if (token != executionToken) return@launch
+                    val pf = ScheduledBolusSender.preflight(context, dataStore, sendPumpCommands)
+                    preflight = pf
+
+                    // 安全阀优先：计划外大剂量 / 延展大剂量一律立即判负，不继续等。
+                    if (pf.foreignBolus) {
+                        abortFirst(
+                            ScheduledBolusChain.AbortReason.FOREIGN_BOLUS,
+                            R.string.scheduled_preflight_foreign,
+                        )
+                        return@launch
+                    }
+                    if (pf.extendedActive) {
+                        abortFirst(
+                            ScheduledBolusChain.AbortReason.PREFLIGHT_FAILED,
+                            R.string.scheduled_preflight_extended,
+                        )
+                        return@launch
+                    }
+                    if (pf.extendedUnknown && !extendedUnknownAccepted) {
+                        ScheduledBolusRuntime.cancel(
+                            context,
+                            ScheduledBolusChain.AbortReason.PREFLIGHT_FAILED,
+                        )
+                        snapshot = ScheduledBolusRuntime.currentSnapshot()
+                        waitingLinkRemaining = null
+                        executing = false
+                        askExtendedUnknown = true
+                        return@launch
+                    }
+                    if (pf.linkFresh) break
+
+                    val leftMs = deadline - System.currentTimeMillis()
+                    if (leftMs <= 0L) {
+                        abortFirst(
+                            ScheduledBolusChain.AbortReason.PREFLIGHT_TIMEOUT,
+                            R.string.scheduled_abort_preflight_timeout,
+                        )
+                        return@launch
+                    }
+                    waitingLinkRemaining = ((leftMs + 999L) / 1_000L).toInt()
+                    delay(minOf(waitConfig.linkWaitPollMs, leftMs))
+                }
+                waitingLinkRemaining = null
+
+                // 等待期间若用户改了首笔剂量，以链里的当前计划为准，避免发旧剂量。
+                val dose = ScheduledBolusRuntime.currentPlan()?.firstDoseMilliunits
+                    ?: refreshed.firstDoseMilliunits
+                when (val result = ScheduledBolusSender.sendBolus(
+                    context, dataStore, sendPumpCommands, sendMessage, dose,
+                )) {
+                    is ScheduledBolusSender.SendResult.Failed ->
+                        fatalText = context.getString(result.reasonRes)
+
+                    is ScheduledBolusSender.SendResult.Sent -> {
+                        handedOff = true
+                        // 发送器已在交出 -98 后认领首笔；这里只刷新界面，不重复推进。
+                        confirming = false
+                        executing = false
+                        snapshot = ScheduledBolusRuntime.currentSnapshot()
+                        toastText = context.getString(R.string.scheduled_exec_started)
+                    }
+                }
+                if (fatalText != null) {
+                    ScheduledBolusRuntime.cancel(
+                        context,
+                        ScheduledBolusChain.AbortReason.SEND_FAILED,
+                    )
+                    snapshot = ScheduledBolusRuntime.currentSnapshot()
+                    executing = false
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                // 页面销毁导致协程取消：已落盘的 IDLE 链不能留在后台无主等待。
+                if (!handedOff && token == executionToken) {
+                    ScheduledBolusRuntime.cancel(
+                        context,
+                        ScheduledBolusChain.AbortReason.PREFLIGHT_FAILED,
+                    )
+                }
+                throw cancelled
+            } finally {
+                if (token == executionToken) {
+                    waitingLinkRemaining = null
+                    executing = false
+                }
             }
         }
     }
@@ -455,6 +527,9 @@ fun ScheduledBolusTab(
                 ?.let { BolusLedger.entry(it)?.startedAtMillis }
             val firstHint: String? = when {
                 snap == null -> null
+                // 首笔等待链路期间不能显示「预计 点击时刻」，那只是参考值。
+                snap.state == ScheduledBolusChain.State.IDLE && waitingLinkRemaining != null ->
+                    context.getString(R.string.scheduled_row_waiting_first)
                 snap.state == ScheduledBolusChain.State.IDLE ->
                     context.getString(R.string.scheduled_row_planned_at, clockText(snap.dueAtMillis))
                 else -> context.getString(
@@ -567,6 +642,14 @@ fun ScheduledBolusTab(
                     Button(onClick = { startExecution(false) }, enabled = !executing) {
                         Text(stringResource(R.string.scheduled_run))
                     }
+                }
+                waitingLinkRemaining?.let { seconds ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.scheduled_waiting_link, seconds),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
             }
         }
@@ -1109,6 +1192,7 @@ private fun abortLabel(reason: ScheduledBolusChain.AbortReason): String = string
         ScheduledBolusChain.AbortReason.FEATURE_DISABLED -> R.string.scheduled_abort_feature_disabled
         ScheduledBolusChain.AbortReason.CROSSES_MIDNIGHT -> R.string.scheduled_abort_crosses_midnight
         ScheduledBolusChain.AbortReason.PREFLIGHT_FAILED -> R.string.scheduled_abort_preflight_failed
+        ScheduledBolusChain.AbortReason.PREFLIGHT_TIMEOUT -> R.string.scheduled_abort_preflight_timeout
     },
 )
 
