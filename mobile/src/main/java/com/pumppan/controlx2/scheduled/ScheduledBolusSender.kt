@@ -187,6 +187,14 @@ object ScheduledBolusSender {
         }.getOrElse { return SendResult.Failed(R.string.bolus_v2_send_build_failed) }
 
         sendMessage(MessagePaths.TO_SERVER_BOLUS_REQUEST_PHONE, bytes)
+        // 交出 `-98` 后立刻认领首笔：泵可能在 UI 协程回来之前就回出「开始证据」，
+        // 等发送协程返回后再登记会晚一拍，首笔会被 IDLE 分支当成外来大剂量。
+        // 只有 IDLE 且剂量与计划一致时才会真正推进；后续笔 / 剂量不符都返回 false。
+        ScheduledBolusRuntime.startAfterFirstSend(
+            context = context,
+            firstBolusId = permission.bolusId,
+            expectedDoseMilliunits = doseMilliunits,
+        )
         return SendResult.Sent(permission.bolusId)
     }
 }

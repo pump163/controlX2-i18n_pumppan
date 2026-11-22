@@ -124,6 +124,16 @@ object ScheduledBolusRuntime {
             snapshotValue = idle
         }
         persist(context)
+        runCatching {
+            context.getSharedPreferences("WearX2", Context.MODE_PRIVATE)
+                .edit()
+                .putString(
+                    "pumppan-scheduled-last-arm",
+                    "firstDose=${plan.firstDoseMilliunits} firstAt=${plan.firstAtMillis} " +
+                        "links=${plan.links.size} at=${now}",
+                )
+                .apply()
+        }
         scheduleNext(context, now)
         return emptyList()
     }
@@ -142,6 +152,7 @@ object ScheduledBolusRuntime {
         context: Context,
         firstBolusId: Int,
         sentAtMillis: Long = System.currentTimeMillis(),
+        expectedDoseMilliunits: Long? = null,
     ): Boolean {
         val config = ScheduledBolusConfig.load(context)
         var crossingMidnight = false
@@ -149,6 +160,11 @@ object ScheduledBolusRuntime {
             val snapshot = snapshotValue ?: return false
             val plan = planValue ?: return false
             if (snapshot.state != ScheduledBolusChain.State.IDLE) return false
+            // 发送器在交出 `-98` 前先认领首笔：只有真正发出去的那笔剂量与计划一致，
+            // 才允许把链推进到 COUNTING。剂量对不上时保持 IDLE，让流水按外来笔处理。
+            if (expectedDoseMilliunits != null && expectedDoseMilliunits != plan.firstDoseMilliunits) {
+                return false
+            }
             val resolved = plan.resolvedLinks()
             if (resolved.isEmpty()) return false
             // 2026-11-20：默认走「到点自动输注」；调试页开关打开 = 免确认自动，
@@ -172,6 +188,16 @@ object ScheduledBolusRuntime {
             } else {
                 snapshotValue = started
                 persist(context)
+                runCatching {
+                    context.getSharedPreferences("WearX2", Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(
+                            "pumppan-scheduled-last-claim",
+                            "bolusId=$firstBolusId dose=${expectedDoseMilliunits ?: plan.firstDoseMilliunits} " +
+                                "sentAt=$sentAtMillis at=${System.currentTimeMillis()}",
+                        )
+                        .apply()
+                }
                 scheduleNext(context, sentAtMillis)
             }
         }
@@ -253,15 +279,24 @@ object ScheduledBolusRuntime {
             val plan = planValue ?: return false
             val snapshot = snapshotValue ?: return false
             if (snapshot.isTerminal) return false
-            if (linkIndex !in plan.links.indices) return false
+            // linkIndex = -1 是首笔：只有 IDLE（首笔还没交出去）时允许改剂量。
+            // 以前这里直接按 runs 下标校验，首笔修改永远被拒，界面输入框和
+            // plan.firstDoseMilliunits 会各说各话——首笔按旧剂量发出去后，
+            // 流水拿真实回显和旧计划比对，就会误判 FOREIGN_BOLUS。
+            val firstSlot = linkIndex == -1
+            if (!firstSlot && linkIndex !in plan.links.indices) return false
             // 已开始/已执行过的笔不改。
-            if (linkIndex < snapshot.index) return false
+            if (!firstSlot && linkIndex < snapshot.index) return false
 
             // 锁定期按「这一笔自己的通知时刻」算，而不是整条链的状态：
             // 第 2 笔进入提醒/确认时，第 3 笔只要还没到 (due - advanceNotice) 就仍可改
             // （真机 23:27 复现：第 2 笔输注中时第 3 笔被整体灰化，用户还没到锁定期）。
             val config = ScheduledBolusConfig.load(context)
-            val dueOfLink = if (linkIndex == snapshot.index) {
+            val dueOfLink = if (firstSlot) {
+                // 首笔一旦开始（COUNTING 及之后）就锁死，不能再改。
+                if (snapshot.state != ScheduledBolusChain.State.IDLE) return false
+                snapshot.dueAtMillis
+            } else if (linkIndex == snapshot.index) {
                 snapshot.dueAtMillis
             } else {
                 var due = snapshot.dueAtMillis
@@ -534,6 +569,29 @@ object ScheduledBolusRuntime {
         }
     }
 
+    /**
+     * 中止诊断：链被清掉后现场 JSON 不复存在，必须把判定输入留一份，
+     * 才能回答「首笔明明是自己点的，为什么按外来笔处理」。
+     */
+    private fun recordAbortDiagnostic(
+        context: Context,
+        reason: String,
+        expectedMilliunits: Long?,
+        observedMilliunits: Long?,
+        bolusId: Int,
+    ) {
+        runCatching {
+            context.getSharedPreferences("WearX2", Context.MODE_PRIVATE)
+                .edit()
+                .putString(
+                    "pumppan-scheduled-last-abort",
+                    "reason=$reason expected=$expectedMilliunits observed=$observedMilliunits " +
+                        "bolusId=$bolusId at=${System.currentTimeMillis()}",
+                )
+                .apply()
+        }
+    }
+
     /** 流水观测到的「任何一笔开始证据」。链内白名单 → ACTIVATE；白名单外 → 整链作废。 */
     fun onStartObservation(context: Context, observation: BolusStartObservation) {
         val config = ScheduledBolusConfig.load(context)
@@ -548,6 +606,13 @@ object ScheduledBolusRuntime {
                 val observed = observation.requestedMilliunits
                 // 剂量对不上（且泵确实回显了剂量）→ 用户打的是另一笔，预约按 R22 作废。
                 if (observed != null && observed != expected) {
+                    recordAbortDiagnostic(
+                        context = context,
+                        reason = "FOREIGN_BOLUS",
+                        expectedMilliunits = expected,
+                        observedMilliunits = observed,
+                        bolusId = observation.bolusId,
+                    )
                     val aborted = ScheduledBolusChain.abort(
                         snapshot,
                         ScheduledBolusChain.AbortReason.FOREIGN_BOLUS,
