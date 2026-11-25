@@ -1,25 +1,79 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-22**（定时链 5 分钟宽限 + 撤销；向导/定时顶部上次大剂量；定时“下一步”全宽）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-25**（定时链三阶段改造 + 滚动锁定校验；5 分钟下限绕过修复）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
-> 当前 HEAD：以 `git log -1` 为准（本批代码提交 `4bb1b4f2`，文档见最新提交）。**已推送** `i18n-origin/pumppan`。
+> 当前 HEAD：以 `git log -1` 为准（代码 `057f6cd2`；文档同步已本地提交）。本批 `cc6a5ec6`、`057f6cd2` 与本次文档提交为**本地提交，尚未推 Gitee**；远程 `i18n-origin/pumppan` 仍在 `ab3cbf7c`。
 > **提交范围（2026-11-12 晚）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。
 > 本文档自包含，可脱离对话记录直接接手。
 >
-> **2026-11-21 交接**：先读下面「2026-11-21 Phase 0」；再读「2026-11-21 双波按腿收尾」；11-13~11-20 的已拍板/已实现/半成品查 `docs/决策台账.md`。
+> **2026-11-21 交接**：先读下面「2026-11-21 Phase 0」；再读「2026-11-21 双波按腿收尾」；11-13~11-25 的已拍板/已实现/半成品查 `docs/决策台账.md`（v2，67 条）。
 
-## 2026-11-22 定时链宽限与撤销（最新，先读）
+## 2026-11-25 定时链三阶段 + 滚动锁定校验（最新，先读）
 
-**一句话**：定时第二笔在断连恢复后实际输注成功，但旧链路在 `due + 120s` 就判死。现改为从“本机交出 `-98`”起算 5 分钟宽限；宽限内无 bolusId 时按 30s 重试 preflight，宽限结束仍无开始证据才发 `CancelBolusRequest(bolusId)` 撤销本笔并报 `GRACE_EXPIRED`。
+**一句话**：定时大剂量按“输入 → 校验展示 → 执行后应用”三阶段拆开。第一笔执行后不再参与校验；未执行笔按真实锚点滚动校验，进入 T−2 分钟锁定期后剂量和时间都不能再改，后续未锁定笔仍可单独修改；已锁定的笔不能通过“改成更晚时刻”解锁。
+
+**三阶段 UI**
+- 第 1 步输入：底栏 `[取消][+][下一步]`；输入只写表单草稿，不写运行时。点“下一步”仅 `buildPlan + validate`，通过后展示定时链，不发首笔。
+- 第 2 步校验展示：底栏 `[上一步][+][执行]`；左键“上一步”只退出确认页并保留表单，不取消草稿。
+- 第 3 步执行后：点“执行”立即发首笔并锁定已执行笔；底栏 `[取消][+][应用]`。未锁定后续笔可改剂量/时间，点“应用”统一复检后落链；有 issue 不落盘，无改动“应用”置灰。
+- 终态：整链执行完显示“完成”。
+
+**滚动校验口径**
+- `snapshot.index` 之后的笔才参与校验；已完成笔和首笔不再进入循环。
+- 当前笔的预计到点进入 `advanceNoticeMs`（默认 T−2 分钟）后，剂量或时间任一改动都返回 `LinkLocked(N)`；后续笔仍可改到自己的 T−2 之前。
+- `ScheduledEditLock.kt::isScheduledEditLocked` 用“原时刻或改后时刻任一落入锁定期”判定，堵住把已锁定笔改到更晚来解锁；前一笔改动把后续笔整体推远，也按后续笔被改处理。
+- `ScheduledPlan.validateLocked(anchorAtMillis, now, fromLinkIndex)` 从当前笔之前的真实开始锚点顺推；相对笔 `anchor + delay`，绝对时刻笔仍按钟点；相邻间隔必须 ≥ `minLinkIntervalMs`（默认 5 分钟）。
+- 首笔实际开始晚导致后一笔落入 5 分钟内时整链中止 `INTERVAL_TOO_SHORT`，不发出后续笔。
+
+**剂量规则复用**
+- 定时链、大剂量、向导/预设统一走 `BolusDoseRules.check(..., BolusDoseSegment.TOTAL, limits)`；上下限和泵 Max Bolus 仍由 `BolusLimits` / `PumpSafetyLimits` 提供。
+- `PlanIssue` 的 `step` 统一为界面 1 基笔号（1=首笔，2=第二笔…）。
+
+**验证**
+- 定向测试 44 条全过：`ScheduledPlanTest 14`、`ScheduledBolusChainTest 14`、`ScheduledEditLockTest 5`、`PumpMaxBolusLimitTest 4`、`ScheduledBolusConfigTest 3`、`ScheduledBolusRuntimeFirstDoseTest 2`、`ScheduledBolusStoreTest 2`；debug + release 均 0 failures。
+- release mobile + wear 编译通过，APK 已复制 `D:\Programming\apk\controlX2-{mobile,wear}-release.apk`。wear APK 直装手机报 `INSTALL_FAILED_MISSING_SHARED_LIBRARY: com.google.android.wearable`（预期，需装手表）。
+- 真机 `4c49b224` 已验证：三行输入、`[取消][+][下一步]`；下一步展示三笔定时链、底栏 `[上一步][+][执行]`；上一步返回后表单保留；第二笔间隔改为 2 分钟时停在第 1 步并显示“第 2 笔间隔少于 5 分钟”。
+- 真机 2 笔链已验证：确认页只显示两行，第 3 行空槽不进入确认表；执行态第 3 槽置灰提示“不在本链内”；`057f6cd2` 补 3 条两笔链回归（首笔终态不推进、第二笔终态 `DONE`、第三空槽不误判）。
+- 真机未执行首笔：在真实泵上点“执行”会立即输注胰岛素，本轮不代替用户做输注验收；执行后第 3 步的锁定/应用/完成需用户按实际剂量走一遍。
+
+## 2026-11-22 定时链宽限与撤销（历史）
+
+**一句话**：定时第二笔在断连恢复后实际输注成功，但旧链路在 `due + 120s` 就判死。当时改为从“本机交出 `-98`”起算 5 分钟宽限；宽限内无 bolusId 时按 30s 重试 preflight，宽限结束仍无开始证据才发 `CancelBolusRequest(bolusId)` 撤销本笔并报 `GRACE_EXPIRED`。**现行口径已改为 3 分钟（`2308a99d`，`scheduledReconnectGraceMs=180000`），本节 5 分钟为历史。**
 
 **实现要点**
 - `ScheduledBolusChain.LinkRun.sentAtMillis`：本机交出 `-98` 的锚点，随链 JSON 持久化；`registerPermission` 同时登记 bolusId 与 sentAt。
 - `ScheduledBolusRuntime.tick()`：`SENDING` 的截止时刻 = `sentAtMillis ?: dueAtMillis` + `reconnectGraceMs`，且发送协程在飞时不判死。
 - `ScheduledBolusRuntime.dispatchDue()`：只有“尚未交出 `-98`”的 `scheduled_preflight_link` / 权限失败可重试；已登记 bolusId 或已交出 `-98` 后绝不重发。
 - `PumppanApplication` 注册独立的取消动作；`ScheduledBolusSender.cancelBolus()` 走与大剂量页相同的 `SendType.BUST_CACHE + CancelBolusRequest`。
-- 配置：`scheduledReconnectGraceMs` 默认 300000，JSON 与 `PumppanPrefs` 均可覆盖；旧 `scheduledLinkLossAbortMs` 保留但不再作为 `SENDING` 的判死阈值。
-- UI：向导、定时标签页顶部加 `LastBolusReminder`；定时“下一步”改为 `fillMaxWidth()`，与大剂量/向导一致。
+- 配置：`scheduledReconnectGraceMs` 当时为 300000（`5c2a708e`），`2308a99d` 已改为 **180000（3 分钟）**；JSON 与 `PumppanPrefs` 均可覆盖；旧 `scheduledLinkLossAbortMs` 保留但不再作为 `SENDING` 的判死阈值。
+- UI：向导、定时标签页顶部加 `LastBolusReminder`；定时底栏当时改为全宽“下一步”，2026-11-25 已由三阶段 `[取消][+][下一步]` 取代。
 - 回归：定向 `ScheduledBolusChainTest`/`ScheduledBolusStoreTest` 与全量 `:mobile:testReleaseUnitTest` 通过；release mobile+wear 构建通过。真机 `4c49b224` 已验证：向导/定时顶部显示“最后一次 6.00 U 大剂量于 12:11”，定时“下一步”全宽。
+
+### 待办（已拍板，尚未动工）：大剂量执行收口
+
+**结论**：可以纳入“查询器收拢”，但只收“确认与发后取证”，不收“构造剂量 / 发 `-94` / 发 `-98` / 发 `-96`”。`QueryCoordinator` 必须保持只读调度器；写路径另建执行层。命名按“大剂量执行收口”，不叫“查询器管大剂量”。
+
+**目标**
+- 手动大剂量与定时大剂量共用一套 `prepare → permission → send → confirm → cancel`，消除 `ScheduledBolusRuntime`/`ScheduledBolusSender` 与 `BolusEntryCoordinator` 的重复语义。
+- 定时链变成执行层的一个 job；`QueryCoordinator` 只负责 `BOLUS_OUTCOME` 窗口与 `44/46/182/164` 证据，不登记任何控制/签名/取消请求。
+
+**边界**
+- 查询层：窗口何时开、按 1s/其他节拍问什么、证据何时停；窗口长度来自 `reconnectGraceMs` 等可配置项。
+- 执行层：剂量校验与构造、`-94` 权限、`-98` 交出、30s preflight 重试、宽限判死、`CancelBolusRequest`、终态落盘。
+- 硬约束：已交出 `-98` 绝不重发；只有“尚未交出 `-98`”的链路或权限失败可重试。
+
+**近期最小一步**
+- 定时链在 `SendResult.Sent` 后主动打开 `BOLUS_OUTCOME` 窗口，长度 = 本笔 `reconnectGraceMs`；链只消费 `BolusLedger` 的开始/终态证据。这样确认不再依赖页面 tick 或 Activity 存活，宽限与撤销由同一套窗口驱动。
+
+**顺序**
+1. 先完成当前定时链宽限的真机端到端复现（断连恢复后第二笔继续 / 宽限结束撤销）。现行宽限为 `scheduledReconnectGraceMs=180000`（3 分钟），5 分钟仅为 11-22 历史值。
+2. 再单独做“大剂量执行收口”，先迁定时链；手动大剂量路径不同批改动。
+3. 最后才评估把手动路径并入同一执行层，避免同时动两条生产链。
+
+**验收**
+- 手动/定时取消走同一 `SendType.BUST_CACHE + CancelBolusRequest(bolusId)` 语义。
+- 无 UI/无 Activity 时定时链仍能在窗口内拿到开始证据；宽限结束无证据必撤销并报 `GRACE_EXPIRED`。
+- `QueryDomainRequests` 中仍只有只读请求；全量 `:mobile:testReleaseUnitTest` 通过，release mobile+wear 构建通过。
 
 ## 2026-11-21 Phase 0（先读）
 
@@ -90,7 +144,7 @@
 
 > 本节是 11-12 之后的最新交接；下面「重启前状态」「一句话现状」保留为历史快照，冲突时以本节和 `docs/决策台账.md` 为准。
 
-**一句话**：四条线都从“设计/试验”推进到“可日常用”，本周 18 个提交全部已在 `i18n-origin/pumppan`（最新 `88818d55`）；剩下的是真机验收、通知到点行为和文档收尾，不是主干返工。
+**一句话**：四条线都从“设计/试验”推进到“可日常用”，截至 2026-11-20 的 18 个提交全部已在 `i18n-origin/pumppan`（当时最新 `88818d55`）；剩下的是真机验收、通知到点行为和文档收尾，不是主干返工。2026-11-25 又追加 `cc6a5ec6`、`057f6cd2` 两个代码提交与本次文档提交，均未推。
 
 **蓝牙**
 - `bf777a85` 落地配对重试与重连看门狗：`BleLinkPolicy.pairingRetry`、`reconnect.watchdogStartMs`；`PumpCommHandler.onInvalidPairingCode` 与看门狗重挂已接。
@@ -127,13 +181,13 @@
 2. 终态保留 10s，文案“已完成 N/N · HH:mm”，再撤。
 
 
-## 重启前状态（2026-11-03）
+## 重启前状态（2026-11-03；HEAD 行按 2026-11-25 更新）
 
-### 三树 HEAD（提交均已推送；pumppan 工作树另有未提交）
+### 三树 HEAD（`bf777a85`~`ab3cbf7c` 已推；`cc6a5ec6`、`057f6cd2` 本地未推）
 
 | 树 | 分支 | HEAD | 主题 |
 |---|---|---|---|
-| pumppan | `pumppan` | `88818d55`（工作树仅 docs 未提交） | 2026-11-13~20：蓝牙配对重试/看门狗、46 低频探测、通知通道 v3 + 临床分级 + 旧通道清理、定时大剂量单条链通知、三笔链真机修复、policy 死配置清理；18 个提交均已推 `i18n-origin/pumppan`。历史批次见下方与 `docs/决策台账.md` |
+| pumppan | `pumppan` | `git log -1`（代码 `057f6cd2`；文档同步已提交；工作树另有 `CommService.kt`、`NotificationRegistry.kt` 与一份 untracked 优化方案） | 2026-11-13~25：蓝牙配对重试/看门狗、46 低频探测、通知通道 v3 + 临床分级 + 旧通道清理、定时大剂量单条链通知、三笔链真机修复、policy 死配置清理，以及 11-22 宽限/撤销与 11-25 定时链三阶段、滚动锁定、两笔链回归。`cc6a5ec6`、`057f6cd2` 与本次文档提交尚未推 `i18n-origin/pumppan`（远程在 `ab3cbf7c`）。历史批次见 `docs/决策台账.md` |
 | i18n main | `main` | `f0543e1` | 归档已完成文档、未完成文档移交 pumppan（2026-11-05 复核，工作区干净） |
 | lab | `assets` | `e5c62321` | WORKLOG §95（2026-11-06）；2026-11-09 补记 §96–§103（未提交） |
 
@@ -172,6 +226,7 @@
 5. **术语遗留**：`app_no_debug_logs_are_available_to_share` / `app_debug_logs_found` 仍用「调试记录」；建议未来重命名 3 个 key（`debug_view_history_log_mess`、`debug_no_history_log_entries_present_in_cache`、`debug_database_and_cache_cleared`）。原「两个同名入口」已解决：缓存查看器改叫「缓存查看器 / Cache Viewer」（用户定调：调试页不必严格套术语表，取短），拉取入口仍为「查看历史记录」。
 6. **真机待验三项**：清空缓存后重拉、充电图标暗色可读性、~~声音页 X2 只读表现~~（2026-11-04 已验证：X2 不能远程改声音，Mobi-only 门控正确，见 WORKLOG §79）。
 7. **能力表 / 巡检**：`shared` 侧 `CapabilityRegistry` 只读骨架（原方案文档已归档：`docs/old/泵能力收敛与自建挡板方案_main.md`，结论过时、仅作追溯）；是否每周巡检 pumpx2 主线 + tag。现状：`canControlPump` 仍是 `model == MOBI` 单规则，18 处调用点各自判断。
+8. **大剂量执行收口（2026-11-22 已拍板，未动工）**：手动/定时共用 `prepare → permission → send → confirm → cancel`，定时链改为执行层 job；`QueryCoordinator` 仍只负责 `BOLUS_OUTCOME` 窗口与只读证据，禁止收 `-94/-98/-96`。近期先在定时链 `Sent` 后打开窗口并消费 `BolusLedger`；详见本文顶部「待办：大剂量执行收口」。前置：先完成当前宽限逻辑的真机端到端复现。
 
 > 以上细节与「已改 / 没改 / 要改」三态清单统一见 `docs/old/工作清单-2026-11-02至04.md`（内容已并入 lab `i18n/WORKLOG.md` §78），HANDOFF 不再重复维护。
 
@@ -335,7 +390,7 @@ pumppan 分支已完成「只读表达改造 + 设置页/Debug 页重排 + 暗�
 
 | 项 | 说明 |
 |----|------|
-| **定时大剂量（C 轮）** | **设计定稿 2026-11-12、零实现**：链 3 笔 / 预约池 6 条模板（R21）、外来大剂量按开始证据判 `CHAIN_ABORTED`（R22）、免确认超级开关（R23，默认关不持久化）、提前 2 min / 确认窗口 5 min、流水纯内存 + 单条链状态（§8.0）、参数全部可配（§3.1）。正本 `docs/feature/大剂量V2/定时大剂量-设计.md`；C16/C17 已结案，仅余真机校默认值 |
+| **定时大剂量（C 轮）** | **2026-11-25 三阶段主体已实现**：输入/确认展示/执行后应用；点执行立即发首笔并锁首笔，未执行且未进 T−2 的后续笔可改；应用统一复检、非法不落盘；首笔后不再循环校验；2 笔链收尾已补回归。链 3 笔 / 预约池 6 条模板（R21）、外来大剂量 `CHAIN_ABORTED`（R22）、免确认超级开关（R23，默认关不持久化）、提前 2 min / 后续笔宽限 3 min、流水纯内存 + 单条链状态（§8.0）、参数全部可配（§3.1）。**未验收**：第③阶段真实输注、应用、完成；已知未决见设计 §17.9。正本 `docs/feature/大剂量V2/定时大剂量-设计.md` §17；C16/C17 已结案，仅余真机校默认值 |
 | 真机暗色复核 | `DebugPopupSurface` 只换了主题 token，浅色/暗色两套都要实机看：三查看器的 ✕/导出按钮、筛选框标签、条目计数条 |
 | 测试 | `:mobile:compileDebugKotlin` 通过，但**未跑单测 / roborazzi 截图测试** |
 | Debug 页遗留缺陷 | 同步泵时间失败走 5 秒静默降级；过滤框把输入直接当过滤值（非崩溃诱因，仅交互瑕疵）〔2026-11-04 复核：HTTP API 启停 / 资格事件 / 清除调试日志均已改用资源并带反馈（`be6a92e`）；同步进度条 50dp 空白已修，`HistoryLogSyncProgressBar.kt` 完成态提前 `return`〕 |
