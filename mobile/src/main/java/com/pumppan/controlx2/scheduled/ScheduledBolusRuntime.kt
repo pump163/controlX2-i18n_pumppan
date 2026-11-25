@@ -3,6 +3,9 @@ package com.pumppan.controlx2.scheduled
 import android.content.Context
 import com.jwoglom.controlx2.R
 import com.pumppan.controlx2.PumppanPrefs
+import com.pumppan.controlx2.bolus.state.BolusDoseIssue
+import com.pumppan.controlx2.bolus.state.BolusDoseRules
+import com.pumppan.controlx2.bolus.state.BolusDoseSegment
 import com.pumppan.controlx2.bolus.state.BolusLimits
 import com.pumppan.controlx2.bolus.state.PumpSafetyLimits
 import com.pumppan.controlx2.ledger.BolusStartObservation
@@ -302,7 +305,8 @@ object ScheduledBolusRuntime {
             } else {
                 var due = snapshot.dueAtMillis
                 for (i in (snapshot.index + 1)..linkIndex) {
-                    due += snapshot.runs[i].link.delayAfterPreviousMs
+                    due = snapshot.runs[i].link.absoluteAtMillis
+                        ?: (due + snapshot.runs[i].link.delayAfterPreviousMs)
                 }
                 due
             }
@@ -311,16 +315,8 @@ object ScheduledBolusRuntime {
             // 已 arm 的计划也必须重新守上限：界面/预设/外部调用传进来的剂量
             // 不能绕过泵实际 Max Bolus（如 20U），也要守机型最小剂量与输注步进。
             val limits = limitsFor(context)
-            if (doseMilliunits != null) {
-                if (doseMilliunits <= 0L) return false
-                if (doseMilliunits < limits.minBolusMilliunits.toLong() ||
-                    doseMilliunits > limits.maxBolusMilliunits.toLong()
-                ) {
-                    return false
-                }
-                if (doseMilliunits % limits.bolusIncrementMilliunits.toLong() != 0L) {
-                    return false
-                }
+            if (doseMilliunits != null && !isValidBolusDose(doseMilliunits, limits)) {
+                return false
             }
 
             var updatedPlan = plan
@@ -335,46 +331,176 @@ object ScheduledBolusRuntime {
             }
             if (updatedPlan == plan) return false
 
-            val resolved = updatedPlan.resolvedLinks()
-            val runs = snapshot.runs.mapIndexed { index, run ->
-                if (index >= snapshot.index) run.copy(link = resolved[index]) else run
-            }
-            // 只有改到「当前这笔」的间隔/时刻才影响 due；后续笔只影响将来的倒数。
-            val due = if (snapshot.state == ScheduledBolusChain.State.IDLE) {
-                snapshot.dueAtMillis
-            } else {
-                snapshot.anchorAtMillis + resolved[snapshot.index].delayAfterPreviousMs
-            }
-            val next = snapshot.copy(
-                runs = runs,
-                dueAtMillis = due,
-                // 把到点提醒往后推了 → 退回 COUNTING 重新倒数；否则保持原状态。
-                state = if (snapshot.state == ScheduledBolusChain.State.NOTIFIED &&
-                    due > now + config.advanceNoticeMs
-                ) {
-                    ScheduledBolusChain.State.COUNTING
-                } else {
-                    snapshot.state
-                },
-                lastNotifiedAtMillis = if (snapshot.state == ScheduledBolusChain.State.NOTIFIED &&
-                    due > now + config.advanceNoticeMs
-                ) {
-                    null
-                } else {
-                    snapshot.lastNotifiedAtMillis
-                },
-            )
-            planValue = updatedPlan
-            snapshotValue = next
-            persist(context)
-            scheduleNext(context, now)
-            refreshNotification(context)
-            return true
+            return applyPlanLocked(context, updatedPlan, now).isEmpty()
         }
     }
 
-    /** 提前结束（权限失败 / 明确拒绝）：整链作废。 */
-    fun abort(context: Context, reason: ScheduledBolusChain.AbortReason) {
+    /**
+     * 第三阶段「应用」：把整条草稿链一次性落到运行时。
+     *
+     * 和逐字 `editPending` 不同，这里先对**整条链**做一次校验：
+     * - 首笔与已完成/已锁定笔不允许改（`LinkLocked`）；
+     * - 当前笔与后续笔从真实锚点顺推，相邻仍必须 ≥ `minLinkIntervalMs`；
+     * - 任何一笔非法都不写入，界面保持原状。
+     */
+    fun applyPendingPlan(
+        context: Context,
+        updatedPlan: ScheduledPlan,
+        now: Long = System.currentTimeMillis(),
+    ): List<PlanIssue> = synchronized(lock) {
+        applyPlanLocked(context, updatedPlan, now)
+    }
+
+    private fun applyPlanLocked(
+        context: Context,
+        updatedPlan: ScheduledPlan,
+        now: Long,
+    ): List<PlanIssue> {
+        val plan = planValue ?: return emptyList()
+        val snapshot = snapshotValue ?: return emptyList()
+        if (snapshot.isTerminal) return emptyList()
+        val config = ScheduledBolusConfig.load(context)
+        val limits = limitsFor(context)
+
+        val issues = validatePendingChanges(
+            plan = plan,
+            updatedPlan = updatedPlan,
+            snapshot = snapshot,
+            config = config,
+            limits = limits,
+            now = now,
+        )
+        if (issues.isNotEmpty()) return issues
+
+        val anchoredPlan = if (snapshot.state == ScheduledBolusChain.State.IDLE) {
+            updatedPlan
+        } else {
+            updatedPlan.copy(
+                firstAtMillis = snapshot.firstStartedAtMillis ?: snapshot.anchorAtMillis,
+            )
+        }
+        val chainAnchor = if (snapshot.index == 0) {
+            snapshot.firstStartedAtMillis ?: snapshot.anchorAtMillis
+        } else {
+            snapshot.anchorAtMillis
+        }
+        val resolved = anchoredPlan.resolvedLinks()
+        val runs = snapshot.runs.mapIndexed { index, run ->
+            if (index >= snapshot.index) run.copy(link = resolved[index]) else run
+        }
+        val due = if (snapshot.state == ScheduledBolusChain.State.IDLE) {
+            snapshot.dueAtMillis
+        } else {
+            val current = resolved[snapshot.index]
+            current.absoluteAtMillis ?: (chainAnchor + current.delayAfterPreviousMs)
+        }
+        val next = snapshot.copy(
+            runs = runs,
+            dueAtMillis = due,
+            state = if (snapshot.state == ScheduledBolusChain.State.NOTIFIED &&
+                due > now + config.advanceNoticeMs
+            ) {
+                ScheduledBolusChain.State.COUNTING
+            } else {
+                snapshot.state
+            },
+            lastNotifiedAtMillis = if (snapshot.state == ScheduledBolusChain.State.NOTIFIED &&
+                due > now + config.advanceNoticeMs
+            ) {
+                null
+            } else {
+                snapshot.lastNotifiedAtMillis
+            },
+        )
+        planValue = anchoredPlan
+        snapshotValue = next
+        persist(context)
+        scheduleNext(context, now)
+        refreshNotification(context)
+        return emptyList()
+    }
+
+    private fun validatePendingChanges(
+        plan: ScheduledPlan,
+        updatedPlan: ScheduledPlan,
+        snapshot: ScheduledBolusChain.Snapshot,
+        config: ScheduledBolusConfig,
+        limits: BolusLimits,
+        now: Long,
+    ): List<PlanIssue> {
+        if (updatedPlan.totalCount != plan.totalCount) {
+            return listOf(
+                if (updatedPlan.totalCount < plan.totalCount) {
+                    PlanIssue.TooFewLinks(plan.totalCount)
+                } else {
+                    PlanIssue.TooManyLinks(plan.totalCount)
+                },
+            )
+        }
+        if (updatedPlan.firstDoseMilliunits != plan.firstDoseMilliunits) {
+            if (snapshot.state != ScheduledBolusChain.State.IDLE) {
+                return listOf(PlanIssue.LinkLocked(1))
+            }
+            if (updatedPlan.firstDoseMilliunits > Int.MAX_VALUE.toLong()) {
+                return listOf(PlanIssue.DoseOutOfRange(1))
+            }
+            val check = BolusDoseRules.check(
+                milliunits = updatedPlan.firstDoseMilliunits.toInt(),
+                segment = BolusDoseSegment.TOTAL,
+                limits = limits,
+            )
+            when (check.issue) {
+                null -> Unit
+                BolusDoseIssue.NEGATIVE,
+                BolusDoseIssue.BELOW_MINIMUM,
+                BolusDoseIssue.ABOVE_MAXIMUM -> return listOf(PlanIssue.DoseOutOfRange(1))
+                BolusDoseIssue.NOT_ALIGNED ->
+                    return listOf(PlanIssue.DoseOffIncrement(1, limits.bolusIncrementMilliunits))
+            }
+        }
+
+        // 已完成的笔（下标 < snapshot.index）一个字节都不许动。
+        for (index in 0 until snapshot.index) {
+            if (updatedPlan.links[index] != plan.links[index]) {
+                return listOf(PlanIssue.LinkLocked(index + 2))
+            }
+        }
+
+        val chainAnchor = if (snapshot.index == 0) {
+            snapshot.firstStartedAtMillis ?: snapshot.anchorAtMillis
+        } else {
+            snapshot.anchorAtMillis
+        }
+        // 改动是否已经进入 T−N 锁定期：原时刻或改后时刻任一落入锁定期都拒绝。
+        // 只改剂量、不改时刻也算修改；前一笔改动把后续笔整体推远也算后续笔被改。
+        if (snapshot.state != ScheduledBolusChain.State.IDLE) {
+            var originalAt = chainAnchor
+            var updatedAt = chainAnchor
+            for (index in snapshot.index until plan.links.size) {
+                val original = plan.links[index]
+                originalAt = original.absoluteAtMillis ?: (originalAt + original.delayAfterPreviousMs)
+                val link = updatedPlan.links[index]
+                val at = link.absoluteAtMillis ?: (updatedAt + link.delayAfterPreviousMs)
+                val changed = link != original || at != originalAt
+                if (changed &&
+                    isScheduledEditLocked(originalAt, at, now, config.advanceNoticeMs)
+                ) {
+                    return listOf(PlanIssue.LinkLocked(index + 2))
+                }
+                updatedAt = at
+            }
+        }
+
+        return updatedPlan.validateLocked(
+            config = config,
+            limits = limits,
+            anchorAtMillis = chainAnchor,
+            now = now,
+            fromLinkIndex = snapshot.index,
+        )
+    }
+
+    /** 提前结束（权限失败 / 明确拒绝）：整链作废。 */    fun abort(context: Context, reason: ScheduledBolusChain.AbortReason) {
         cancel(context, reason)
     }
 
@@ -623,7 +749,29 @@ object ScheduledBolusRuntime {
                     terminal = aborted to ScheduledBolusChain.AbortReason.FOREIGN_BOLUS
                 } else {
                     // 单笔预约在校验层就被拒绝（R21），运行时不再保留「首笔无后续就清状态」的守卫。
-                    val resolved = plan.resolvedLinks()
+                    // 首笔实际开始可能晚于计划：先按真实时刻重排，再看是否会挤进 5 分钟下限。
+                    val actualPlan = plan.moveFirstTo(observation.observedAtMillis)
+                    val resolved = actualPlan.resolvedLinks()
+                    val lockedIssues = actualPlan.validateLocked(
+                        config = config,
+                        limits = limitsFor(context),
+                        anchorAtMillis = observation.observedAtMillis,
+                        now = observation.observedAtMillis,
+                        fromLinkIndex = 0,
+                    )
+                    if (lockedIssues.isNotEmpty()) {
+                        val reason = if (lockedIssues.any { it is PlanIssue.CrossesMidnight }) {
+                            ScheduledBolusChain.AbortReason.CROSSES_MIDNIGHT
+                        } else {
+                            ScheduledBolusChain.AbortReason.INTERVAL_TOO_SHORT
+                        }
+                        val aborted = ScheduledBolusChain.abort(snapshot, reason)
+                        planValue = actualPlan
+                        snapshotValue = aborted
+                        persist(context)
+                        terminal = aborted to reason
+                        return@synchronized
+                    }
                     val started = ScheduledBolusChain.start(
                         chainId = snapshot.chainId,
                         links = resolved,
@@ -636,6 +784,7 @@ object ScheduledBolusRuntime {
                         firstStartedAtMillis = observation.observedAtMillis,
                         requireConfirmation = !PumppanPrefs.scheduledAutoSend(context),
                     )
+                    planValue = actualPlan
                     snapshotValue = started
                     persist(context)
                     // R19：首笔晚开始可能把后续笔推过 24:00，运行时立刻终止（界面只显示 HH:mm）。
@@ -658,9 +807,44 @@ object ScheduledBolusRuntime {
                 return@synchronized
             }
 
+            val beforeFirstStarted = snapshot.firstStartedAtMillis
             val after = ScheduledBolusChain.onStartObservation(snapshot, observation)
             if (after == snapshot) return
-            snapshotValue = after
+            if (beforeFirstStarted == null && after.firstStartedAtMillis != null) {
+                // 首笔的真实开始证据晚于发出时刻：整条链改锚，不能让第 2 笔
+                // 还按「发出 -98」的旧时刻起算，否则会悄悄挤进不足 5 分钟的间隔。
+                val actualPlan = plan.moveFirstTo(after.firstStartedAtMillis)
+                val resolved = actualPlan.resolvedLinks()
+                val lockedIssues = actualPlan.validateLocked(
+                    config = config,
+                    limits = limitsFor(context),
+                    anchorAtMillis = after.firstStartedAtMillis,
+                    now = observation.observedAtMillis,
+                    fromLinkIndex = snapshot.index,
+                )
+                if (lockedIssues.isNotEmpty()) {
+                    val reason = if (lockedIssues.any { it is PlanIssue.CrossesMidnight }) {
+                        ScheduledBolusChain.AbortReason.CROSSES_MIDNIGHT
+                    } else {
+                        ScheduledBolusChain.AbortReason.INTERVAL_TOO_SHORT
+                    }
+                    val aborted = ScheduledBolusChain.abort(after, reason)
+                    planValue = actualPlan
+                    snapshotValue = aborted
+                    persist(context)
+                    terminal = aborted to reason
+                    return@synchronized
+                }
+                planValue = actualPlan
+                snapshotValue = ScheduledBolusChain.rebaseFirstStart(
+                    snapshot = after,
+                    startedAtMillis = after.firstStartedAtMillis,
+                    resolvedLinks = resolved,
+                    config = config,
+                )
+            } else {
+                snapshotValue = after
+            }
             persist(context)
             if (after.isTerminal) {
                 terminal = after to after.abortReason
@@ -744,6 +928,15 @@ object ScheduledBolusRuntime {
         // 不再追加第二条（避免同 id 原地改字 + FLAG_ONLY_ALERT_ONCE 不弹的观感问题）。
         ScheduledBolusNotifications.cancel(context)
         ScheduledBolusNotifications.cancelLegacyDue(context)
+    }
+
+    private fun isValidBolusDose(doseMilliunits: Long, limits: BolusLimits): Boolean {
+        if (doseMilliunits > Int.MAX_VALUE.toLong()) return false
+        return BolusDoseRules.check(
+            milliunits = doseMilliunits.toInt(),
+            segment = BolusDoseSegment.TOTAL,
+            limits = limits,
+        ).isValid
     }
 
     private fun limitsFor(context: Context): BolusLimits =

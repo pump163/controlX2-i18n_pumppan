@@ -1550,6 +1550,7 @@
     <string name="scheduled_issue_interval_short">Bolus %1$d is less than %2$d min after the previous one</string>
     <string name="scheduled_issue_interval_long">Bolus %1$d is more than %2$d min after the previous one</string>
     <string name="scheduled_issue_first_past">The first bolus time has already passed</string>
+    <string name="scheduled_issue_link_locked">Bolus %1$d is locked and cannot be changed</string>
     <string name="scheduled_tab_title">Timed</string>
     <string name="scheduled_preset_need_values">Fill in Bolus 2 or 3 with a gap and dose first.</string>
     <string name="scheduled_row_running">Delivering</string>
@@ -1562,9 +1563,12 @@
     <string name="scheduled_field_interval">Interval (min)</string>
     <string name="scheduled_field_time">Time (HH:mm)</string>
     <string name="scheduled_next">Next</string>
+    <string name="scheduled_ui_back">Back</string>
+    <string name="scheduled_apply">Apply</string>
+    <string name="scheduled_ui_applied">Changes applied</string>
     <string name="scheduled_back">Edit</string>
     <string name="scheduled_run">Run</string>
-    <string name="scheduled_confirm_title">Confirm these boluses</string>
+    <string name="scheduled_confirm_title">Confirm the schedule</string>
     <string name="scheduled_point_index">Bolus %1$d</string>
     <string name="scheduled_run_status">%1$s · delivered %2$d / %3$d</string>
     <string name="scheduled_row_done">Delivered</string>
@@ -1621,6 +1625,7 @@
     <string name="scheduled_abort_send_unknown">No start evidence after send</string>
     <string name="scheduled_abort_grace_expired">No start within grace period; dose cancelled</string>
     <string name="scheduled_abort_preflight_timeout">Timed out waiting for pump link; first dose not sent</string>
+    <string name="scheduled_abort_interval_short">First bolus started late, leaving less than the minimum gap before the next bolus</string>
     <string name="scheduled_waiting_link">Waiting for pump link… %1$d s left</string>
     <string name="scheduled_row_waiting_first">Waiting for pump link; first dose not sent</string>
     <string name="notification_service_title">ControlX2 is running</string>

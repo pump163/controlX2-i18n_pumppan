@@ -1543,6 +1543,7 @@
     <string name="scheduled_issue_interval_short">第 %1$d 笔距上一笔少于 %2$d 分钟</string>
     <string name="scheduled_issue_interval_long">第 %1$d 笔距上一笔多于 %2$d 分钟</string>
     <string name="scheduled_issue_first_past">第一笔的时刻已经过去</string>
+    <string name="scheduled_issue_link_locked">第 %1$d 笔已锁定，不能修改</string>
     <string name="scheduled_tab_title">定时</string>
     <string name="scheduled_preset_need_values">请先填好第 2 或第 3 笔的间隔与剂量。</string>
     <string name="scheduled_row_running">输注中</string>
@@ -1555,9 +1556,12 @@
     <string name="scheduled_field_interval">间隔（分钟）</string>
     <string name="scheduled_field_time">时刻（HH:mm）</string>
     <string name="scheduled_next">下一步</string>
+    <string name="scheduled_ui_back">上一步</string>
+    <string name="scheduled_apply">应用</string>
+    <string name="scheduled_ui_applied">更改已应用</string>
     <string name="scheduled_back">返回修改</string>
     <string name="scheduled_run">执行</string>
-    <string name="scheduled_confirm_title">请确认这三笔</string>
+    <string name="scheduled_confirm_title">请确认定时链</string>
     <string name="scheduled_point_index">第 %1$d 笔</string>
     <string name="scheduled_run_status">%1$s · 已完成 %2$d / %3$d 笔</string>
     <string name="scheduled_row_done">已输注</string>
@@ -1615,6 +1619,7 @@
     <string name="scheduled_abort_grace_expired">宽限期内未确认开始，已撤销本笔</string>
     <string name="scheduled_abort_preflight_failed">执行前检查未通过</string>
     <string name="scheduled_abort_preflight_timeout">等待链路超时，首笔未发出</string>
+    <string name="scheduled_abort_interval_short">首笔开始较晚，与下一笔的间隔已不足下限，定时链已取消</string>
     <string name="scheduled_waiting_link">等待链路就绪… 剩余 %1$d 秒</string>
     <string name="scheduled_row_waiting_first">等待链路，首笔未发出</string>
     <string name="notification_service_title">ControlX2 正在运行</string>

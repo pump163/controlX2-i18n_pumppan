@@ -189,7 +189,7 @@ fun ScheduledBolusTab(
         }
     }
 
-    fun buildPlan(now: Long): ScheduledPlan? {
+    fun buildPlan(now: Long, firstAtMillis: Long = now): ScheduledPlan? {
         val firstDose = parseDose(doses[0]) ?: return null
         val links = mutableListOf<ScheduledBolusChain.Link>()
         for (i in 0 until 2) {
@@ -214,7 +214,7 @@ fun ScheduledBolusTab(
                 )
             }
         }
-        return ScheduledPlan(firstAtMillis = now, firstDoseMilliunits = firstDose, links = links)
+        return ScheduledPlan(firstAtMillis = firstAtMillis, firstDoseMilliunits = firstDose, links = links)
     }
 
     fun goNext() {
@@ -232,6 +232,28 @@ fun ScheduledBolusTab(
         issues = emptyList()
         confirmPlan = plan
         confirming = true
+    }
+
+    /**
+     * 第三阶段「应用」：只改尚未锁定的后续笔，先校验、通过才落盘。
+     * 不通过时保留原链，输入框留给用户继续改。
+     */
+    fun applyEditedPlan() {
+        val base = ScheduledBolusRuntime.currentPlan() ?: return
+        val now = System.currentTimeMillis()
+        val draft = buildPlan(now, base.firstAtMillis)
+        if (draft == null) {
+            fatalText = context.getString(R.string.scheduled_ui_incomplete)
+            return
+        }
+        val found = ScheduledBolusRuntime.applyPendingPlan(context, draft, now)
+        snapshot = ScheduledBolusRuntime.currentSnapshot()
+        if (found.isNotEmpty()) {
+            issues = found
+            return
+        }
+        issues = emptyList()
+        toastText = context.getString(R.string.scheduled_ui_applied)
     }
 
     fun startExecution(extendedUnknownAccepted: Boolean) {
@@ -417,6 +439,19 @@ fun ScheduledBolusTab(
     val activeNow = snapshot != null && !terminalNow
     val confirmNow = confirming && confirmPlan != null
 
+    // 第三阶段：只有草稿与运行时里的链存在差异时才允许「应用」。
+    // 比对从当前尚未锁定的笔开始，已执行的首笔/前几笔不参与。
+    val applyEnabled = run {
+        val snap = snapshot
+        if (snap == null || snap.isTerminal || confirming || executing) return@run false
+        val base = ScheduledBolusRuntime.currentPlan() ?: return@run false
+        val draft = buildPlan(uiNow, base.firstAtMillis) ?: return@run true
+        if (draft.firstDoseMilliunits != base.firstDoseMilliunits) return@run true
+        (snap.index until base.links.size).any { index ->
+            draft.links.getOrNull(index) != base.links[index]
+        }
+    }
+
     // 内容区可滚动，操作栏固定在底部（与「大剂量」页同一套底栏样式）。
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -498,57 +533,8 @@ fun ScheduledBolusTab(
                 return uiNow + config.advanceNoticeMs < rowDue
             }
 
-            /** 提交一笔修改：未开始时只改表单；已 arm 时同步改链（越界/非步进值会被回退并提示）。 */
-            fun commitDose(linkIndex: Int, text: String) {
-                val dose = parseDose(text)
-                if (snap != null && dose != null) {
-                    val outOfRange = dose > limits.maxBolusMilliunits.toLong() ||
-                        dose < limits.minBolusMilliunits.toLong()
-                    val badStep = dose % limits.bolusIncrementMilliunits.toLong() != 0L
-                    val accepted = ScheduledBolusRuntime.editPending(
-                        context, linkIndex, doseMilliunits = dose,
-                    )
-                    snapshot = ScheduledBolusRuntime.currentSnapshot()
-                    if (!accepted && (outOfRange || badStep)) {
-                        // 运行时拒绝后把输入框拉回链里的真实值，避免“界面显示 21U、实际计划 20U”。
-                        val restored = ScheduledBolusRuntime.currentPlan()
-                            ?.resolvedLinks()
-                            ?.getOrNull(linkIndex)
-                            ?.doseMilliunits
-                        doses[linkIndex + 1] = restored?.let { uPlain(it) } ?: ""
-                        toastText = when {
-                            outOfRange ->
-                                context.getString(R.string.scheduled_issue_dose_range, linkIndex + 2)
-                            else ->
-                                context.getString(
-                                    R.string.scheduled_issue_dose_step,
-                                    linkIndex + 2,
-                                    uPlain(limits.bolusIncrementMilliunits.toLong()),
-                                )
-                        }
-                    }
-                }
-            }
-
-            fun commitInterval(linkIndex: Int, text: String) {
-                val minutes = text.trim().toLongOrNull() ?: return
-                if (snap != null) {
-                    ScheduledBolusRuntime.editPending(
-                        context, linkIndex, intervalMs = minutes * 60_000L,
-                    )
-                    snapshot = ScheduledBolusRuntime.currentSnapshot()
-                }
-            }
-
-            fun commitTime(linkIndex: Int, text: String) {
-                val at = parseClock(text, System.currentTimeMillis()) ?: return
-                if (snap != null) {
-                    ScheduledBolusRuntime.editPending(
-                        context, linkIndex, absoluteAtMillis = at,
-                    )
-                    snapshot = ScheduledBolusRuntime.currentSnapshot()
-                }
-            }
+            // 第三阶段起，输入框只改草稿；点「应用」才一次性校验并落链。
+            // 这样非法值不会像以前那样一边打字一边写进运行时，也无从绕过 5 分钟下限。
 
             /** 行首提示：计划 / 预计 / 已开始 / 输注中 / 已执行。 */
             fun linkHint(linkIndex: Int): String? {
@@ -600,17 +586,17 @@ fun ScheduledBolusTab(
                     dose = doses[1],
                     onDose = {
                         doses[1] = it
-                        commitDose(linkIndex, it)
+                        issues = emptyList()
                     },
                     interval = if (absoluteMode) null else intervals[0],
                     onInterval = {
                         intervals[0] = it
-                        commitInterval(linkIndex, it)
+                        issues = emptyList()
                     },
                     time = if (absoluteMode) times[0] else null,
                     onTime = {
                         times[0] = it
-                        commitTime(linkIndex, it)
+                        issues = emptyList()
                     },
                     hint = linkHint(linkIndex),
                     enabled = rowEditable(linkIndex),
@@ -623,26 +609,24 @@ fun ScheduledBolusTab(
                     dose = doses[2],
                     onDose = {
                         doses[2] = it
-                        commitDose(linkIndex, it)
+                        issues = emptyList()
                     },
                     interval = if (absoluteMode) null else intervals[1],
                     onInterval = {
                         intervals[1] = it
-                        commitInterval(linkIndex, it)
+                        issues = emptyList()
                     },
                     time = if (absoluteMode) times[1] else null,
                     onTime = {
                         times[1] = it
-                        commitTime(linkIndex, it)
+                        issues = emptyList()
                     },
                     hint = linkHint(linkIndex),
                     enabled = rowEditable(linkIndex),
                 )
             }
-            if (snap == null) {
-                if (issues.isNotEmpty()) {
-                    item { IssueList(issues, limits) }
-                }
+            if (issues.isNotEmpty()) {
+                item { IssueList(issues, limits) }
             }
         }
 
@@ -939,7 +923,7 @@ fun ScheduledBolusTab(
         }
         }
 
-        // ---- 固定操作栏：编辑 [清除 / ＋ / 下一步]；确认 [取消 / ＋ / 执行] ----
+        // ---- 固定操作栏：编辑 [取消 / ＋ / 下一步]；确认 [取消 / ＋ / 执行]；执行后 [取消 / ＋ / 应用] ----
         BolusBottomBar {
             when {
                 terminalNow -> Button(
@@ -962,13 +946,14 @@ fun ScheduledBolusTab(
                     OutlinedButton(
                         onClick = {
                             when {
+                                executing -> cancelActiveRun()
                                 activeNow -> cancelActiveRun()
                                 confirmNow -> {
+                                    // 第二阶段左键是「上一步」：退回输入页继续改，不取消预约。
                                     confirming = false
                                     confirmPlan = null
                                     issues = emptyList()
                                 }
-                                executing -> cancelActiveRun()
                                 else -> clearForm()
                             }
                         },
@@ -977,17 +962,17 @@ fun ScheduledBolusTab(
                         Text(
                             stringResource(
                                 when {
-                                    activeNow -> R.string.scheduled_ui_cancel
-                                    confirmNow -> R.string.scheduled_ui_cancel_short
                                     executing -> R.string.scheduled_ui_cancel
-                                    else -> R.string.scheduled_ui_clear
+                                    activeNow -> R.string.scheduled_ui_cancel
+                                    confirmNow -> R.string.scheduled_ui_back
+                                    else -> R.string.scheduled_ui_cancel_short
                                 },
                             ),
                         )
                     }
                     OutlinedButton(
                         onClick = { addPresetFromForm() },
-                        enabled = snapshot == null && !executing,
+                        enabled = !executing,
                         modifier = Modifier.semantics {
                             contentDescription = context.getString(R.string.scheduled_preset_add_action)
                         },
@@ -996,14 +981,26 @@ fun ScheduledBolusTab(
                     }
                     Button(
                         onClick = {
-                            if (confirmNow) startExecution(false) else goNext()
+                            when {
+                                confirmNow -> startExecution(false)
+                                activeNow -> applyEditedPlan()
+                                else -> goNext()
+                            }
                         },
-                        enabled = !executing,
+                        enabled = when {
+                            confirmNow -> !executing
+                            activeNow -> applyEnabled
+                            else -> !executing
+                        },
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(
                             stringResource(
-                                if (confirmNow) R.string.scheduled_run else R.string.scheduled_next,
+                                when {
+                                    confirmNow -> R.string.scheduled_run
+                                    activeNow -> R.string.scheduled_apply
+                                    else -> R.string.scheduled_next
+                                },
                             ),
                         )
                     }
@@ -1287,20 +1284,20 @@ private fun abortLabel(reason: ScheduledBolusChain.AbortReason): String = string
         ScheduledBolusChain.AbortReason.CROSSES_MIDNIGHT -> R.string.scheduled_abort_crosses_midnight
         ScheduledBolusChain.AbortReason.PREFLIGHT_FAILED -> R.string.scheduled_abort_preflight_failed
         ScheduledBolusChain.AbortReason.PREFLIGHT_TIMEOUT -> R.string.scheduled_abort_preflight_timeout
+        ScheduledBolusChain.AbortReason.INTERVAL_TOO_SHORT -> R.string.scheduled_abort_interval_short
     },
 )
 
 private fun issueText(issue: PlanIssue, limits: BolusLimits): String {
-    // `validate` 里剂量相关的 step 是 0 基（0 = 首笔），界面按 1 基显示；
-    // 间隔/负间隔/跨天用的是另一套 1 基序号，不能统一 +1（真机 22:58 复现：
-    // 真实报错是第 2/3 笔剂量不在 0.05 网格，界面却显示成「第 1/2 笔」）。
+    // 计划/运行时的所有 step 已统一为 1 基界面笔号，这里不再做二次位移。
     val step = when (issue) {
-        is PlanIssue.DoseOutOfRange -> issue.step + 1
-        is PlanIssue.DoseOffIncrement -> issue.step + 1
-        is PlanIssue.CrossesMidnight -> if (issue.step == 0) 1 else issue.step
+        is PlanIssue.DoseOutOfRange -> issue.step
+        is PlanIssue.DoseOffIncrement -> issue.step
+        is PlanIssue.CrossesMidnight -> issue.step
         is PlanIssue.NegativeInterval -> issue.step
         is PlanIssue.IntervalTooShort -> issue.step
         is PlanIssue.IntervalTooLong -> issue.step
+        is PlanIssue.LinkLocked -> issue.step
         else -> 0
     }
     return when (issue) {
@@ -1313,6 +1310,7 @@ private fun issueText(issue: PlanIssue, limits: BolusLimits): String {
         is PlanIssue.IntervalTooShort -> "第 $step 笔间隔少于 ${issue.minMs / 60_000} 分钟"
         is PlanIssue.IntervalTooLong -> "第 $step 笔间隔多于 ${issue.maxMs / 60_000} 分钟"
         is PlanIssue.FirstTimeInPast -> "第一笔时刻已经过去"
+        is PlanIssue.LinkLocked -> "第 $step 笔已锁定，不能修改"
         else -> ""
     }
 }

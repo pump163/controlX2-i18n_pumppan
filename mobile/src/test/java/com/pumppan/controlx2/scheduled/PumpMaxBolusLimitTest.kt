@@ -38,7 +38,7 @@ class PumpMaxBolusLimitTest {
             ),
         )
         val issues = plan.validate(ScheduledBolusConfig(), hard, now = NOW)
-        assertTrue(issues.toString(), issues.any { it is PlanIssue.DoseOutOfRange && it.step == 0 })
+        assertTrue(issues.toString(), issues.any { it is PlanIssue.DoseOutOfRange && it.step == 1 })
     }
 
     @Test

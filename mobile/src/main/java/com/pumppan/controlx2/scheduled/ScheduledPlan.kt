@@ -1,5 +1,8 @@
 package com.pumppan.controlx2.scheduled
 
+import com.pumppan.controlx2.bolus.state.BolusDoseIssue
+import com.pumppan.controlx2.bolus.state.BolusDoseRules
+import com.pumppan.controlx2.bolus.state.BolusDoseSegment
 import com.pumppan.controlx2.bolus.state.BolusLimits
 
 /**
@@ -154,6 +157,9 @@ sealed interface PlanIssue {
 
     /** 首笔剂量缺失（表单未填）。 */
     data object MissingFirstDose : PlanIssue
+
+    /** 已锁定的笔被请求修改；`step` 是界面口径的 1 基笔号。 */
+    data class LinkLocked(val step: Int) : PlanIssue
 }
 
 /**
@@ -166,50 +172,139 @@ fun ScheduledPlan.validate(
     limits: BolusLimits,
     now: Long,
     toleranceMs: Long = 0L,
+): List<PlanIssue> = validateInternal(
+    config = config,
+    limits = limits,
+    now = now,
+    toleranceMs = toleranceMs,
+    checkFirstAt = true,
+    checkFirstDose = true,
+    checkCount = true,
+    fromLinkIndex = 0,
+)
+
+/**
+ * 首笔已执行、链已锁定后的复检：不再校验首笔本身，只从 [anchorAtMillis]
+ * （当前这一笔之前的真实开始证据）顺推尚未执行的笔。
+ *
+ * 这一步专门堵住「先把间隔填成 5 分钟过确认，执行后改成 3 分钟」的绕过：
+ * 当前笔和后续笔的距离都按真实锚点重算，仍必须满足 `minLinkIntervalMs`。
+ */
+fun ScheduledPlan.validateLocked(
+    config: ScheduledBolusConfig,
+    limits: BolusLimits,
+    anchorAtMillis: Long,
+    now: Long,
+    fromLinkIndex: Int = 0,
+): List<PlanIssue> {
+    val issues = mutableListOf<PlanIssue>()
+    if (fromLinkIndex !in 0 until links.size) return issues
+
+    fun checkDose(step: Int, dose: Long) {
+        scheduledDoseIssue(step, dose, limits)?.let { issues += it }
+    }
+
+    var previousAt = anchorAtMillis
+    var lastAt = anchorAtMillis
+    for (index in fromLinkIndex until links.size) {
+        val link = links[index]
+        val at = link.absoluteAtMillis ?: (previousAt + link.delayAfterPreviousMs)
+        val interval = at - previousAt
+        checkDose(index + 2, link.doseMilliunits)
+        when {
+            interval < 0L -> issues += PlanIssue.NegativeInterval(index + 2)
+            interval < config.minLinkIntervalMs ->
+                issues += PlanIssue.IntervalTooShort(index + 2, config.minLinkIntervalMs)
+        }
+        if (interval > config.maxLinkIntervalMs) {
+            issues += PlanIssue.IntervalTooLong(index + 2, config.maxLinkIntervalMs)
+        }
+        previousAt = at
+        lastAt = at
+    }
+
+    val dayEnd = anchorAtMillis.toLocalDateStart() + ONE_DAY_MS
+    if (lastAt + config.confirmTimeoutMs > dayEnd) {
+        issues += PlanIssue.CrossesMidnight(links.size + 1)
+    }
+    return issues
+}
+
+private fun ScheduledPlan.validateInternal(
+    config: ScheduledBolusConfig,
+    limits: BolusLimits,
+    now: Long,
+    toleranceMs: Long,
+    checkFirstAt: Boolean,
+    checkFirstDose: Boolean,
+    checkCount: Boolean,
+    fromLinkIndex: Int,
 ): List<PlanIssue> {
     val issues = mutableListOf<PlanIssue>()
 
-    if (firstDoseMilliunits <= 0L) issues += PlanIssue.MissingFirstDose
-    if (totalCount < config.minChainLinks) issues += PlanIssue.TooFewLinks(config.minChainLinks)
-    if (totalCount > config.maxChainCount) issues += PlanIssue.TooManyLinks(config.maxChainCount)
-    if (firstAtMillis < now - toleranceMs) issues += PlanIssue.FirstTimeInPast
+    if (checkFirstDose && firstDoseMilliunits <= 0L) issues += PlanIssue.MissingFirstDose
+    if (checkCount && totalCount < config.minChainLinks) {
+        issues += PlanIssue.TooFewLinks(config.minChainLinks)
+    }
+    if (checkCount && totalCount > config.maxChainCount) {
+        issues += PlanIssue.TooManyLinks(config.maxChainCount)
+    }
+    if (checkFirstAt && firstAtMillis < now - toleranceMs) issues += PlanIssue.FirstTimeInPast
 
     fun checkDose(step: Int, dose: Long) {
-        if (dose < limits.minBolusMilliunits || dose > limits.maxBolusMilliunits) {
-            issues += PlanIssue.DoseOutOfRange(step)
-        } else if (limits.bolusIncrementMilliunits > 0 && dose % limits.bolusIncrementMilliunits != 0L) {
-            issues += PlanIssue.DoseOffIncrement(step, limits.bolusIncrementMilliunits)
-        }
+        scheduledDoseIssue(step, dose, limits)?.let { issues += it }
     }
 
-    checkDose(0, firstDoseMilliunits)
+    if (checkFirstDose) checkDose(1, firstDoseMilliunits)
     // 用 timeline 的「实际差值」判断负间隔：绝对时刻早于上一笔时 resolvedLinks 会把
     // 间隔夹到 0，直接看 delayAfterPreviousMs 会漏掉这种情况。
     timeline().drop(1).forEachIndexed { index, point ->
-        checkDose(index + 1, point.doseMilliunits)
+        if (index < fromLinkIndex) return@forEachIndexed
+        checkDose(index + 2, point.doseMilliunits)
         val interval = point.intervalFromPreviousMs
         if (interval < 0L) {
-            issues += PlanIssue.NegativeInterval(index + 1)
+            issues += PlanIssue.NegativeInterval(index + 2)
         } else if (interval < config.minLinkIntervalMs) {
-            issues += PlanIssue.IntervalTooShort(index + 1, config.minLinkIntervalMs)
+            issues += PlanIssue.IntervalTooShort(index + 2, config.minLinkIntervalMs)
         }
         if (interval > config.maxLinkIntervalMs) {
-            issues += PlanIssue.IntervalTooLong(index + 1, config.maxLinkIntervalMs)
+            issues += PlanIssue.IntervalTooLong(index + 2, config.maxLinkIntervalMs)
         }
     }
 
     // 不许跨天：提前提醒不能落到前一天，最后一笔的确认窗不能落到次日。
     val dayStart = firstAtMillis.toLocalDateStart()
     val dayEnd = dayStart + ONE_DAY_MS
-    if (firstAtMillis - config.advanceNoticeMs < dayStart) {
-        issues += PlanIssue.CrossesMidnight(0)
+    if (checkFirstAt && firstAtMillis - config.advanceNoticeMs < dayStart) {
+        issues += PlanIssue.CrossesMidnight(1)
     }
     timeline().lastOrNull()?.let { last ->
         if (last.atMillis + config.confirmTimeoutMs > dayEnd) {
-            issues += PlanIssue.CrossesMidnight(last.linkIndex + 1)
+            issues += PlanIssue.CrossesMidnight(last.linkIndex + 2)
         }
     }
     return issues
+}
+
+/**
+ * 剂量规则只走大剂量公共判定层，不在定时链里再抄一遍上下限/步进。
+ * `step` 统一为界面口径的 1 基笔号（1 = 首笔，2 = 第二笔…）。
+ */
+private fun scheduledDoseIssue(step: Int, dose: Long, limits: BolusLimits): PlanIssue? {
+    if (dose > Int.MAX_VALUE.toLong()) return PlanIssue.DoseOutOfRange(step)
+    val check = BolusDoseRules.check(
+        milliunits = dose.toInt(),
+        segment = BolusDoseSegment.TOTAL,
+        limits = limits,
+    )
+    return when (check.issue) {
+        null -> null
+        BolusDoseIssue.NEGATIVE,
+        BolusDoseIssue.BELOW_MINIMUM,
+        BolusDoseIssue.ABOVE_MAXIMUM -> PlanIssue.DoseOutOfRange(step)
+        BolusDoseIssue.NOT_ALIGNED ->
+            PlanIssue.DoseOffIncrement(step, limits.bolusIncrementMilliunits)
+    }
 }
 
 private const val ONE_DAY_MS = 24L * 60 * 60 * 1000

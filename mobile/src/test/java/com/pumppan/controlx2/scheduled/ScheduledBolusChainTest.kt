@@ -132,6 +132,54 @@ class ScheduledBolusChainTest {
     }
 
     @Test
+    fun `absolute link keeps its clock time after first start rebase`() {
+        val link = ScheduledBolusChain.Link(
+            doseMilliunits = 1_000L,
+            delayAfterPreviousMs = 0L,
+            absoluteAtMillis = 20_000L,
+        )
+        val chain = ScheduledBolusChain.start(
+            chainId = "c4",
+            links = listOf(link),
+            anchorAtMillis = 10_000L,
+            config = config,
+        )
+        assertEquals(20_000L, chain.dueAtMillis)
+        val rebased = ScheduledBolusChain.rebaseFirstStart(
+            snapshot = chain,
+            startedAtMillis = 15_000L,
+            resolvedLinks = listOf(link.copy(delayAfterPreviousMs = 5_000L)),
+            config = config,
+        )
+        assertEquals(20_000L, rebased.dueAtMillis)
+    }
+
+    @Test
+    fun `rebase after first bolus actually starts shifts the next relative due`() {
+        val chain = ScheduledBolusChain.start(
+            chainId = "c3",
+            links = listOf(
+                ScheduledBolusChain.Link(1_000L, 300_000L),
+                ScheduledBolusChain.Link(2_000L, 300_000L),
+            ),
+            anchorAtMillis = 10_000L,
+            config = config,
+            firstBolusId = 7001,
+        )
+        val replayed = ScheduledBolusChain.onStartObservation(chain, started(7001, 20_000L))
+        val rebased = ScheduledBolusChain.rebaseFirstStart(
+            snapshot = replayed,
+            startedAtMillis = 20_000L,
+            resolvedLinks = chain.runs.map { it.link },
+            config = config,
+        )
+        assertEquals(20_000L, rebased.anchorAtMillis)
+        assertEquals(20_000L + 300_000L, rebased.dueAtMillis)
+        assertEquals(20_000L, rebased.firstStartedAtMillis)
+        assertEquals(ScheduledBolusChain.State.COUNTING, rebased.state)
+    }
+
+    @Test
     fun `auto mode delivers then start evidence advances to next link anchored at start time`() {
         var chain = ScheduledBolusChain.tick(chainOfTwo(), 610_000L, config)
         assertEquals(ScheduledBolusChain.State.SENDING, chain.state)

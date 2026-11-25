@@ -53,18 +53,23 @@ object ScheduledBolusChain {
         CROSSES_MIDNIGHT, // 首笔晚开始导致后续笔落到次日（R19：不许跨天）
         PREFLIGHT_FAILED, // 执行前置检查不通过（链路不新鲜 / 有计划外大剂量）
         PREFLIGHT_TIMEOUT, // 首笔点执行后等待链路就绪超时（未发出首笔）
+        INTERVAL_TOO_SHORT, // 首笔实际开始晚于计划，使后续笔落到不足 5 分钟的间隔
     }
 
     /**
      * 预约池里取出的单笔：剂量 + 相对上一笔开始证据的延迟。
-     * [absoluteAtMillis] 非空表示用户是按绝对时刻填的，仅用于计划期展示与换算；
-     * 进入链之前必须先经 `ScheduledPlan.resolvedLinks()` 折算成延迟。
+     * [absoluteAtMillis] 非空表示用户按绝对钟点填写；运行时该笔仍按这个钟点走，
+     * 不随首笔/上一笔实际开始时间漂移。
      */
     data class Link(
         val doseMilliunits: Long,
         val delayAfterPreviousMs: Long,
         val absoluteAtMillis: Long? = null,
     )
+
+    /** 该笔的真实到点：绝对时刻笔用钟点，相对笔用「上一笔真实开始 + 间隔」。 */
+    private fun Link.dueAfter(anchorAtMillis: Long): Long =
+        absoluteAtMillis ?: (anchorAtMillis + delayAfterPreviousMs)
 
     /** 每笔的运行记录（只在内存；设计 §8.0 明确不落库）。 */
     data class LinkRun(
@@ -167,12 +172,48 @@ object ScheduledBolusChain {
             state = State.COUNTING,
             runs = links.map { LinkRun(it) },
             anchorAtMillis = anchorAtMillis,
-            dueAtMillis = anchorAtMillis + first.delayAfterPreviousMs,
+            dueAtMillis = first.dueAfter(anchorAtMillis),
             lastNotifiedAtMillis = null,
             knownBolusIds = firstBolusId?.let { setOf(it) } ?: emptySet(),
             firstSentAtMillis = firstSentAtMillis,
             firstStartedAtMillis = firstStartedAtMillis,
             requireConfirmation = requireConfirmation,
+        )
+    }
+
+    /**
+     * 首笔拿到「泵确认已开始」的证据后，把整条链锚到真实开始时刻。
+     *
+     * 发出 `-98` 时只能先拿发送时刻当临时锚点；如果首笔实际开始得晚，
+     * 后续相对笔必须一起顺延，绝对时刻笔则重新计算与真实锚点的差值。
+     * 这个更新只做时间重排，不改已经发出的首笔，也不碰 bolusId / 宽限信息。
+     */
+    fun rebaseFirstStart(
+        snapshot: Snapshot,
+        startedAtMillis: Long,
+        resolvedLinks: List<Link>,
+        config: ScheduledBolusConfig,
+    ): Snapshot {
+        if (snapshot.isTerminal) return snapshot
+        if (resolvedLinks.size != snapshot.runs.size) return snapshot
+        val runs = snapshot.runs.mapIndexed { index, run ->
+            run.copy(link = resolvedLinks[index])
+        }
+        val current = runs.getOrNull(snapshot.index) ?: return snapshot
+        val due = current.link.dueAfter(startedAtMillis)
+        val shouldReturnToCounting = snapshot.state in setOf(
+            State.NOTIFIED,
+            State.ALERTING,
+            State.WARNING,
+        ) && due > startedAtMillis + config.advanceNoticeMs
+        return snapshot.copy(
+            runs = runs,
+            anchorAtMillis = startedAtMillis,
+            dueAtMillis = due,
+            firstStartedAtMillis = snapshot.firstStartedAtMillis ?: startedAtMillis,
+            state = if (shouldReturnToCounting) State.COUNTING else snapshot.state,
+            confirmDeadlineAtMillis = if (shouldReturnToCounting) null else snapshot.confirmDeadlineAtMillis,
+            lastNotifiedAtMillis = if (shouldReturnToCounting) null else snapshot.lastNotifiedAtMillis,
         )
     }
 
@@ -344,7 +385,7 @@ object ScheduledBolusChain {
             runs = runs,
             index = nextIndex,
             anchorAtMillis = startedAt,
-            dueAtMillis = startedAt + runs[nextIndex].link.delayAfterPreviousMs,
+            dueAtMillis = runs[nextIndex].link.dueAfter(startedAt),
             confirmDeadlineAtMillis = null,
             lastNotifiedAtMillis = null,
         )

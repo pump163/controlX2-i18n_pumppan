@@ -121,4 +121,59 @@ class ScheduledPlanTest {
         val issues = samplePlan().validate(config, x2, now = at(13, 0))
         assertTrue(issues.any { it is PlanIssue.FirstTimeInPast })
     }
+
+    @Test
+    fun `locked chain rejects second bolus within five minutes of actual first start`() {
+        // 用户口径：第一笔 12:00 开始，第二笔不能是 12:03。
+        val plan = samplePlan().withAbsoluteAt(0, at(12, 3))
+        val issues = plan.validateLocked(
+            config = config,
+            limits = x2,
+            anchorAtMillis = at(12, 0),
+            now = at(12, 0),
+        )
+        assertTrue(
+            issues.toString(),
+            issues.any { it is PlanIssue.IntervalTooShort && it.step == 2 },
+        )
+    }
+
+    @Test
+    fun `locked chain accepts 12 15 then requires third at or after 12 20`() {
+        // 第二笔改到 12:15 后，第三笔必须 ≥ 12:20。
+        val good = samplePlan()
+            .withAbsoluteAt(0, at(12, 15))
+            .withAbsoluteAt(1, at(12, 20))
+        val goodIssues = good.validateLocked(
+            config, x2, anchorAtMillis = at(12, 0), now = at(12, 0),
+        )
+        assertTrue(goodIssues.toString(), goodIssues.isEmpty())
+
+        val bad = samplePlan()
+            .withAbsoluteAt(0, at(12, 15))
+            .withAbsoluteAt(1, at(12, 18))
+        val badIssues = bad.validateLocked(
+            config, x2, anchorAtMillis = at(12, 0), now = at(12, 0),
+        )
+        assertTrue(
+            badIssues.toString(),
+            badIssues.any { it is PlanIssue.IntervalTooShort && it.step == 3 },
+        )
+    }
+
+    @Test
+    fun `first bolus starting late shrinks the next absolute interval`() {
+        // 计划首笔 12:00、第二笔 12:10；首笔实际 12:06 才开始 → 只剩 4 分钟。
+        val plan = samplePlan().withAbsoluteAt(0, at(12, 10))
+        val issues = plan.validateLocked(
+            config = config,
+            limits = x2,
+            anchorAtMillis = at(12, 6),
+            now = at(12, 6),
+        )
+        assertTrue(
+            issues.toString(),
+            issues.any { it is PlanIssue.IntervalTooShort && it.step == 2 },
+        )
+    }
 }
