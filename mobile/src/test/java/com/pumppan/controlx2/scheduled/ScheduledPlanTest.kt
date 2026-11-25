@@ -139,6 +139,49 @@ class ScheduledPlanTest {
     }
 
     @Test
+    fun `two bolus plan has first plus one link and validates`() {
+        val plan = ScheduledPlan(
+            firstAtMillis = at(12, 0),
+            firstDoseMilliunits = 1_000L,
+            links = listOf(ScheduledBolusChain.Link(2_000L, 10 * 60 * 1000L)),
+        )
+        val points = plan.timeline()
+        assertEquals(2, plan.totalCount)
+        assertEquals(2, points.size)
+        assertEquals(at(12, 10), points[1].atMillis)
+        assertEquals(10 * 60 * 1000L, points[1].intervalFromPreviousMs)
+        assertTrue(plan.validate(config, x2, now = at(11, 0)).isEmpty())
+    }
+
+    @Test
+    fun `two bolus plan enforces five minute minimum on its only link`() {
+        fun planWithInterval(intervalMs: Long) = ScheduledPlan(
+            firstAtMillis = at(12, 0),
+            firstDoseMilliunits = 1_000L,
+            links = listOf(ScheduledBolusChain.Link(2_000L, intervalMs)),
+        )
+
+        val exactlyFive = planWithInterval(5 * 60 * 1000L)
+        assertTrue(
+            exactlyFive.validateLocked(
+                config, x2, anchorAtMillis = at(12, 0), now = at(12, 0),
+            ).toString(),
+            exactlyFive.validateLocked(
+                config, x2, anchorAtMillis = at(12, 0), now = at(12, 0),
+            ).isEmpty(),
+        )
+
+        val tooShort = planWithInterval(5 * 60 * 1000L - 1L)
+        val issues = tooShort.validateLocked(
+            config, x2, anchorAtMillis = at(12, 0), now = at(12, 0),
+        )
+        assertTrue(
+            issues.toString(),
+            issues.any { it is PlanIssue.IntervalTooShort && it.step == 2 },
+        )
+    }
+
+    @Test
     fun `locked chain accepts 12 15 then requires third at or after 12 20`() {
         // 第二笔改到 12:15 后，第三笔必须 ≥ 12:20。
         val good = samplePlan()

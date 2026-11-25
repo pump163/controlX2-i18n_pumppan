@@ -216,6 +216,31 @@ class ScheduledBolusChainTest {
     }
 
     @Test
+    fun `two bolus chain is done after first and its single link`() {
+        var chain = ScheduledBolusChain.start(
+            chainId = "c5",
+            links = listOf(ScheduledBolusChain.Link(1_000L, 600_000L)),
+            anchorAtMillis = 10_000L,
+            config = config,
+            firstBolusId = 8803,
+        )
+        // 首笔的终态不在 runs 里，不能推进链。
+        chain = ScheduledBolusChain.onTerminal(chain, 8803, ScheduledBolusChain.STATUS_COMPLETE)
+        assertEquals(ScheduledBolusChain.State.COUNTING, chain.state)
+        assertEquals(0, chain.index)
+
+        chain = ScheduledBolusChain.tick(chain, 610_000L, config)
+        assertEquals(ScheduledBolusChain.State.SENDING, chain.state)
+        chain = ScheduledBolusChain.registerPermission(chain, 8804)
+        chain = ScheduledBolusChain.onStartObservation(chain, started(8804, 700_000L))
+        chain = ScheduledBolusChain.onTerminal(chain, 8804, ScheduledBolusChain.STATUS_COMPLETE)
+
+        assertEquals(ScheduledBolusChain.State.DONE, chain.state)
+        assertTrue(chain.isTerminal)
+        assertEquals(0, chain.remainingCount)
+    }
+
+    @Test
     fun `last link completes and chain is done`() {
         var chain = ScheduledBolusChain.tick(chainOfTwo(), 610_000L, config)
         chain = ScheduledBolusChain.registerPermission(chain, 8801)
