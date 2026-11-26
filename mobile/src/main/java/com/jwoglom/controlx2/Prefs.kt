@@ -202,6 +202,18 @@ class Prefs(val context: Context) {
         prefs().edit().putString("glucose-unit", unit?.name).commit()
     }
 
+    /**
+     * 是否锁定血糖单位。锁定后单位切换控件禁用；该状态与具体页面无关，
+     * CGM 血糖输入、校准 BG 输入等所有血糖入口共用同一份偏好。
+     */
+    fun glucoseUnitLocked(): Boolean {
+        return prefs().getBoolean("glucose-unit-locked", false)
+    }
+
+    fun setGlucoseUnitLocked(locked: Boolean) {
+        prefs().edit().putBoolean("glucose-unit-locked", locked).commit()
+    }
+
 
     /**
      * Whether to show qualifying event toasts from CommService.

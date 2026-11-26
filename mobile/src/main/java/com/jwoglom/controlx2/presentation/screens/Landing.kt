@@ -79,6 +79,7 @@ import com.jwoglom.controlx2.presentation.navigation.BolusInputPrefill
 import com.jwoglom.controlx2.presentation.screens.sections.Actions
 import com.jwoglom.controlx2.presentation.screens.sections.BolusWindow
 import com.jwoglom.controlx2.presentation.screens.sections.CGMActions
+import com.jwoglom.controlx2.presentation.screens.sections.CGMCalibration
 import com.jwoglom.controlx2.presentation.screens.sections.CartridgeActions
 import com.jwoglom.controlx2.presentation.screens.sections.ControlIQSettingsActions
 import com.jwoglom.controlx2.presentation.screens.sections.FeatureFlags
@@ -411,8 +412,23 @@ fun Landing(
                                 sendMessage = sendMessage,
                                 sendPumpCommands = sendPumpCommands,
                                 historyLogViewModel = historyLogViewModel,
+                                navigateToCalibration = {
+                                    selectedItem = LandingSection.CGM_CALIBRATION
+                                },
                                 navigateBack = {
                                     selectedItem = LandingSection.ACTIONS
+                                },
+                            )
+                        }
+
+                        LandingSection.CGM_CALIBRATION -> {
+                            CGMCalibration(
+                                innerPadding = innerPadding,
+                                sendMessage = sendMessage,
+                                sendPumpCommands = sendPumpCommands,
+                                historyLogViewModel = historyLogViewModel,
+                                navigateBack = {
+                                    selectedItem = LandingSection.CGM_ACTIONS
                                 },
                             )
                         }
@@ -687,6 +703,7 @@ enum class LandingSection(@StringRes val labelRes: Int, val icon: ImageVector, v
 
     ACTIONS(R.string.dashboard_actions, Icons.Filled.Create, true),
     CGM_ACTIONS(R.string.dashboard_actions, Icons.Filled.Create, false),
+    CGM_CALIBRATION(R.string.cgm_calibration_title, Icons.Filled.Create, false),
     CARTRIDGE_ACTIONS(R.string.dashboard_actions, Icons.Filled.Create, false),
     PROFILE_ACTIONS(R.string.dashboard_profiles, Icons.Filled.Create, false),
     SOUND_SETTINGS_ACTIONS(R.string.dashboard_profiles, Icons.Filled.Create, false),
@@ -712,6 +729,7 @@ fun LandingSection.parentSection(): LandingSection? = when (this) {
     LandingSection.BOLUS_V2,
     LandingSection.ACTIONS,
     LandingSection.SETTINGS -> null
+    LandingSection.CGM_CALIBRATION -> LandingSection.CGM_ACTIONS
     LandingSection.CGM_ACTIONS,
     LandingSection.CARTRIDGE_ACTIONS,
     LandingSection.PROFILE_ACTIONS,

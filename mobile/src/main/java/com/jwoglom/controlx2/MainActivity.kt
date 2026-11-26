@@ -94,6 +94,7 @@ import com.jwoglom.pumpx2.pump.messages.response.control.EnterFillTubingModeResp
 import com.jwoglom.pumpx2.pump.messages.response.control.ExitChangeCartridgeModeResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.ExitFillTubingModeResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.InitiateBolusResponse
+import com.jwoglom.pumpx2.pump.messages.response.control.RemoteBgEntryResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.RemoteCarbEntryResponse
 import com.jwoglom.pumpx2.pump.messages.response.controlStream.DetectingCartridgeStateStreamResponse
 import com.jwoglom.pumpx2.pump.messages.response.controlStream.EnterChangeCartridgeModeStateStreamResponse
@@ -104,6 +105,8 @@ import com.jwoglom.pumpx2.pump.messages.response.controlStream.PumpingStateStrea
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.BolusCalcDataSnapshotResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CGMGlucoseAlertSettingsResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CGMStatusResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CGMStatusCResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CgmStatusV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.BasalLimitSettingsResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoAbstractResponse
@@ -1213,6 +1216,14 @@ class MainActivity : ComponentActivity() {
                     CGMStatusResponse.SessionState.SESSION_STOP_PENDING -> CGMSessionState.STOPPING
                     else -> null
                 }
+                dataStore.cgmSessionStartedPumpTimeSec.value =
+                    message.sensorStartedTimestamp.takeIf {
+                        message.sessionState == CGMStatusResponse.SessionState.SESSION_ACTIVE
+                    }
+                if (message.sessionState == CGMStatusResponse.SessionState.SESSION_STOPPED) {
+                    // 会话停了就没有“当前探头”；避免校准页拿旧型号继续放行。
+                    dataStore.cgmSensorType.value = null
+                }
                 dataStore.cgmSessionExpireRelative.value = when (message.sessionState) {
                     CGMStatusResponse.SessionState.SESSION_ACTIVE -> shortTimeAgo(
                             pumpTimeToLocalTz(message.sensorStartedTimestampInstant)
@@ -1238,6 +1249,37 @@ class MainActivity : ComponentActivity() {
                     CGMStatusResponse.TransmitterBatteryStatus.OUT_OF_RANGE -> "OOR"
                     else -> ""
                 }
+            }
+            is CgmStatusV2Response -> {
+                // Mobi 专用（min API 3.5）：补上 X2 的 CGMStatusResponse 缺失的探头型号。
+                dataStore.cgmSensorType.value = message.cgmSensorType
+                dataStore.cgmSessionStartedPumpTimeSec.value =
+                    message.sensorStartedTimestamp.takeIf {
+                        message.sessionState == CgmStatusV2Response.SessionState.SESSION_ACTIVE
+                    }
+            }
+            is CGMStatusCResponse -> {
+                // API 3.8+ 的通用状态回包，字段与 V2 同语义。
+                dataStore.cgmSessionState.value = when (message.sessionState) {
+                    CGMStatusCResponse.SessionState.SESSION_ACTIVE -> CGMSessionState.ACTIVE
+                    CGMStatusCResponse.SessionState.STATUS_STOPPED -> CGMSessionState.STOPPED
+                    CGMStatusCResponse.SessionState.STATUS_START_PENDING -> CGMSessionState.STARTING
+                    CGMStatusCResponse.SessionState.SESSION_STOP_PENDING -> CGMSessionState.STOPPING
+                    else -> null
+                }
+                dataStore.cgmSensorType.value = when (message.cgmSensorType) {
+                    CGMStatusCResponse.CgmSensorType.DEXCOM_G6 ->
+                        CgmStatusV2Response.CgmSensorType.DEXCOM_G6
+                    CGMStatusCResponse.CgmSensorType.DEXCOM_G7 ->
+                        CgmStatusV2Response.CgmSensorType.DEXCOM_G7
+                    CGMStatusCResponse.CgmSensorType.FSL2 ->
+                        CgmStatusV2Response.CgmSensorType.FSL2
+                    else -> null
+                }
+                dataStore.cgmSessionStartedPumpTimeSec.value =
+                    message.sensorStartedTimestamp.takeIf {
+                        message.sessionState == CGMStatusCResponse.SessionState.SESSION_ACTIVE
+                    }
             }
             is CurrentEGVGuiDataResponse -> {
                 dataStore.cgmReading.value = message.cgmReading
@@ -1279,6 +1321,13 @@ class MainActivity : ComponentActivity() {
             is BolusPermissionResponse -> {
                 dataStore.bolusPermissionResponse.value = message
                 PumpStateSupplier.inProgressBolusId = Supplier { message.bolusId }
+            }
+            is RemoteBgEntryResponse -> {
+                dataStore.remoteBgEntryResponse.value = message
+                // 校准只认本次请求的真实回包；缓存回包不能当成“刚校准成功”。
+                if (!cached) {
+                    dataStore.remoteBgEntryResponseAt.value = System.currentTimeMillis()
+                }
             }
             is RemoteCarbEntryResponse -> {
                 dataStore.bolusCarbEntryResponse.value = message
@@ -1344,6 +1393,10 @@ class MainActivity : ComponentActivity() {
             }
             is TimeSinceResetResponse -> {
                 dataStore.timeSinceResetResponse.value = message
+                // 校准用泵时间必须是本次请求的真实回包；缓存命中的时间不能当“刚取到”。
+                if (!cached) {
+                    dataStore.timeSinceResetResponseAt.value = System.currentTimeMillis()
+                }
             }
             is LoadStatusResponse -> {
                 dataStore.loadStatusResponse.value = message

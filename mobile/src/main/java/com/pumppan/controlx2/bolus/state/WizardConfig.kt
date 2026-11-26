@@ -18,6 +18,28 @@ data class FingerstickRange(
 )
 
 /**
+ * CGM 校准的本地校验阈值。全部来自 `assets/pump-capabilities.json` 的
+ * `wizard.cgmCalibration`，业务代码不写死阈值。
+ *
+ * 依据：t:slim X2 手册第 23 章——BG 40–400 mg/dL、采集于过去 5 分钟内、
+ * 血糖变化速度超过 2 mg/dL/min 或趋势箭头向上/向下/双向上/双向下时不要校准。
+ * [supportedSensors] 只列已确认可校准的型号；Libre 2 Plus 尚未知，默认不在表内。
+ */
+data class CgmCalibrationConfig(
+    val enabled: Boolean = true,
+    val supportedSensors: Set<String> = setOf("DEXCOM_G6", "DEXCOM_G7"),
+    val bgMinMgdl: Int = 40,
+    val bgMaxMgdl: Int = 400,
+    val bgMaxAgeMillis: Long = 300_000L,
+    val sgvMinMgdl: Int = 40,
+    val sgvMaxMgdl: Int = 400,
+    val sgvMaxAgeMillis: Long = 300_000L,
+    val maxTrendRateMgdlPerMin: Double = 2.0,
+    val requireRecentBgConfirmation: Boolean = true,
+    val requestTimeoutMillis: Long = 15_000L,
+)
+
+/**
  * 向导（大剂量计算器）的机型配置。**全部数值来自 `assets/pump-capabilities.json`**，
  * 本文件只保留兜底默认值，业务代码不得写死阈值。
  *
@@ -76,6 +98,8 @@ data class WizardConfig(
     val reportBgToPump: Boolean = false,
     /** `-98` 是否上报 IOB（毫单位）。默认否：不留医疗记录。 */
     val reportIobToPump: Boolean = false,
+    /** CGM 校准页的安全阈值与型号白名单；缺省见 [CgmCalibrationConfig]。 */
+    val cgmCalibration: CgmCalibrationConfig = CgmCalibrationConfig(),
 ) {
     /** 未知 / 未识别型号取保守默认，绝不回退到任何「更宽」的全局值。 */
     fun cgmPrefillRangeFor(sensorKey: String?): CgmPrefillRange =

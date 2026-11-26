@@ -84,7 +84,23 @@
       "fetchThrottleMillis": 10000,
       "reportCarbsToPump": false,
       "reportBgToPump": false,
-      "reportIobToPump": false
+      "reportIobToPump": false,
+      "cgmCalibration": {
+        "enabled": true,
+        "supportedSensors": [
+          "DEXCOM_G6",
+          "DEXCOM_G7"
+        ],
+        "bgMinMgdl": 40,
+        "bgMaxMgdl": 400,
+        "bgMaxAgeMillis": 300000,
+        "sgvMinMgdl": 40,
+        "sgvMaxMgdl": 400,
+        "sgvMaxAgeMillis": 300000,
+        "maxTrendRateMgdlPerMin": 2.0,
+        "requireRecentBgConfirmation": true,
+        "requestTimeoutMillis": 15000
+      }
     },
     "polling": {
       "immediatePollIntervalMs": 10000,

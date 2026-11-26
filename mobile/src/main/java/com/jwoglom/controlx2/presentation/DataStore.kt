@@ -14,7 +14,9 @@ import com.jwoglom.pumpx2.pump.messages.response.control.BolusPermissionResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.CancelBolusResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.InitiateBolusResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.RemoteCarbEntryResponse
+import com.jwoglom.pumpx2.pump.messages.response.control.RemoteBgEntryResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.BolusCalcDataSnapshotResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CgmStatusV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBGResponse
@@ -105,6 +107,10 @@ class DataStore {
     val cgmSessionState = MutableLiveData<CGMSessionState>()
     val cgmSessionExpireRelative = MutableLiveData<String>()
     val cgmSessionExpireExact = MutableLiveData<String>()
+    /** 激活 CGM 的探头型号；X2 的 CGMStatusResponse 不含此字段，仅在 Mobi 的 V2 回包写入。 */
+    val cgmSensorType = MutableLiveData<CgmStatusV2Response.CgmSensorType>()
+    /** 当前会话启动时刻（泵 2008 epoch 秒）；用于判断历史日志里的探头型号是否属于本会话。 */
+    val cgmSessionStartedPumpTimeSec = MutableLiveData<Long>()
     val cgmTransmitterStatus = MutableLiveData<String>()
     /** Pump-side CGM high/low alert thresholds, mg/dL. Null when disabled or unavailable. */
     val cgmHighAlertThreshold = MutableLiveData<Int>()
@@ -150,9 +156,14 @@ class DataStore {
     val tempRateHoursRawValue = MutableLiveData<String?>()
 
     val timeSinceResetResponse = MutableLiveData<TimeSinceResetResponse>()
+    /** TimeSinceResetResponse **收到**的本地时间；校准发送前据此判断泵时间是否够新。 */
+    val timeSinceResetResponseAt = MutableLiveData<Long>()
     val loadStatusResponse = MutableLiveData<LoadStatusResponse>()
     val bolusPermissionResponse = MutableLiveData<BolusPermissionResponse>()
     val bolusCarbEntryResponse = MutableLiveData<RemoteCarbEntryResponse>()
+    /** 独立 CGM 校准（RemoteBgEntry，-73）的回包；页面据此区分 accepted / failed。 */
+    val remoteBgEntryResponse = MutableLiveData<RemoteBgEntryResponse>()
+    val remoteBgEntryResponseAt = MutableLiveData<Long>()
     val bolusInitiateResponse = MutableLiveData<InitiateBolusResponse>()
     val bolusCancelResponse = MutableLiveData<CancelBolusResponse>()
     val lastBolusStatusResponse = MutableLiveData<LastBolusStatusAbstractResponse>()
@@ -247,6 +258,8 @@ class DataStore {
         cgmSessionState.logOnChange("cgmSessionState")
         cgmSessionExpireRelative.logOnChange("cgmSessionExpireRelative")
         cgmSessionExpireExact.logOnChange("cgmSessionExpireExact")
+        cgmSensorType.logOnChange("cgmSensorType")
+        cgmSessionStartedPumpTimeSec.logOnChange("cgmSessionStartedPumpTimeSec")
         cgmTransmitterStatus.logOnChange("cgmTransmitterStatus")
         cgmHighAlertThreshold.logOnChange("cgmHighAlertThreshold")
         cgmLowAlertThreshold.logOnChange("cgmLowAlertThreshold")
@@ -290,6 +303,9 @@ class DataStore {
         tempRateHoursRawValue.logOnChange("tempRateHoursRawValue")
 
         timeSinceResetResponse.logOnChange("timeSinceResetResponse")
+        timeSinceResetResponseAt.logOnChange("timeSinceResetResponseAt")
+        remoteBgEntryResponse.logOnChange("remoteBgEntryResponse")
+        remoteBgEntryResponseAt.logOnChange("remoteBgEntryResponseAt")
         loadStatusResponse.logOnChange("loadStatusResponse")
         bolusPermissionResponse.logOnChange("bolusPermissionResponse")
         bolusCarbEntryResponse.logOnChange("bolusCarbEntryResponse")

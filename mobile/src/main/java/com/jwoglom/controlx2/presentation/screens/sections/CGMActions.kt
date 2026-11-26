@@ -18,6 +18,7 @@ import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.pullrefresh.PullRefreshIndicator
 import androidx.compose.material.pullrefresh.pullRefresh
@@ -94,6 +95,7 @@ fun CGMActions(
     _stopG6CgmSessionMenuState: Boolean = false,
     _startG7CgmSessionMenuState: Boolean = false,
     _stopG7CgmSessionMenuState: Boolean = false,
+    navigateToCalibration: () -> Unit = {},
     navigateBack: () -> Unit
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -199,6 +201,25 @@ fun CGMActions(
                         Line(context.getString(R.string.pumppan_model_unsupported_setting, pumpModelDisplayName(context, model)))
                         Line("")
                     }
+                }
+
+                item {
+                    ListItem(
+                        headlineContent = {
+                            Text(context.getString(R.string.cgm_calibration_entry))
+                        },
+                        supportingContent = {
+                            Text(context.getString(R.string.cgm_calibration_entry_summary))
+                        },
+                        trailingContent = {
+                            Icon(
+                                Icons.Filled.KeyboardArrowRight,
+                                contentDescription = context.getString(R.string.cgm_calibration_entry),
+                            )
+                        },
+                        modifier = Modifier.clickable { navigateToCalibration() },
+                    )
+                    Divider()
                 }
 
                 item {

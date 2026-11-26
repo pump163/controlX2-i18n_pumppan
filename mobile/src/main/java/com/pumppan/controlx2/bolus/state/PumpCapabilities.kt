@@ -99,8 +99,7 @@ data class PumpCapabilityProfile(
     val extendedPercentPresets: List<Int> = listOf(0, 50, 75),
     /** 向导（大剂量计算器）的阈值与上报开关；配置缺失时用 [WizardConfig.Default]。 */
     val wizard: WizardConfig = WizardConfig.Default,
-) {
-    fun maxExtendedSeconds(ciqEnabled: Boolean?): Int =
+) {    fun maxExtendedSeconds(ciqEnabled: Boolean?): Int =
         if (ciqEnabled == false) maxExtendedSecondsNonCiq else maxExtendedSecondsCiq
 }
 
@@ -386,6 +385,49 @@ object PumpCapabilities {
             reportCarbsToPump = obj.optBoolean("reportCarbsToPump", base.reportCarbsToPump),
             reportBgToPump = obj.optBoolean("reportBgToPump", base.reportBgToPump),
             reportIobToPump = obj.optBoolean("reportIobToPump", base.reportIobToPump),
+            cgmCalibration = parseCgmCalibration(
+                obj.optJSONObject("cgmCalibration"),
+                base.cgmCalibration,
+            ),
+        )
+    }
+
+    /** 读取 `wizard.cgmCalibration` 段；支持型号列表显式给出时覆盖默认白名单。 */
+    private fun parseCgmCalibration(
+        obj: JSONObject?,
+        base: CgmCalibrationConfig,
+    ): CgmCalibrationConfig {
+        if (obj == null) return base
+        val sensorArray = obj.optJSONArray("supportedSensors")
+        val sensors = if (sensorArray == null || sensorArray.length() == 0) {
+            base.supportedSensors
+        } else {
+            (0 until sensorArray.length()).mapNotNull { sensorArray.optString(it) }
+                .map { it.trim().uppercase() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        }
+        return CgmCalibrationConfig(
+            enabled = obj.optBoolean("enabled", base.enabled),
+            supportedSensors = sensors,
+            bgMinMgdl = obj.optInt("bgMinMgdl", base.bgMinMgdl),
+            bgMaxMgdl = obj.optInt("bgMaxMgdl", base.bgMaxMgdl),
+            bgMaxAgeMillis = obj.optLong("bgMaxAgeMillis", base.bgMaxAgeMillis),
+            sgvMinMgdl = obj.optInt("sgvMinMgdl", base.sgvMinMgdl),
+            sgvMaxMgdl = obj.optInt("sgvMaxMgdl", base.sgvMaxMgdl),
+            sgvMaxAgeMillis = obj.optLong("sgvMaxAgeMillis", base.sgvMaxAgeMillis),
+            maxTrendRateMgdlPerMin = obj.optDouble(
+                "maxTrendRateMgdlPerMin",
+                base.maxTrendRateMgdlPerMin,
+            ),
+            requireRecentBgConfirmation = obj.optBoolean(
+                "requireRecentBgConfirmation",
+                base.requireRecentBgConfirmation,
+            ),
+            requestTimeoutMillis = obj.optLong(
+                "requestTimeoutMillis",
+                base.requestTimeoutMillis,
+            ),
         )
     }
 
