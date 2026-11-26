@@ -1,8 +1,8 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-26 夜**（收尾文案统一 + CIQ 共存核对；前一批为定时大剂量阶段收尾与 CGM 校准页修复）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-26 夜**（CommService 冷启动 FGS ANR 修复；收尾文案统一 + CIQ 共存核对；前一批为定时大剂量阶段收尾与 CGM 校准页修复）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
-> 当前代码 HEAD：`007a1fbd`（中文文案统一与校准提示润色）；工作树仍有既有 `build.gradle`、`gradle.properties` 修改与未跟踪 docs/tools，不属于本轮提交范围。
+> 当前代码 HEAD：`f8d67dd2`（CommService 冷启动 FGS ANR 修复；前一批为中文文案统一与校准提示润色）；工作树仍有既有 `build.gradle`、`gradle.properties` 修改与未跟踪 docs/tools，不属于本轮提交范围。
 > **提交范围（2026-11-12 晚）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。
 > 本文档自包含，可脱离对话记录直接接手。
 >
@@ -19,6 +19,13 @@
 - CIQ 写操作仍走页面自己的 `ChangeControlIQSettingsRequest` / `SetSleepScheduleRequest`，查询器只读不写；不存在查询器自动改 CIQ 配置的路径。
 - `states.skipCiqTopicsWhenClosedLoopOff` 目前只有配置项、没有消费者，实际不生效。**不要接**：接上会在闭环关闭时停止读 CIQ 状态，设置页反而读不到当前值；保持现状即可。
 - 结论：CIQ 不需要按“大功能”推进，工作量就是上面这几条共存约束；后续只在 #44/#59 这类收尾里做文案/展示，不动控制语义。
+
+**追加：CommService 冷启动 FGS ANR 修复**
+- 真机 19:25 的死亡不是资源解析：`dumpsys activity exit-info` 为 `reason=6 (ANR)`，描述是 `Context.startForegroundService() did not then call Service.startForeground()`，ServiceRecord 指向 `CommService`；同一进程的 `main` 线程已回到 `epoll_wait`，属于启动阶段超过 5 秒。
+- 旧顺序在 `onCreate` 里先做 Timber、消息总线、HTTP 调试服务、PumpCommHandler，再在 `onStartCommand` 里 `updateNotification()`；安装后首轮冷启动类加载多，容易卡过 5 秒。
+- 修正：`onCreate` 的 `super.onCreate()` 之后立刻用最小通知 `startForeground()`，只依赖字符串/图标/通知通道，不读泵型号、不解析能力 JSON、不挂按钮；完整通知仍由 `onStartCommand` 的 `updateNotification("Initializing...")` 接管。TOS 未接受或服务关闭时补 `stopSelf()`，避免留下孤儿前台通知。
+- 验证：真机冷启动两次，从 `Launched service must call startForeground()` 到 `Service called startForeground()` 分别为 1.76s、1.22s；无新增 ANR/崩溃退出，泵能正常连上。
+- 提交 `f8d67dd2` 已推 Gitee `i18n-origin/pumppan`；mobile+wear release 已重编并覆盖 `D:\Programming\apk`。
 
 **本轮已完成**
 - 中文文案统一：`notification_enums.xml` 的“变送器”统一为“发射器”；“低校准错误警报 / 高校准错误警报”改为“校准误差偏低 / 偏高警报”。
