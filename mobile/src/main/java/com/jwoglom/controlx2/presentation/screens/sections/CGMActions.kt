@@ -198,7 +198,7 @@ fun CGMActions(
 
                     val model = determinePumpModel(deviceName.value ?: "")
                     if (model == KnownDeviceModel.TSLIM_X2) {
-                        Line(context.getString(R.string.pumppan_model_unsupported_setting, pumpModelDisplayName(context, model)))
+                        Line(context.getString(R.string.cgm_x2_calibration_only, pumpModelDisplayName(context, model)))
                         Line("")
                     }
                 }

@@ -306,13 +306,14 @@ fun CGMCalibration(
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val sgvValue = sgv.value?.takeIf { it > 0 }
                     Text(
                         text = stringResource(R.string.cgm_calibration_current_sgv),
                         style = MaterialTheme.typography.labelLarge,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = sgv.value?.let { GlucoseConverter.format(it, bgUnit) } ?: "--",
+                            text = sgvValue?.let { GlucoseConverter.format(it, bgUnit) } ?: "--",
                             style = MaterialTheme.typography.displaySmall,
                             fontWeight = FontWeight.Bold,
                         )
@@ -330,11 +331,12 @@ fun CGMCalibration(
                         }
                     }
                     Text(
-                        text = sgvAgeText(sgvAt.value, nowMillis)
-                            + if (trendRate.value != null) {
+                        text = sgvAgeText(if (sgvValue != null) sgvAt.value else null, nowMillis)
+                            + if (sgvValue != null && trendRate.value != null) {
                                 " · " + stringResource(
                                     R.string.cgm_calibration_trend_rate,
-                                    trendRate.value.toString(),
+                                    GlucoseConverter.format(trendRate.value!!, bgUnit),
+                                    bgUnit.abbreviation,
                                 )
                             } else {
                                 ""

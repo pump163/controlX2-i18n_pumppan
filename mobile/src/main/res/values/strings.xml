@@ -194,11 +194,12 @@
     <string name="glucose_unit_unlock">Unlock glucose unit</string>
     <string name="cgm_calibration_entry">Calibrate CGM</string>
     <string name="cgm_calibration_entry_summary">Enter a fingerstick BG for the active Dexcom G6/G7 sensor</string>
+    <string name="cgm_x2_calibration_only">This model (%1$s) supports CGM calibration only. Start or stop sensors on the pump.</string>
     <string name="cgm_calibration_title">Calibrate CGM</string>
     <string name="cgm_calibration_refresh">Refresh</string>
     <string name="cgm_calibration_intro">Use the same meter as usual and enter a fingerstick BG taken within the last 5 minutes. Do not calibrate while the trend arrow is rising or falling rapidly.</string>
     <string name="cgm_calibration_current_sgv">Current CGM (SGV)</string>
-    <string name="cgm_calibration_trend_rate">%1$d mg/dL/min</string>
+    <string name="cgm_calibration_trend_rate">%1$s %2$s/min</string>
     <string name="cgm_calibration_unit_row">Glucose unit</string>
     <string name="cgm_calibration_bg_label">Fingerstick BG</string>
     <string name="cgm_calibration_bg_invalid">Enter a valid number.</string>

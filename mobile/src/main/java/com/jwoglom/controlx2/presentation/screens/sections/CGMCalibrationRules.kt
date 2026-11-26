@@ -59,8 +59,9 @@ fun resolveCgmCalibrationSensor(
     }
 
     if (historySensor != null) {
-        val currentForSession = sessionStartedPumpTimeSec == null ||
-            (historyPumpTimeSec != null && historyPumpTimeSec >= sessionStartedPumpTimeSec)
+        val currentForSession = sessionStartedPumpTimeSec != null &&
+            historyPumpTimeSec != null &&
+            historyPumpTimeSec >= sessionStartedPumpTimeSec
         val mapped = historySensor.toCalibrationSensor()
         if (mapped != CgmCalibrationSensor.UNKNOWN) {
             return CgmCalibrationSensorResolution(

@@ -55,6 +55,19 @@ class CGMCalibrationRulesTest {
     }
 
     @Test
+    fun `history without session start is marked as recent only`() {
+        val resolution = resolveCgmCalibrationSensor(
+            statusType = null,
+            historySensor = DailyStatusHistoryLog.SensorType.CGM_TYPE_LIBRE2,
+            historyPumpTimeSec = 1200L,
+            sessionStartedPumpTimeSec = null,
+        )
+
+        assertEquals(CgmCalibrationSensor.LIBRE2, resolution.sensor)
+        assertEquals(CgmCalibrationSensorSource.HISTORY_RECENT, resolution.source)
+    }
+
+    @Test
     fun `no sensor evidence is unknown`() {
         val resolution = resolveCgmCalibrationSensor(
             statusType = CgmStatusV2Response.CgmSensorType.UNKNOWN,

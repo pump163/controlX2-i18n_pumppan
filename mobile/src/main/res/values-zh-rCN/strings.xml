@@ -188,11 +188,12 @@
     <string name="glucose_unit_unlock">解锁血糖单位</string>
     <string name="cgm_calibration_entry">校准 CGM</string>
     <string name="cgm_calibration_entry_summary">为当前激活的 Dexcom G6/G7 输入指尖血 BG</string>
+    <string name="cgm_x2_calibration_only">此型号（%1$s）仅支持 CGM 校准；启动或停止传感器请到泵本体操作。</string>
     <string name="cgm_calibration_title">校准 CGM</string>
     <string name="cgm_calibration_refresh">刷新</string>
     <string name="cgm_calibration_intro">校准前请确认：使用日常同一台血糖仪，输入 5 分钟内采集的指尖血；趋势箭头快速上升或下降时不要校准。</string>
     <string name="cgm_calibration_current_sgv">当前动态血糖值（SGV）</string>
-    <string name="cgm_calibration_trend_rate">%1$d mg/dL/min</string>
+    <string name="cgm_calibration_trend_rate">%1$s %2$s/分钟</string>
     <string name="cgm_calibration_unit_row">血糖单位</string>
     <string name="cgm_calibration_bg_label">指血 BG</string>
     <string name="cgm_calibration_bg_invalid">请输入有效数字。</string>
