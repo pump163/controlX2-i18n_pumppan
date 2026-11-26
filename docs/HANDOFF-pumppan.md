@@ -1,14 +1,23 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-26 夜**（CommService 冷启动 FGS ANR 修复；收尾文案统一 + CIQ 共存核对；前一批为定时大剂量阶段收尾与 CGM 校准页修复）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-26 深夜**（欠账收口第一批：死配置、节拍外置、查询域依赖、HTTP 安全门；前一批为冷启动 FGS ANR 修复 + 收尾文案统一）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
-> 当前代码 HEAD：`f8d67dd2`（CommService 冷启动 FGS ANR 修复；前一批为中文文案统一与校准提示润色）；工作树仍有既有 `build.gradle`、`gradle.properties` 修改与未跟踪 docs/tools，不属于本轮提交范围。
+> 当前代码 HEAD：`728376cf`（查询域命令清单下沉）；前一批 `f7c64800`（死配置清理 + adaptive 外置 + HTTP 安全门），再前 `e564b699`（编译日期版本与验收脚本）。
 > **提交范围（2026-11-12 晚）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。
 > 本文档自包含，可脱离对话记录直接接手。
 >
-> **2026-11-21 交接**：先读下面「2026-11-21 Phase 0」；再读「2026-11-21 双波按腿收尾」；11-13~11-25 的已拍板/已实现/半成品查 `docs/决策台账.md`（v2，67 条）。
+> **2026-11-21 交接**：先读下面「2026-11-21 Phase 0」；再读「2026-11-21 双波按腿收尾」；11-13~11-26 的已拍板/已实现/半成品查 `docs/决策台账.md`（v2）。
 
-## 2026-11-26 夜 收尾批次：文案统一 + CIQ 共存核对（最新，先读）
+## 2026-11-26 深夜 欠账收口第一批（最新，先读）
+
+**一句话**：从“加大功能”切到“阶段收尾”，先把留到大局已定的纯逻辑欠账开始还；本批不动大剂量通知、不碰 TIR、不改 CIQ 行为。
+
+- **死配置清理（QR-08）**：`freshness`、`budget`、`states.visibilityDebounceMs/bolusSessionPollMs/extendedSessionPollMs`、`switches.periodicEnabled/pageRefreshEnabled/backfillEnabled` 全部删除。保留 `states.skipCiqTopicsWhenClosedLoopOff`，按 11-26 结论不接线。
+- **节拍外置（QR-09）**：`SettingsQueryBackoff` 的 60s / 900s / 2 次 / 30s 已迁到 `base.json` 的 `default.adaptive`；`QueryPolicyLoader` 负责范围校验，加载失败回落同一组默认值。以后调节拍只改 JSON。
+- **查询域依赖下沉（ARCH-01）**：`QueryDomainRequests` 不再 import `presentation.screens.sections`；首页第二/三档、CGM 页、闭环设置页、档案页的命令清单都回到 query 层。泵版本与 CGM 门控由 `QueryContext` 在调用点注入，`QueryCoordinator` 通过 `contextProvider` 每次取最新值。
+- **HTTP 安全门（SEC-01）**：删除空实现的 `POST /api/pump/debug-write-bt-characteristic`（连同 OpenAPI 条目）；`POST /api/pump/messages`、`POST /api/comm/messages` 补 `unsafeEndpointsBlocked()`。`unsafe-raw-commands` 默认值未改。
+- **验证**：`:mobile:compileReleaseKotlin` 通过；`:mobile:testReleaseUnitTest` 全量通过。两批均已提交并推 Gitee。
+- **未动/下一批**：`BolusLimits.Default` 仍作为约 25 处默认参数（漏传会静默回落 25U）；12 个页面各有一份 `waitForLoaded()`；`ACTIONS/HOME_MIRROR/STATUS_BATCH` 仍未在 `forDomain` 登记；`DIAG-TEMP` 临时诊断包未删。这些留到下一批逐项处理。
 
 **一句话**：本阶段不再新增大功能；只收口已有能力、排 bug、润文案。大剂量通知保持最小实现（#31 后置），TIR 方向已放弃（#42/#54 关闭）；CIQ 不改行为，只确认和查询器不打架。
 
