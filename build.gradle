@@ -1,7 +1,10 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 buildscript {
     ext {
-        controlx2_version = "1.0.0-20260504"
+        // 版本号跟随本次编译日期，避免设置页长期停在固定日期。
+        // 注意：`gradle.properties` 已关闭 configuration-cache，否则配置阶段会被缓存，
+        // 跨天后版本号不会自动变化。
+        controlx2_version = "1.0.0-${new java.text.SimpleDateFormat('yyyyMMdd').format(new Date())}"
         pumpx2_version = "1.9.3"
         use_local_pumpx2 = System.properties.getOrDefault('use_local_pumpx2', 'false') == 'true'
         if (!use_local_pumpx2) {
