@@ -79,7 +79,7 @@ class QueryPolicyLoaderTest {
              "default":{"topics":{
                "IOB":{"intervalMs":60000,"floorIntervalMs":60000,"floorPriority":"P0_FLOOR","minIntervalMs":15000,"priority":"P0_FLOOR","onlyWhenVisible":false},
                "HISTORY":{"intervalMs":300000,"minIntervalMs":60000,"priority":"P2_DECORATIVE","onlyWhenVisible":false}},
-              "switches":{"periodicEnabled":true}}}
+              "switches":{"eventDrivenEnabled":true}}}
         """.trimIndent()
         val overlay = """
             {"platform":"mobile","model":"mobi","note":"测试覆盖层",
@@ -206,13 +206,15 @@ class QueryPolicyLoaderTest {
     }
 
     @Test
-    fun protectedPrioritiesAreOutOfDegradeOrder() {
+    fun adaptivePolicyIsLoadedAndConsumedByBackoff() {
         val policy = loadAsset()
 
-        assertEquals(listOf("P0_FLOOR", "P0_CONFIRM"), policy.budget.protectPriority)
-        assertEquals(listOf("P2_DECORATIVE", "P1_STATE"), policy.budget.degradeOrder)
-        val overlap = policy.budget.degradeOrder.filter { it in policy.budget.protectPriority }
-        assertTrue("protected priorities must not be degradable: $overlap", overlap.isEmpty())
+        assertEquals(60_000L, policy.adaptive.baseIntervalMs)
+        assertEquals(900_000L, policy.adaptive.maxIntervalMs)
+        assertEquals(2, policy.adaptive.stableObservations)
+        assertEquals(30_000L, policy.adaptive.minObserveGapMs)
+        // effective 段必须能指到真实消费点：SettingsQueryBackoff 读的就是这组值。
+        assertTrue(policy.effectiveValues().containsKey("adaptive.baseIntervalMs"))
     }
 
     @Test

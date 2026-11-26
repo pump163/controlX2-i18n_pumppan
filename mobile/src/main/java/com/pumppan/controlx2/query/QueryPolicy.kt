@@ -5,9 +5,11 @@ package com.pumppan.controlx2.query
  *
  * 只描述「多久发一次 / 保底多久 / 超了怎么办」；不表达「发什么、能不能发」。
  *
- * v2 相对 v1 的两处增量：
- * - 每个域可以有 `floorIntervalMs` / `floorPriority`：保底档，到期强制发，不看预算与可见性；
- * - `budget.protectPriority` 白名单：列进来的优先级不进降级，`degradeOrder` 只列可降级的。
+ * v2 相对 v1 的四处增量：
+ * - 每个域可以有 `floorIntervalMs` / `floorPriority`：保底档，到期强制发，不看可见性；
+ * - `adaptive`：设置页三域的变化驱动退避参数，原代码常量已外置；
+ * - `events` / `reconnect` / `switches` 只保留有运行期消费者的键；
+ * - 已删除 `freshness` / `budget` 等「只显示、不执行」的配置，避免 effective 段说谎。
  *
  * 平台 / 型号的差异由 `base + 覆盖` 目录层在读取时合并（`QueryPolicyLoader`），
  * 不在这里做运行期叠加。「按工作态换节奏」的想法见
@@ -19,9 +21,9 @@ data class QueryPolicy(
     val hash: String,
     val loadedAtMillis: Long,
     val topics: Map<String, TopicPolicy>,
-    val freshness: FreshnessPolicy,
+    /** 设置页三域的「变化驱动退避」参数；由 [SettingsQueryBackoff] 消费。 */
+    val adaptive: AdaptivePolicy,
     val states: StatesPolicy,
-    val budget: BudgetPolicy,
     val events: Map<String, EventPolicy>,
     val reconnect: ReconnectPolicy,
     val switches: SwitchesPolicy,
@@ -40,13 +42,10 @@ data class QueryPolicy(
             t.floorIntervalMs?.let { out["$name.floorIntervalMs"] = it }
             t.floorPriority?.let { out["$name.floorPriority"] = it }
         }
-        out["freshness.freshMs"] = freshness.freshMs
-        out["freshness.staleMaxMs"] = freshness.staleMaxMs
-        out["freshness.unavailableAfterMs"] = freshness.unavailableAfterMs
-        out["budget.perMinute"] = budget.perMinute
-        out["budget.burst"] = budget.burst
-        out["budget.protectPriority"] = budget.protectPriority.joinToString(",")
-        out["budget.degradeOrder"] = budget.degradeOrder.joinToString(",")
+        out["adaptive.baseIntervalMs"] = adaptive.baseIntervalMs
+        out["adaptive.maxIntervalMs"] = adaptive.maxIntervalMs
+        out["adaptive.stableObservations"] = adaptive.stableObservations
+        out["adaptive.minObserveGapMs"] = adaptive.minObserveGapMs
         out["states.connectedSettleMs"] = states.connectedSettleMs
         out["states.linkSilentAfterMs"] = states.linkSilentAfterMs
         // 2026-11-10：这两个开关已真正接上消费者（CgmQueryGate），必须出现在 effective 里，
@@ -91,30 +90,22 @@ data class TopicPolicy(
     fun hasFloor(): Boolean = floorIntervalMs != null
 }
 
-data class FreshnessPolicy(
-    val freshMs: Long,
-    val staleMaxMs: Long,
-    val unavailableAfterMs: Long,
+data class AdaptivePolicy(
+    /** 设置页刚进入 / 值变化后的基准周期。 */
+    val baseIntervalMs: Long = 60_000L,
+    /** 值长期不变后的上限周期。 */
+    val maxIntervalMs: Long = 900_000L,
+    /** 连续多少次「相同签名」后退到上限；首次回包只建立基线。 */
+    val stableObservations: Int = 2,
+    /** 同一域两次「计入稳定」的最小间隔，避免一轮多包被误记多次。 */
+    val minObserveGapMs: Long = 30_000L,
 )
 
 data class StatesPolicy(
     val connectedSettleMs: Long,
     val linkSilentAfterMs: Long,
-    val visibilityDebounceMs: Long,
     val skipCgmTopicWhenSessionStopped: Boolean,
     val skipCiqTopicsWhenClosedLoopOff: Boolean,
-    val bolusSessionPollMs: Long,
-    val extendedSessionPollMs: Long,
-)
-
-data class BudgetPolicy(
-    val perMinute: Int,
-    val burst: Int,
-    val burstWindowMs: Long,
-    /** 只列可降级项，按顺序先降前面的；不应包含 protectPriority 里的优先级。 */
-    val degradeOrder: List<String>,
-    /** 白名单：列进来的优先级不进降级、不被预算拒绝。 */
-    val protectPriority: List<String> = listOf("P0_FLOOR", "P0_CONFIRM"),
 )
 
 data class EventPolicy(
@@ -161,9 +152,6 @@ data class FlapPolicy(
 )
 
 data class SwitchesPolicy(
-    val periodicEnabled: Boolean,
-    val pageRefreshEnabled: Boolean,
-    val backfillEnabled: Boolean,
     val eventDrivenEnabled: Boolean,
 )
 

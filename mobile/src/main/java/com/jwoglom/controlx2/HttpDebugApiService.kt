@@ -344,7 +344,6 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
                 // S4 窗口验证：不用真打一笔大剂量，也能核对 1s 窗口的节拍与去重。
                 // GET /api/query/window?action=open|close|status&domain=BOLUS_OUTCOME&ms=60000
                 method == Method.GET && uri == "/api/query/window" -> handleQueryWindow(session)
-                method == Method.POST && uri == "/api/pump/debug-write-bt-characteristic" -> handlePumpDebugWriteBtCharacteristic(session)
                 // DIAG-TEMP BEGIN：临时断连监控取回端点
                 method == Method.GET && uri == "/api/diag/state" -> handleDiagState()
                 method == Method.GET && uri == "/api/diag/files" -> handleDiagFiles()
@@ -853,6 +852,7 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
         }
 
         private fun handlePumpMessagesPost(session: IHTTPSession): Response {
+            unsafeEndpointsBlocked()?.let { return it }
             try {
                 // Read POST body
                 val contentLength = session.headers["content-length"]?.toIntOrNull() ?: 0
@@ -1274,6 +1274,7 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
         }
 
         private fun handleMessagingPost(session: IHTTPSession): Response {
+            unsafeEndpointsBlocked()?.let { return it }
             try {
                 // Read POST body
                 val contentLength = session.headers["content-length"]?.toIntOrNull() ?: 0
@@ -1523,23 +1524,6 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
         }
 
         // DIAG-TEMP END
-
-        private fun handlePumpDebugWriteBtCharacteristic(session: IHTTPSession): Response {
-
-
-            val buildRequestBlob: (String, List<ByteArray>) -> ByteArray = {
-                uuid: String, values: List<ByteArray> ->
-                    val obj = JSONObject()
-                    obj.put("characteristicUuid", uuid.toString())
-                    obj.put("valuesHex", values.map { Hex.encodeHexString(it) })
-
-                    obj.toString() as ByteArray
-            }
-
-            // todo
-
-            return newFixedLengthResponse("")
-        }
     }
 
     private fun typeNameFromTypeId(typeId: Int): String? {

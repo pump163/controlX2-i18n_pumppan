@@ -69,9 +69,9 @@ object QueryPolicyLoader {
                 ),
             )
             Timber.i(
-                "QueryPolicyLoader loaded class=%s(%s) from=%s topics=%d fresh=%dms",
+                "QueryPolicyLoader loaded class=%s(%s) from=%s topics=%d adaptive=%dms",
                 selected.key, selected.source, composed.joinToString(","),
-                loaded.topics.size, loaded.freshness.freshMs,
+                loaded.topics.size, loaded.adaptive.baseIntervalMs,
             )
         } catch (t: Throwable) {
             val fallback = fallbackPolicy(loadedAtMillis = System.currentTimeMillis())
@@ -247,14 +247,24 @@ object QueryPolicyLoader {
             }
         }
 
-        // ---- freshness ----
-        val fObj = default.optJSONObject("freshness") ?: JSONObject()
-        checkUnknownKeys(fObj, setOf("freshMs", "staleMaxMs", "unavailableAfterMs"), "default.freshness", d)
-        val fresh = d.long(fObj, "freshMs", DEFAULT_FRESHNESS.freshMs, 1_000L, 3_600_000L, "default.freshness")
-        val stale = d.long(fObj, "staleMaxMs", DEFAULT_FRESHNESS.staleMaxMs, 1_000L, 24 * 3_600_000L, "default.freshness")
-        val unavailable = d.long(fObj, "unavailableAfterMs", DEFAULT_FRESHNESS.unavailableAfterMs, 1_000L, 24 * 3_600_000L, "default.freshness")
-        if (!(fresh < stale && stale < unavailable)) {
-            rejected += "default.freshness:notMonotonic($fresh,$stale,$unavailable)"
+        // ---- adaptive（设置页三域的变化驱动退避）----
+        val aObj = default.optJSONObject("adaptive") ?: JSONObject()
+        checkUnknownKeys(
+            aObj,
+            setOf("baseIntervalMs", "maxIntervalMs", "stableObservations", "minObserveGapMs"),
+            "default.adaptive", d,
+        )
+        val adaptive = AdaptivePolicy(
+            baseIntervalMs = d.long(aObj, "baseIntervalMs", DEFAULT_ADAPTIVE.baseIntervalMs, 5_000L, 600_000L, "default.adaptive"),
+            maxIntervalMs = d.long(aObj, "maxIntervalMs", DEFAULT_ADAPTIVE.maxIntervalMs, 60_000L, 3_600_000L, "default.adaptive"),
+            stableObservations = d.int(aObj, "stableObservations", DEFAULT_ADAPTIVE.stableObservations, 1, 20, "default.adaptive"),
+            minObserveGapMs = d.long(aObj, "minObserveGapMs", DEFAULT_ADAPTIVE.minObserveGapMs, 1_000L, 300_000L, "default.adaptive"),
+        )
+        if (adaptive.maxIntervalMs < adaptive.baseIntervalMs) {
+            rejected += "default.adaptive:max<base(${adaptive.maxIntervalMs},${adaptive.baseIntervalMs})"
+        }
+        if (adaptive.minObserveGapMs > adaptive.baseIntervalMs) {
+            rejected += "default.adaptive:minObserveGap>base(${adaptive.minObserveGapMs},${adaptive.baseIntervalMs})"
         }
 
         // ---- states ----
@@ -262,45 +272,17 @@ object QueryPolicyLoader {
         checkUnknownKeys(
             sObj,
             setOf(
-                "connectedSettleMs", "linkSilentAfterMs", "visibilityDebounceMs",
+                "connectedSettleMs", "linkSilentAfterMs",
                 "skipCgmTopicWhenSessionStopped", "skipCiqTopicsWhenClosedLoopOff",
-                "bolusSessionPollMs", "extendedSessionPollMs",
             ),
             "default.states", d,
         )
         val states = StatesPolicy(
             connectedSettleMs = d.long(sObj, "connectedSettleMs", DEFAULT_STATES.connectedSettleMs, 0L, 30_000L, "default.states"),
             linkSilentAfterMs = d.long(sObj, "linkSilentAfterMs", DEFAULT_STATES.linkSilentAfterMs, 10_000L, 120_000L, "default.states"),
-            visibilityDebounceMs = d.long(sObj, "visibilityDebounceMs", DEFAULT_STATES.visibilityDebounceMs, 0L, 5_000L, "default.states"),
             skipCgmTopicWhenSessionStopped = d.bool(sObj, "skipCgmTopicWhenSessionStopped", DEFAULT_STATES.skipCgmTopicWhenSessionStopped, "default.states"),
             skipCiqTopicsWhenClosedLoopOff = d.bool(sObj, "skipCiqTopicsWhenClosedLoopOff", DEFAULT_STATES.skipCiqTopicsWhenClosedLoopOff, "default.states"),
-            bolusSessionPollMs = d.long(sObj, "bolusSessionPollMs", DEFAULT_STATES.bolusSessionPollMs, 5_000L, 60_000L, "default.states"),
-            extendedSessionPollMs = d.long(sObj, "extendedSessionPollMs", DEFAULT_STATES.extendedSessionPollMs, 60_000L, 3_600_000L, "default.states"),
         )
-
-        // ---- budget ----
-        val bObj = default.optJSONObject("budget") ?: JSONObject()
-        checkUnknownKeys(
-            bObj,
-            setOf("perMinute", "burst", "burstWindowMs", "degradeOrder", "protectPriority"),
-            "default.budget", d,
-        )
-        val perMinute = d.int(bObj, "perMinute", DEFAULT_BUDGET.perMinute, 1, 60, "default.budget")
-        val burst = d.int(bObj, "burst", DEFAULT_BUDGET.burst, 1, 240, "default.budget")
-        val burstWindow = d.long(bObj, "burstWindowMs", DEFAULT_BUDGET.burstWindowMs, 10_000L, 300_000L, "default.budget")
-        val degradeOrder = d.stringList(bObj, "degradeOrder", DEFAULT_BUDGET.degradeOrder, "default.budget")
-        val protectPriority = d.stringList(bObj, "protectPriority", DEFAULT_BUDGET.protectPriority, "default.budget")
-        if (perMinute <= 0) rejected += "default.budget.perMinute:<=0"
-        val badProtect = protectPriority.filter { it !in PRIORITIES }
-        if (badProtect.isNotEmpty()) {
-            rejected += "default.budget.protectPriority:unknown(${badProtect.joinToString(",")})"
-        }
-        // v2：degradeOrder 只列「可降级」项，不要求覆盖全部优先级；protected 的不能出现在里面，
-        // 否则配置读起来像「先降 P0」。
-        val badDegrade = degradeOrder.filter { it !in PRIORITIES || it in protectPriority }
-        if (badDegrade.isNotEmpty()) {
-            rejected += "default.budget.degradeOrder:invalid(${badDegrade.joinToString(",")})"
-        }
 
         // ---- events ----
         val eObj = default.optJSONObject("events") ?: JSONObject()
@@ -351,11 +333,8 @@ object QueryPolicyLoader {
 
         // ---- switches ----
         val wObj = default.optJSONObject("switches") ?: JSONObject()
-        checkUnknownKeys(wObj, setOf("periodicEnabled", "pageRefreshEnabled", "backfillEnabled", "eventDrivenEnabled"), "default.switches", d)
+        checkUnknownKeys(wObj, setOf("eventDrivenEnabled"), "default.switches", d)
         val switches = SwitchesPolicy(
-            periodicEnabled = d.bool(wObj, "periodicEnabled", DEFAULT_SWITCHES.periodicEnabled, "default.switches"),
-            pageRefreshEnabled = d.bool(wObj, "pageRefreshEnabled", DEFAULT_SWITCHES.pageRefreshEnabled, "default.switches"),
-            backfillEnabled = d.bool(wObj, "backfillEnabled", DEFAULT_SWITCHES.backfillEnabled, "default.switches"),
             eventDrivenEnabled = d.bool(wObj, "eventDrivenEnabled", DEFAULT_SWITCHES.eventDrivenEnabled, "default.switches"),
         )
 
@@ -395,7 +374,7 @@ object QueryPolicyLoader {
             }
         }
         for (k in default.keys()) {
-            if (k !in setOf("topics", "freshness", "states", "budget", "events", "reconnect", "switches", "flap")) {
+            if (k !in setOf("topics", "adaptive", "states", "events", "reconnect", "switches", "flap")) {
                 unknown += "default.$k:unknown"
             }
         }
@@ -406,9 +385,8 @@ object QueryPolicyLoader {
             hash = sha256(text),
             loadedAtMillis = loadedAtMillis,
             topics = topics,
-            freshness = FreshnessPolicy(fresh, stale, unavailable),
+            adaptive = adaptive,
             states = states,
-            budget = BudgetPolicy(perMinute, maxOf(burst, perMinute), burstWindow, degradeOrder),
             events = events,
             reconnect = reconnect,
             switches = switches,
@@ -570,24 +548,13 @@ object QueryPolicyLoader {
         "BOLUS_STATUS" to topic(60_000, 15_000, "P0_FLOOR", false, null, 60_000, "P0_FLOOR"),
     )
 
-    val DEFAULT_FRESHNESS = FreshnessPolicy(30_000, 180_000, 900_000)
+    val DEFAULT_ADAPTIVE = AdaptivePolicy()
 
     val DEFAULT_STATES = StatesPolicy(
         connectedSettleMs = 8_000,
         linkSilentAfterMs = 30_000,
-        visibilityDebounceMs = 1_000,
         skipCgmTopicWhenSessionStopped = true,
         skipCiqTopicsWhenClosedLoopOff = true,
-        bolusSessionPollMs = 10_000,
-        extendedSessionPollMs = 300_000,
-    )
-
-    val DEFAULT_BUDGET = BudgetPolicy(
-        perMinute = 10,
-        burst = 20,
-        burstWindowMs = 60_000,
-        degradeOrder = listOf("P2_DECORATIVE", "P1_STATE"),
-        protectPriority = listOf("P0_FLOOR", "P0_CONFIRM"),
     )
 
     val DEFAULT_EVENTS: Map<String, EventPolicy> = linkedMapOf(
@@ -610,7 +577,7 @@ object QueryPolicyLoader {
     /** S5 缺省值：与设计 §14 的实测阈值一致；配置缺段时按这套生效。 */
     val DEFAULT_FLAP = FlapPolicy()
 
-    val DEFAULT_SWITCHES = SwitchesPolicy(true, true, true, true)
+    val DEFAULT_SWITCHES = SwitchesPolicy(eventDrivenEnabled = true)
 
     /** 优先级集合。P0_FLOOR 是保底档专用，只有带 floorIntervalMs 的域会用它。 */
     private val PRIORITIES = setOf("P0_FLOOR", "P0_CONFIRM", "P1_STATE", "P2_DECORATIVE")
@@ -640,9 +607,8 @@ object QueryPolicyLoader {
         hash = "fallback",
         loadedAtMillis = loadedAtMillis,
         topics = DEFAULT_TOPICS,
-        freshness = DEFAULT_FRESHNESS,
+        adaptive = DEFAULT_ADAPTIVE,
         states = DEFAULT_STATES,
-        budget = DEFAULT_BUDGET,
         events = DEFAULT_EVENTS,
         reconnect = DEFAULT_RECONNECT,
         switches = DEFAULT_SWITCHES,

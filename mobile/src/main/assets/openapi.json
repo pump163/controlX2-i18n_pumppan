@@ -673,20 +673,6 @@
         }
       }
     },
-    "/api/pump/debug-write-bt-characteristic": {
-      "post": {
-        "summary": "Debug write to pump BLE characteristic",
-        "description": "Debug-only endpoint for writing raw values to a BLE characteristic. Currently returns an empty response.",
-        "responses": {
-          "200": {
-            "description": "Empty response"
-          },
-          "401": {
-            "description": "Unauthorized"
-          }
-        }
-      }
-    },
     "/api/historylog/stream": {
       "get": {
         "summary": "Stream new history log entries",
