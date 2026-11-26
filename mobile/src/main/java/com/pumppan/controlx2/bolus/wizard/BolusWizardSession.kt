@@ -84,10 +84,27 @@ data class BolusWizardState(
     /** 锁定 / 解锁单位切换；只挡后续切换，不改当前单位与已排版文本。 */
     fun withUnitLock(locked: Boolean): BolusWizardState = copy(unitLocked = locked)
 
-    /** CGM 有实时值且用户没动过血糖框时才预填；越界 / 过期由快照层判成不可用。 */
+    /**
+     * CGM 有实时值且用户没动过血糖框时才预填；越界 / 过期由快照层判成不可用。
+     *
+     * 已经预填过的字段若 CGM 随后断流 / 过期 / 越界，必须把旧值一并清掉：
+     * 留在框里会让用户把「上次读数」当成当前读数提交。用户手动改过的值不在此列。
+     */
     fun prefillFromCgm(glucose: WizardGlucose): BolusWizardState {
-        val mgdl = glucose.mgdl ?: return this
-        if (bgTouched || !glucose.available) return this
+        if (bgTouched) return this
+        val mgdl = glucose.mgdl
+        if (mgdl == null || !glucose.available) {
+            return if (bgFromCgm) {
+                copy(
+                    bgText = "",
+                    bgMgdl = null,
+                    bgFromCgm = false,
+                    bgCgmAtMillis = null,
+                )
+            } else {
+                this
+            }
+        }
         return copy(
             bgText = BolusWizardGlucose.format(mgdl, bgUnit),
             bgMgdl = mgdl,

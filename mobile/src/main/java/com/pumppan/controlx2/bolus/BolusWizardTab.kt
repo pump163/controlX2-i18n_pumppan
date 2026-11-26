@@ -281,6 +281,15 @@ fun BolusWizardTab(
         }
     }
 
+    // 页面停在输入页、又没有新 CGM 报文时，也要在读数到达“过期”的时点主动清掉预填，
+    // 不能等下一次 recomposition 才判过期。新读数到达会取消并重排这个计时。
+    LaunchedEffect(snapshot.glucose.atMillis) {
+        val atMillis = snapshot.glucose.atMillis ?: return@LaunchedEffect
+        val remaining = config.cgmStaleMillis - (System.currentTimeMillis() - atMillis)
+        delay(remaining.coerceAtLeast(0L) + 1L)
+        BolusWizardRuntime.update { it.prefillFromCgm(WizardGlucose.Unavailable) }
+    }
+
     val carbsField = BolusWizardValidation.carbs(wizard.carbsText, config)
     val bgField = BolusWizardGlucose.parse(wizard.bgText, wizard.bgUnit, config)
 

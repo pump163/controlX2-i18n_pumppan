@@ -108,6 +108,66 @@ class BolusWizardSessionTest {
     }
 
     @Test
+    fun prefillClearsAutoValueWhenCgmBecomesUnavailable() {
+        // 先有实时值，随后断流 / 过期：旧预填不能留在框里冒充当前读数。
+        val prefilled = BolusWizardState()
+            .prefillFromCgm(WizardGlucose(149, now, stale = false))
+        assertEquals("149", prefilled.bgText)
+        assertTrue(prefilled.bgFromCgm)
+
+        val stale = WizardSnapshots.glucoseOf(
+            mgdl = 149,
+            atMillis = now - config.cgmStaleMillis - 1,
+            nowMillis = now,
+            config = config,
+            sensorKey = "DEXCOM_G7",
+        )
+        val after = prefilled.prefillFromCgm(stale)
+
+        assertEquals("", after.bgText)
+        assertNull(after.bgMgdl)
+        assertNull(after.bgCgmAtMillis)
+        assertFalse(after.bgFromCgm)
+        // 仍视为「没动过」：下一次实时值到达时可以重新预填。
+        assertFalse(after.bgTouched)
+    }
+
+    @Test
+    fun prefillUnavailableDoesNotClearManualInput() {
+        val touched = BolusWizardState().withBg("160", config)
+        val after = touched.prefillFromCgm(WizardGlucose(null, null, stale = true))
+        assertEquals("160", after.bgText)
+        assertEquals(160, after.bgMgdl)
+        assertFalse(after.bgFromCgm)
+        assertTrue(after.bgTouched)
+    }
+
+    @Test
+    fun capturedG7ReadingsPrefillInOrderAndConvertToMmol() {
+        // 2026-11-26 抓包中的连续实时 EGV：149 → 147 → 153 mg/dL，间隔 299s / 297s。
+        // 用同一组真实值核对「按当前单位预填」和 mmol 显示（149/18=8.3、147/18=8.2、153/18=8.5）。
+        val captured = listOf(149 to 0L, 147 to 299_000L, 153 to 597_000L)
+        var state = BolusWizardState().withBgUnit(GlucoseUnit.MMOL_L, config)
+
+        for ((mgdl, offset) in captured) {
+            val glucose = WizardSnapshots.glucoseOf(
+                mgdl = mgdl,
+                atMillis = now + offset,
+                nowMillis = now + offset,
+                config = config,
+                sensorKey = "DEXCOM_G7",
+            )
+            state = state.prefillFromCgm(glucose)
+            assertEquals(BolusWizardGlucose.format(mgdl, GlucoseUnit.MMOL_L), state.bgText)
+            assertEquals(mgdl, state.bgMgdl)
+            assertTrue(state.bgFromCgm)
+        }
+
+        assertEquals("8.5", state.bgText)
+        assertEquals(153, state.bgMgdl)
+    }
+
+    @Test
     fun prefillUsesCurrentUnit() {
         val state = BolusWizardState()
             .withBgUnit(GlucoseUnit.MMOL_L, config)
