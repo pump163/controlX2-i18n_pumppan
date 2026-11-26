@@ -1,8 +1,8 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-26**（首页 TIR 排布修复 + CGM 状态待办登记）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-26**（首页 TIR 排布修复 + CGM 状态待办登记；TIR 因数据不足押后）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
-> 当前 HEAD：`2a47ecff`（首页 TIR 排布），已推 Gitee `i18n-origin/pumppan`；工作树仍有 CGM 状态/查询相关未提交改动，未纳入本次提交。
+> 当前代码 HEAD：`2a47ecff`（首页 TIR 排布）；本次待办文档在其后单独提交，均推 Gitee `i18n-origin/pumppan`。工作树仍有 CGM 状态/查询相关未提交改动，未纳入本次提交。
 > **提交范围（2026-11-12 晚）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。
 > 本文档自包含，可脱离对话记录直接接手。
 >
@@ -15,12 +15,12 @@
 - 真机 `4c49b224` 已验证：`100%` 不再被旧三列布局拆成 `10` / `0%`，不再与 IOB 数值重叠。
 - 提交 `2a47ecff` 已推 Gitee `i18n-origin/pumppan`；release mobile + wear 已产出，mobile 已覆盖安装，APK 在 `D:\Programming\apk\controlX2-{mobile,wear}-release.apk`。
 
-**本次待办（按序修；未全部完成前不装新 CGM sensor）**
-1. **TIR 归位（#42）**：当前只取最近 288 条 CGM 历史，未判断 `cgmSessionState`；无活跃 CGM 时仍可能显示 `100%`。改为非 `ACTIVE` 时 TIR 显示 `--` 或隐藏，并给历史窗口加时间上限。
-2. **CGM 三源不同步（#41）**：手动清告警后 `HomeScreenMirror` 仍报 `FAILED_SENSOR`，type 370 没有新的 `CgmAlertCleared`。告警位、泵首页图标、历史日志三者不可互相当作“故障已解除”的证据；App 不得按“停止一段时间自动静默”做逻辑，需定义可信状态源与优先级。
-3. **泵 CGM 图表模式与开关（#44）**：泵一旦启动过 CGM，即使无 sensor active 仍保持带图表模式，需较长时间或关机储存才恢复；App 不应跟随该模式判断 CGM 在运行。核对设置页三个开关对首页 CGM 图表 / 传感器卡 / 同步条的覆盖，明确无 CGM 默认隐藏策略。
-4. **空白 SensorInfoCard（#43）**：`cgmSessionState == null` 且传感器卡开关开启时，首页会渲染一张只有底色的空白卡；改为无状态不渲染，或显示明确“无 CGM”。
-5. **新 CGM 真机（#45）**：以上修完并出稳定 release 后，再安装新 sensor 做端到端验收。
+**本次待办（先修 CGM 状态链路，TIR 押后；前 3 项修完再装新 CGM）**
+1. **CGM 三源不同步（#41）**：手动清告警后 `HomeScreenMirror` 仍报 `FAILED_SENSOR`，type 370 没有新的 `CgmAlertCleared`。告警位、泵首页图标、历史日志三者不可互相当作“故障已解除”的证据；App 不得按“停止一段时间自动静默”做逻辑，需定义可信状态源与优先级。
+2. **泵 CGM 图表模式与开关（#44）**：泵一旦启动过 CGM，即使无 sensor active 仍保持带图表模式，需较长时间或关机储存才恢复；App 不应跟随该模式判断 CGM 在运行。核对设置页三个开关对首页 CGM 图表 / 传感器卡 / 同步条的覆盖，明确无 CGM 默认隐藏策略。
+3. **空白 SensorInfoCard（#43）**：`cgmSessionState == null` 且传感器卡开关开启时，首页会渲染一张只有底色的空白卡；改为无状态不渲染，或显示明确“无 CGM”。
+4. **新 CGM 真机（#46）**：以上三项修完并出稳定 release 后，安装新 sensor 做端到端验收，同时开始累计足够 CGM 数据。
+5. **TIR 归位（#42，押后）**：当前只取最近 288 条 CGM 历史，未判断 `cgmSessionState`；无活跃 CGM 时仍可能显示 `100%`。改法是非 `ACTIVE` 时显示 `--` 或隐藏，并给历史窗口加时间上限。**今天这颗 CGM 不到 1 小时就失效，数据量不足以验证 TIR，等 #46 采到足够数据后再做效果验证；不阻塞新 CGM 装机。**
 
 ## 2026-11-25 定时链三阶段 + 滚动锁定校验（最新，先读）
 
