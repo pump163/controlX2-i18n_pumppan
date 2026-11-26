@@ -168,6 +168,7 @@
     <string name="bolus_bolus">Bolus</string>
     <string name="cgm_actions">CGM Actions</string>
     <string name="cgm_dexcom_g6_stop_cgm_sensor">Dexcom G6: Stop CGM Sensor</string>
+    <string name="cgm_stop_current_cgm_sensor">Stop Current CGM Sensor</string>
     <string name="cgm_dexcom_g6_start_cgm_sensor">Dexcom G6: Start CGM Sensor</string>
     <string name="cgm_dexcom_g6_cgm_sensor_state">Dexcom G6 CGM Sensor State: %1$s</string>
     <string name="cgm_start_g6_cgm_session">Start G6 CGM Session</string>

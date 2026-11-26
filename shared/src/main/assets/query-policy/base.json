@@ -23,7 +23,8 @@
       "HOME_MIRROR":     { "intervalMs": 60000, "minIntervalMs": 15000, "priority": "P2_DECORATIVE", "onlyWhenVisible": true },
       "STATUS_BATCH":    { "intervalMs": 300000, "minIntervalMs": 60000, "priority": "P1_STATE", "onlyWhenVisible": false },
       "HISTORY":         { "intervalMs": 300000, "minIntervalMs": 60000, "priority": "P2_DECORATIVE", "onlyWhenVisible": false },
-      "BOLUS_OUTCOME":   { "intervalMs": 1000, "minIntervalMs": 1000, "priority": "P0_CONFIRM", "onlyWhenVisible": false, "maxWindowMs": 60000 }
+      "BOLUS_OUTCOME":   { "intervalMs": 1000, "minIntervalMs": 1000, "priority": "P0_CONFIRM", "onlyWhenVisible": false, "maxWindowMs": 60000 },
+      "BOLUS_STATUS":    { "intervalMs": 60000, "floorIntervalMs": 60000, "floorPriority": "P0_FLOOR", "minIntervalMs": 15000, "priority": "P0_FLOOR", "onlyWhenVisible": false }
     },
     "freshness": {
       "freshMs": 30000,
@@ -53,11 +54,13 @@
       "ALERT_CHANGE":  { "topics": ["NOTIFICATIONS"], "cooldownMs": 5000 }
     },
     "reconnect": {
-      "probeTopics": ["PUMP_VITALS"],
+      "probeTopics": ["PUMP_VITALS", "IOB", "BOLUS_STATUS"],
+      "stableAfterMs": 30000,
       "probeDelayMs": 1000,
       "probeTimeoutMs": 5000,
       "batchAfterProbeMs": 5000,
-      "maxBatchAtOnce": 3
+      "maxBatchAtOnce": 3,
+      "probeMaxAttempts": 3
     },
     "switches": {
       "periodicEnabled": true,

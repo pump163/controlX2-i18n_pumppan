@@ -12,6 +12,7 @@ import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatus
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBatteryV2Request
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentEGVGuiDataRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ExtendedBolusStatusRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ExtendedBolusStatusV2Request
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.GlobalMaxBolusSettingsRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HomeScreenMirrorRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HistoryLogStatusRequest
@@ -39,6 +40,13 @@ object QueryDomainRequests {
     /** 一次性任务：大剂量前置检查（参数 + 血糖 + IOB + 两种在跑的大剂量）。 */
     const val BOLUS_PRECHECK = "BOLUS_PRECHECK"
     const val BOLUS_OUTCOME = "BOLUS_OUTCOME"
+    /**
+     * 重连稳定后的只读补查域：当前大剂量 + 延展（X2/V2）+ 上次大剂量。
+     *
+     * 只由 `QueryCoordinator` 的重连探针序列直接下发；不参与常规周期，
+     * 避免与 `BolusPollScheduler` 的 10s/300s 节拍重复。
+     */
+    const val BOLUS_STATUS = "BOLUS_STATUS"
 
     /** 页面域：只在对应页面可见时由协调器下发（策略里 `onlyWhenVisible=true`）。 */
     // 2026-11-12：原第一档（电量/储药/IOB）已整体并入 `PUMP_VITALS` / `IOB` 保底域，
@@ -167,6 +175,15 @@ object QueryDomainRequests {
             CurrentBolusStatusRequest(),
         )
 
+        // 重连稳定后的补查：与 `BolusReconciler` 的四步对账同清单，
+        // 一次拿全「当前大剂量 / 延展 X2 / 延展 V2 / 上次大剂量」。
+        BOLUS_STATUS -> listOf(
+            CurrentBolusStatusRequest(),
+            ExtendedBolusStatusRequest(),
+            ExtendedBolusStatusV2Request(),
+            LastBolusStatusRequest(),
+        )
+
         else -> emptyList()
     }
 
@@ -183,7 +200,7 @@ object QueryDomainRequests {
         DASHBOARD_DETAIL, DASHBOARD_CGM,
         CGM_STATUS, CONTROL_IQ_SETTINGS, PROFILE,
         PUMP_STATE, NOTIFICATIONS, CARTRIDGE, SAFETY_LIMITS, PUMP_GLOBALS,
-        BOLUS_PRECHECK, BOLUS_OUTCOME,
+        BOLUS_PRECHECK, BOLUS_OUTCOME, BOLUS_STATUS,
     )
 
     /**
@@ -192,5 +209,5 @@ object QueryDomainRequests {
      * 影子观测只该看轮询域：BOLUS_OUTCOME 的 intervalMs 是 1s，且真实语义是「大剂量进行中
      * 才该查」，把它算进固定节拍会让「本该发多少条」虚高，对照失去意义。
      */
-    fun pollingDomains(): Set<String> = registeredDomains() - setOf(BOLUS_PRECHECK, BOLUS_OUTCOME)
+    fun pollingDomains(): Set<String> = registeredDomains() - setOf(BOLUS_PRECHECK, BOLUS_OUTCOME, BOLUS_STATUS)
 }

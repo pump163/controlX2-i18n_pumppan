@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -68,9 +69,8 @@ import com.jwoglom.controlx2.presentation.theme.InsulinColors
 import com.jwoglom.controlx2.presentation.theme.CarbColor
 import com.jwoglom.controlx2.presentation.theme.ModeColors
 import com.jwoglom.controlx2.shared.enums.GlucoseUnit
+import com.jwoglom.controlx2.shared.util.PumpClock
 import com.jwoglom.controlx2.shared.util.GlucoseConverter
-import com.jwoglom.controlx2.shared.util.pumpTimeToLocalTz
-import com.jwoglom.pumpx2.pump.messages.helpers.Dates
 import com.jwoglom.pumpx2.pump.messages.models.InsulinUnit
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoAbstractResponse.UserModeType
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse
@@ -142,7 +142,7 @@ data class CgmDataPoint(
 )
 
 internal fun HistoryLog.toChartTimestampSeconds(): Long {
-    return pumpTimeToLocalTz(Dates.fromJan12008EpochSecondsToDate(pumpTimeSec)).epochSecond
+    return PumpClock.pumpTimeSecToPhoneInstant(pumpTimeSec).epochSecond
 }
 
 internal fun HistoryLogItem.toCgmDataPoint(): CgmDataPoint? {
@@ -162,7 +162,8 @@ internal fun HistoryLogItem.toCgmDataPoint(): CgmDataPoint? {
     }
 
     // Tandem history-log times need the same pump-local timezone correction used elsewhere.
-    val timestamp = parsed.toChartTimestampSeconds()
+    // G7 backfill records must use the EGV time, not the later record-write time.
+    val timestamp = PumpClock.pumpTimeSecToPhoneInstant(cgmTimestampSeconds()).epochSecond
     return CgmDataPoint(
         timestamp = timestamp,
         value = value
@@ -1052,6 +1053,13 @@ fun VicoCgmChart(
     val fixedMinGlucose = fixedGlucoseRange.first
     val fixedGlucoseSpan = fixedMaxGlucose - fixedMinGlucose
 
+    // Pump-side high/low alert thresholds. They are shown as warning lines only when the
+    // pump reports an enabled alert; otherwise the chart stays free of invented lines.
+    val highAlertThreshold = dataStore.cgmHighAlertThreshold.observeAsState().value
+        ?.takeIf { it in fixedMinGlucose.toInt()..fixedMaxGlucose.toInt() }
+    val lowAlertThreshold = dataStore.cgmLowAlertThreshold.observeAsState().value
+        ?.takeIf { it in fixedMinGlucose.toInt()..fixedMaxGlucose.toInt() }
+
     val bucketSeconds = 5L * 60L
     val bucketCount = max(1, (rangeSeconds / bucketSeconds).toInt() + 1)
     val bucketTimes = List(bucketCount) { startTimeSeconds + it * bucketSeconds }
@@ -1787,6 +1795,45 @@ fun VicoCgmChart(
                         modelProducer = cgmModelProducer,
                         modifier = Modifier.fillMaxSize()
                     )
+
+                    if (highAlertThreshold != null || lowAlertThreshold != null) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            fun glucoseY(value: Int): Float {
+                                val ratio = ((value.toFloat() - fixedMinGlucose) / fixedGlucoseSpan)
+                                    .coerceIn(0f, 1f)
+                                return size.height - ratio * size.height
+                            }
+
+                            val highY = highAlertThreshold?.let { glucoseY(it) }
+                            val lowY = lowAlertThreshold?.let { glucoseY(it) }
+                            if (highY != null && lowY != null && highY < lowY) {
+                                drawRect(
+                                    color = TargetRangeColor.copy(alpha = 0.10f),
+                                    topLeft = androidx.compose.ui.geometry.Offset(0f, highY),
+                                    size = androidx.compose.ui.geometry.Size(size.width, lowY - highY)
+                                )
+                            }
+                            val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
+                            highY?.let {
+                                drawLine(
+                                    color = GlucoseColors.High.copy(alpha = 0.85f),
+                                    start = androidx.compose.ui.geometry.Offset(0f, it),
+                                    end = androidx.compose.ui.geometry.Offset(size.width, it),
+                                    strokeWidth = 1.5.dp.toPx(),
+                                    pathEffect = dash
+                                )
+                            }
+                            lowY?.let {
+                                drawLine(
+                                    color = GlucoseColors.Low.copy(alpha = 0.85f),
+                                    start = androidx.compose.ui.geometry.Offset(0f, it),
+                                    end = androidx.compose.ui.geometry.Offset(size.width, it),
+                                    strokeWidth = 1.5.dp.toPx(),
+                                    pathEffect = dash
+                                )
+                            }
+                        }
+                    }
 
                     if (hoveredBasalRatio != null) {
                         Canvas(modifier = Modifier.fillMaxSize()) {

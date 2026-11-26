@@ -142,6 +142,15 @@ class PumpCommandPort(
     /** 显式标记的断开状态（连接状态 false / 通信挂起事件）。 */
     private val linkDown = AtomicBoolean(false)
 
+    /**
+     * 连接世代：每次「从断开/首次连接」进入 `markLinkUp` 时 +1。
+     *
+     * 查询协调器只靠 `linkState` 无法区分「一次新连接」与「一直连着」，
+     * 更看不到两次 `tick` 之间发生的快速断连。用世代号让「重连后稳定补查」只触发一次。
+     */
+    @Volatile
+    private var linkEpoch = 0L
+
     /** 连续发送失败次数；≥2 判 SUSPECT，收到响应清零。 */
     private val consecutiveSendFailures = AtomicInteger(0)
 
@@ -390,12 +399,23 @@ class PumpCommandPort(
      * @param quietMs 静默窗时长，取 `states.connectedSettleMs`；0 表示不设窗（单测用）。
      */
     fun markLinkUp(now: Long = System.currentTimeMillis(), quietMs: Long = 0L) {
+        // 只有「原本断开 / 首次连接」才算新一代；同一连接上重复调用不递增，
+        // 否则同一轮重连会被协调器识别成多次，重复发补查。
+        if (linkDown.get() || lastConnectedAt == 0L) {
+            linkEpoch++
+        }
         lastConnectedAt = now
         linkDown.set(false)
         consecutiveSendFailures.set(0)
         val effectiveQuiet = if (isEdgeActive(now)) maxOf(quietMs, flap.quietAfterReconnectMs) else quietMs
         quietUntil.set(if (effectiveQuiet > 0) now + effectiveQuiet else 0L)
     }
+
+    /** 当前连接世代；用于「一次重连只补查一次」。 */
+    fun linkEpochValue(): Long = linkEpoch
+
+    /** 最近一次连接建立时刻（0 表示尚未连接）；用于按真实连接时刻计算稳定窗口。 */
+    fun linkUpAtMillis(): Long = lastConnectedAt
 
     /** 策略加载后注入 `states.linkSilentAfterMs`；非正值忽略，保持默认。 */
     fun setLinkSilentAfterMs(ms: Long) {

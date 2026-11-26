@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.jwoglom.controlx2.shared.enums.GlucoseUnit
 import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.pumpx2.pump.TandemError
+import com.jwoglom.pumpx2.pump.messages.Message
 import kotlinx.coroutines.Job
 import java.time.Instant
 
@@ -27,6 +28,14 @@ interface CommServiceCallbacks {
     fun showToast(text: String, duration: Int)
     fun getWearPrefs(): SharedPreferences?
     fun sendPumpCommMessages(pumpMsgBytes: ByteArray)
+
+    /**
+     * 泵主动事件（QualifyingEvent）的只读入口。
+     *
+     * 返回 true 表示调用方已经接管（通常进入查询层去重/预算），PumpCommHandler 不再逐条直发；
+     * 返回 false 时保留旧的直发行为，供没有查询协调器的实现（例如手表直连模式）使用。
+     */
+    fun onQueryEvent(eventName: String, messages: List<Message>): Boolean = false
 
     // --- Preference accessors (replaces Prefs(context).xxx()) ---
     fun prefAutoFetchHistoryLogs(): Boolean

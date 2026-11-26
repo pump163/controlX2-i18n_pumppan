@@ -26,6 +26,7 @@ import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
 import com.jwoglom.controlx2.messaging.MessageBusFactory
 import com.jwoglom.controlx2.presentation.util.ShouldLogToFile
 import com.jwoglom.controlx2.presentation.util.cgmQueryAllowed
+import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CGMStatusRequest
 import com.jwoglom.controlx2.pump.BleChangeReceiver
 import com.jwoglom.controlx2.pump.BolusManager
@@ -631,6 +632,17 @@ class CommService : Service(), CommServiceCallbacks {
         NightscoutSyncWorker.startIfEnabled(ctx, ctx.getSharedPreferences("controlx2", Context.MODE_PRIVATE), pumpSid)
     }
 
+    /**
+     * 把泵主动事件交给查询协调器。返回 true 表示已接管，PumpCommHandler 不再逐条直发。
+     * 协调器尚未挂上时返回 false，保留旧的直发路径。
+     */
+    override fun onQueryEvent(eventName: String, messages: List<Message>): Boolean {
+        val coordinator = queryCoordinator ?: return false
+        val ticker = queryTickHandler ?: return false
+        ticker.post { coordinator.onEvent(eventName, messages) }
+        return true
+    }
+
     private val xdripMessageDispatcher by lazy { XdripMessageDispatcher(applicationContext) }
 
     override fun dispatchExternalMessage(message: com.jwoglom.pumpx2.pump.messages.Message) {
@@ -1094,6 +1106,9 @@ class CommService : Service(), CommServiceCallbacks {
             // 即使 addAction 成功也看不到按钮。静音改由通道 sound/vibration 控制。
             .setShowWhen(false)
             .setOngoing(true)
+            // 显式 group key：不让系统把常驻通知和定时链/大剂量等普通通知自动并组。
+            // 一旦被并组折叠，常驻通知只会作为组内子项或摘要出现，action 按钮不渲染。
+            .setGroup(NotificationRegistry.SERVICE_NOTIFICATION_GROUP)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
         if (showBolusAction) {

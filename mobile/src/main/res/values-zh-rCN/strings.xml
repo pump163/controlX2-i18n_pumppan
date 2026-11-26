@@ -162,6 +162,7 @@
     <string name="bolus_bolus">大剂量</string>
     <string name="cgm_actions">CGM 设置</string>
     <string name="cgm_dexcom_g6_stop_cgm_sensor">Dexcom G6：停止 CGM 传感器</string>
+    <string name="cgm_stop_current_cgm_sensor">停止当前 CGM 传感器</string>
     <string name="cgm_dexcom_g6_start_cgm_sensor">Dexcom G6：启动 CGM 传感器</string>
     <string name="cgm_dexcom_g6_cgm_sensor_state">Dexcom G6 CGM 传感器状态：%1$s</string>
     <string name="cgm_start_g6_cgm_session">启动 G6 CGM 会话</string>

@@ -330,7 +330,7 @@ object QueryPolicyLoader {
 
         // ---- reconnect ----
         val rObj = default.optJSONObject("reconnect") ?: JSONObject()
-        checkUnknownKeys(rObj, setOf("probeTopics", "probeDelayMs", "probeTimeoutMs", "batchAfterProbeMs", "maxBatchAtOnce"), "default.reconnect", d)
+        checkUnknownKeys(rObj, setOf("probeTopics", "probeDelayMs", "probeTimeoutMs", "batchAfterProbeMs", "maxBatchAtOnce", "stableAfterMs", "probeMaxAttempts"), "default.reconnect", d)
         val probeTopics = d.stringList(rObj, "probeTopics", DEFAULT_RECONNECT.probeTopics, "default.reconnect")
         if (probeTopics.isEmpty()) rejected += "default.reconnect.probeTopics:empty"
         val reconnect = ReconnectPolicy(
@@ -339,6 +339,14 @@ object QueryPolicyLoader {
             probeTimeoutMs = d.long(rObj, "probeTimeoutMs", DEFAULT_RECONNECT.probeTimeoutMs, 5_000L, 60_000L, "default.reconnect"),
             batchAfterProbeMs = d.long(rObj, "batchAfterProbeMs", DEFAULT_RECONNECT.batchAfterProbeMs, 0L, 30_000L, "default.reconnect"),
             maxBatchAtOnce = d.int(rObj, "maxBatchAtOnce", DEFAULT_RECONNECT.maxBatchAtOnce, 1, 5, "default.reconnect"),
+            stableAfterMs = d.long(
+                rObj, "stableAfterMs", DEFAULT_RECONNECT.stableAfterMs,
+                0L, 600_000L, "default.reconnect",
+            ),
+            probeMaxAttempts = d.int(
+                rObj, "probeMaxAttempts", DEFAULT_RECONNECT.probeMaxAttempts,
+                1, 10, "default.reconnect",
+            ),
         )
 
         // ---- switches ----
@@ -558,6 +566,8 @@ object QueryPolicyLoader {
         "IOB" to topic(60_000, 15_000, "P0_FLOOR", false, null, 60_000, "P0_FLOOR"),
         "BASAL" to topic(120_000, 15_000, "P0_FLOOR", false, null, 120_000, "P0_FLOOR"),
         "BOLUS_LAST" to topic(120_000, 15_000, "P0_FLOOR", false, null, 120_000, "P0_FLOOR"),
+        // 重连稳定后的主动补查域：44/46/-74/48，一次拿全当前/延展/上次大剂量。
+        "BOLUS_STATUS" to topic(60_000, 15_000, "P0_FLOOR", false, null, 60_000, "P0_FLOOR"),
     )
 
     val DEFAULT_FRESHNESS = FreshnessPolicy(30_000, 180_000, 900_000)
@@ -587,7 +597,15 @@ object QueryPolicyLoader {
         "ALERT_CHANGE" to EventPolicy(listOf("NOTIFICATIONS"), 5_000),
     )
 
-    val DEFAULT_RECONNECT = ReconnectPolicy(listOf("STATUS_BATCH"), 3_000, 15_000, 5_000, 2)
+    val DEFAULT_RECONNECT = ReconnectPolicy(
+        probeTopics = listOf("PUMP_VITALS", "IOB", "BOLUS_STATUS"),
+        probeDelayMs = 1_000,
+        probeTimeoutMs = 5_000,
+        batchAfterProbeMs = 5_000,
+        maxBatchAtOnce = 3,
+        stableAfterMs = 30_000,
+        probeMaxAttempts = 3,
+    )
 
     /** S5 缺省值：与设计 §14 的实测阈值一致；配置缺段时按这套生效。 */
     val DEFAULT_FLAP = FlapPolicy()

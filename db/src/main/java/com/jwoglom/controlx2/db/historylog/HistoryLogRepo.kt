@@ -4,8 +4,8 @@ import androidx.annotation.WorkerThread
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLog
 import kotlinx.coroutines.flow.Flow
 import timber.log.Timber
+import com.jwoglom.controlx2.shared.util.PumpClock
 import java.time.LocalDateTime
-import java.time.ZoneId
 
 class HistoryLogRepo(private val historyLogDao: HistoryLogDao) {
     fun getCount(pumpSid: Int): Flow<Long?> = historyLogDao.getCount(pumpSid)
@@ -69,7 +69,7 @@ class HistoryLogRepo(private val historyLogDao: HistoryLogDao) {
             typeId = historyLog.typeId(),
             cargo = historyLog.cargo,
             pumpTimeSec = historyLog.pumpTimeSec,
-            pumpTime = LocalDateTime.ofInstant(historyLog.pumpTimeSecInstant, ZoneId.systemDefault()),
+            pumpTime = PumpClock.pumpTimeSecToPhoneLocal(historyLog.pumpTimeSec),
             addedTime = LocalDateTime.now()
         )
         insert(historyLogItem)

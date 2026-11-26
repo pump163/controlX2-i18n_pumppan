@@ -40,6 +40,7 @@ import com.jwoglom.controlx2.shared.messaging.MessageBus
 import com.jwoglom.controlx2.shared.messaging.MessageBusSender
 import com.jwoglom.controlx2.shared.messaging.MessageListener
 import com.jwoglom.controlx2.shared.util.SendType
+import com.jwoglom.controlx2.shared.util.PumpClock
 import com.jwoglom.controlx2.shared.util.setupTimber
 import com.jwoglom.controlx2.shared.util.triggerAppReload
 import com.jwoglom.controlx2.shared.util.shortTime
@@ -145,6 +146,7 @@ class WearPumpCommService : Service(), CommServiceCallbacks {
     override fun onCreate() {
         super.onCreate()
         setupTimber("WPC", context = this)
+        PumpClock.load(getSharedPreferences("WearX2", MODE_PRIVATE))
         Timber.i("WearPumpCommService onCreate")
 
         if (StatePrefs(applicationContext).deviceRole() != DeviceRole.PUMP_HOST) {

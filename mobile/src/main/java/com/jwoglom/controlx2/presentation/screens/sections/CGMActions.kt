@@ -170,6 +170,8 @@ fun CGMActions(
         waitForLoaded()
     }
 
+    val cgmSessionState = ds.cgmSessionState.observeAsState()
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -200,7 +202,6 @@ fun CGMActions(
                 }
 
                 item {
-                    val cgmSessionState = ds.cgmSessionState.observeAsState()
                     Box(
                         modifier = Modifier
                             .wrapContentSize(Alignment.TopStart)
@@ -208,7 +209,7 @@ fun CGMActions(
                         ListItem(
                             headlineContent = { Text(
                                 when (cgmSessionState.value) {
-                                    CGMSessionState.ACTIVE -> context.getString(R.string.cgm_dexcom_g6_stop_cgm_sensor)
+                                    CGMSessionState.ACTIVE -> context.getString(R.string.cgm_stop_current_cgm_sensor)
                                     CGMSessionState.STOPPED -> context.getString(R.string.cgm_dexcom_g6_start_cgm_sensor)
                                     else -> context.getString(R.string.cgm_dexcom_g6_cgm_sensor_state, cgmSessionState.value?.str ?: "")
                                 }
@@ -418,9 +419,9 @@ fun CGMActions(
                     }
                 }
 
-                item {
-                    val cgmSessionState = ds.cgmSessionState.observeAsState()
-                    Box(
+                if (cgmSessionState.value != CGMSessionState.ACTIVE) {
+                    item {
+                        Box(
                         modifier = Modifier
                             .wrapContentSize(Alignment.TopStart)
                     ) {
@@ -510,13 +511,13 @@ fun CGMActions(
                                     TextButton(
                                         onClick = {
                                             refreshScope.launch {
-                                                cgmSetupG7SensorCode.value?.let {
-                                                    sendPumpCommands(
-                                                        SendType.BUST_CACHE, listOf(
-                                                            SetDexcomG7PairingCodeRequest(it.toInt())
-                                                        )
+                                                val enteredCode = cgmSetupG7SensorCode.value?.toIntOrNull()
+                                                    ?: return@launch
+                                                sendPumpCommands(
+                                                    SendType.BUST_CACHE, listOf(
+                                                        SetDexcomG7PairingCodeRequest(enteredCode)
                                                     )
-                                                }
+                                                )
 
                                                 run repeatBlock@{
                                                     repeat(3) {
@@ -526,13 +527,18 @@ fun CGMActions(
                                                                 GetSavedG7PairingCodeRequest()
                                                             )
                                                         )
-                                                        if (ds.savedG7PairingCode.value.toString() == startG6CgmSessionInProgressTxId) {
+                                                        if (ds.savedG7PairingCode.value == enteredCode) {
                                                             return@repeatBlock
                                                         }
                                                     }
                                                 }
 
-                                                showStartG6CgmSessionMenu = false
+                                                showStartG7CgmSessionMenu = false
+                                                delay(250)
+                                                sendPumpCommands(
+                                                    SendType.BUST_CACHE,
+                                                    listOf(CGMStatusRequest())
+                                                )
                                             }
                                         },
                                         enabled = canControl && cgmSetupG7SensorCode.value != null,
@@ -544,6 +550,7 @@ fun CGMActions(
                             )
                         }
                     }
+                }
                 }
 
 

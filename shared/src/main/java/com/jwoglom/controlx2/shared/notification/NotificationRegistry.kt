@@ -14,6 +14,15 @@ object NotificationRegistry {
     // v3 用 LOW，仍被 MIUI 当成低重要性通知、收起态不渲染 action；通道重要级别创建后不可改，
     // 因此迁到 v4：DEFAULT + 无声音/无震动，按普通通知展示动作按钮，但不打断。
     const val SERVICE_CHANNEL_ID = "controlx2.service.v4"
+    /**
+     * 常驻通知的独立分组键。
+     *
+     * Android 7+（以及 MIUI）会把同应用未指定 group 的多条通知自动并组，
+     * 折叠态只显示组摘要，常驻通知上的 action 按钮就不会渲染。
+     * 给常驻通知固定一个独立 group key，使它不参与自动并组，
+     * 与 media FGS 通知规避自动分组的做法一致。
+     */
+    const val SERVICE_NOTIFICATION_GROUP = "controlx2.service.foreground"
     /** 旧 v3 服务通道：importance=LOW 且无法原地升级，启动时删除后改用 v4。 */
     const val LEGACY_SERVICE_CHANNEL_ID = "controlx2.service.v3"
     /** 更旧的 v2 服务通道：IMPORTANCE_MIN，启动时一并清理。 */

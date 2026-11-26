@@ -3,7 +3,9 @@ package com.pumppan.controlx2.query
 import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ActiveAamBitsRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CGMStatusRequest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,10 +40,16 @@ class QueryCoordinatorTest {
         "IOB" to topic(),
         "PUMP_STATE" to topic(60_000, null, "P1_STATE"),
         "BOLUS_OUTCOME" to topic(60_000, null, "P0_CONFIRM"),
+        "BOLUS_STATUS" to topic(),
         "DASHBOARD_BATCH" to topic(60_000, null, "P1_STATE"),
     )
 
-    private fun policyOf(topics: Map<String, TopicPolicy>) = QueryPolicy(
+    private fun policyOf(
+        topics: Map<String, TopicPolicy>,
+        events: Map<String, EventPolicy> = emptyMap(),
+        reconnect: ReconnectPolicy = ReconnectPolicy(listOf("PUMP_VITALS"), 3_000, 15_000, 5_000, 2),
+        switches: SwitchesPolicy = SwitchesPolicy(true, true, true, true),
+    ) = QueryPolicy(
         schemaVersion = 2,
         source = PolicySource.ASSET,
         hash = "test",
@@ -56,9 +64,9 @@ class QueryCoordinatorTest {
             degradeOrder = listOf("P2_DECORATIVE", "P1_STATE"),
             protectPriority = listOf("P0_FLOOR", "P0_CONFIRM"),
         ),
-        events = emptyMap(),
-        reconnect = ReconnectPolicy(listOf("PUMP_VITALS"), 3_000, 15_000, 5_000, 2),
-        switches = SwitchesPolicy(true, true, true, true),
+        events = events,
+        reconnect = reconnect,
+        switches = switches,
         diagnostics = PolicyDiagnostics(
             emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(),
         ),
@@ -107,6 +115,88 @@ class QueryCoordinatorTest {
         val nextRound = coordinator.tick(now = 61_000)
         assertEquals(4, nextRound.sent)
         assertEquals(8, sender.sent.size)
+    }
+
+    @Test
+    fun eventDedupsByCooldownAndUsesPortBudget() {
+        val sender = RecordingSender()
+        val port = PumpCommandPort(sender, linkSilentAfterMs = 30_000L, maxInFlight = 10)
+        port.onMessage(response(), now = 1_000)
+        val coordinator = QueryCoordinator(
+            policyOf(
+                topics,
+                events = mapOf("CGM_CHANGE" to EventPolicy(listOf("CGM"), 5_000)),
+            ),
+            port,
+            mode = QueryCoordinator.Mode.ACTIVE,
+        )
+
+        val messages = listOf<Message>(
+            CGMStatusRequest(),
+            ActiveAamBitsRequest(byteArrayOf(2)),
+        )
+        assertEquals(2, coordinator.onEvent("CGM_CHANGE", messages, now = 1_000))
+        assertEquals(2, sender.sent.size)
+
+        // 同一事件在冷却窗内重复到达：只计一次 dedup，不再碰端口。
+        assertEquals(0, coordinator.onEvent("CGM_CHANGE", messages, now = 3_000))
+        assertEquals(1, coordinator.eventInfo()["dedup"])
+        assertEquals(2, sender.sent.size)
+
+        // 冷却结束且上一轮在飞超时后再放行。
+        assertTrue(coordinator.onEvent("CGM_CHANGE", messages, now = 21_100) > 0)
+    }
+
+    @Test
+    fun reconnectProbeStopsAfterBusyRetries() {
+        val sender = RecordingSender()
+        val port = PumpCommandPort(sender, linkSilentAfterMs = 30_000L, maxInFlight = 1)
+        val coordinator = QueryCoordinator(
+            policyOf(
+                topics,
+                reconnect = ReconnectPolicy(
+                    probeTopics = listOf("PUMP_VITALS", "IOB"),
+                    probeDelayMs = 0,
+                    probeTimeoutMs = 5_000,
+                    batchAfterProbeMs = 5_000,
+                    maxBatchAtOnce = 2,
+                    stableAfterMs = 0,
+                    probeMaxAttempts = 2,
+                ),
+            ),
+            port,
+            mode = QueryCoordinator.Mode.ACTIVE,
+        )
+        port.onMessage(response(), now = 1_000)
+        port.markLinkUp(now = 1_000, quietMs = 0)
+
+        // 第一拍：maxInFlight=1，第二条必然 BUSY；进入有限重试而不是永久循环。
+        coordinator.tick(now = 1_000)
+        assertTrue(coordinator.linkInfo(now = 1_000)["reconnectPending"] as Boolean)
+
+        // 第二拍仍被挡：达到上限后放弃这一批，补查结束，交给轮询。
+        coordinator.tick(now = 6_000)
+        assertFalse(coordinator.linkInfo(now = 6_000)["reconnectPending"] as Boolean)
+        assertEquals(0, coordinator.linkInfo(now = 6_000)["reconnectAttempts"])
+    }
+
+    @Test
+    fun eventSwitchOffFallsBackToPolling() {
+        val sender = RecordingSender()
+        val port = PumpCommandPort(sender, linkSilentAfterMs = 30_000L, maxInFlight = 10)
+        port.onMessage(response(), now = 1_000)
+        val coordinator = QueryCoordinator(
+            policyOf(
+                topics,
+                events = mapOf("CGM_CHANGE" to EventPolicy(listOf("CGM"), 5_000)),
+                switches = SwitchesPolicy(true, true, true, false),
+            ),
+            port,
+            mode = QueryCoordinator.Mode.ACTIVE,
+        )
+
+        assertEquals(0, coordinator.onEvent("CGM_CHANGE", listOf(CGMStatusRequest()), now = 1_000))
+        assertTrue(sender.sent.isEmpty())
     }
 
     @Test
@@ -279,6 +369,47 @@ class QueryCoordinatorTest {
         assertEquals(listOf("IOB"), plan.domains)
         assertEquals(1, plan.sent)
         assertEquals(5, sender.sent.size)
+    }
+
+    @Test
+    fun reconnectProbeWaitsForStableWindowThenBatches() {
+        val sender = RecordingSender()
+        val port = PumpCommandPort(sender, linkSilentAfterMs = 30_000L, maxInFlight = 10)
+        val policy = policyOf(topics).copy(
+            reconnect = ReconnectPolicy(
+                probeTopics = listOf("PUMP_VITALS", "BOLUS_STATUS"),
+                probeDelayMs = 0,
+                probeTimeoutMs = 5_000,
+                batchAfterProbeMs = 1_000,
+                maxBatchAtOnce = 1,
+                stableAfterMs = 10_000,
+            ),
+        )
+        val coordinator = QueryCoordinator(
+            policy = policy,
+            port = port,
+            mode = QueryCoordinator.Mode.ACTIVE,
+            activeDomains = emptySet(),
+            dispatchedDomains = emptySet(),
+        )
+        port.markLinkUp(now = 1_000, quietMs = 0)
+        port.onMessage(response(), now = 1_000)
+
+        // 稳定窗口未到：一条都不发。
+        val waiting = coordinator.tick(now = 5_000)
+        assertTrue("probe must wait for stable window: ${waiting.domains}", waiting.domains.isEmpty())
+
+        // 稳定 10s 后先发第一批（maxBatchAtOnce=1）。
+        val first = coordinator.tick(now = 11_000)
+        assertEquals(listOf("PUMP_VITALS"), first.domains)
+        assertEquals(3, first.sent)
+
+        // batchAfterProbeMs 后再发延展/大剂量状态域。
+        val second = coordinator.tick(now = 12_000)
+        assertEquals(listOf("BOLUS_STATUS"), second.domains)
+        assertEquals(4, second.sent)
+
+        assertEquals(7, sender.sent.size)
     }
 
     private fun clearInFlightOf(port: PumpCommandPort, domain: String) {

@@ -17,10 +17,11 @@ import kotlin.time.DurationUnit
  * 偏移取**该时间点**的时区偏移，而不是「现在」的偏移：历史记录跨过夏令时切换时，
  * 用当前偏移会把图表上的点整整错开一小时（2026-11 由 VicoCgmChartTest 暴露，
  * 详见 `docs/bug/bug-基线单测DST失败.md`）。
+ *
+ * 另外会先扣除 [PumpClock] 测得的泵钟漂移；没有测量值时与旧行为完全一致。
  */
 fun pumpTimeToLocalTz(time: Instant): Instant {
-    val offsetSeconds = TimeZone.getDefault().getOffset(time.toEpochMilli()) / 1000
-    return time.minusSeconds(offsetSeconds.toLong())
+    return PumpClock.pumpTimeToLocalTz(time)
 }
 
 fun shortTimeAgo(

@@ -1440,6 +1440,7 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
                     // 页面订阅实况：S4 逐页迁移时，「页面明明开着却 skipped=NOT_VISIBLE」
                     // 只能靠这一行区分是订阅没接上，还是页面真的没打开。
                     coordinatorJson.put("visible", JSONArray(coordinator.visibleInfo()))
+                    coordinatorJson.put("events", mapToJson(coordinator.eventInfo()))
                     root.put("coordinator", coordinatorJson)
                 }
                 root.put("observedEngine", "LEGACY")

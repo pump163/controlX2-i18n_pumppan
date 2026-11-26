@@ -3,12 +3,11 @@ package com.jwoglom.controlx2.db.historylog
 import android.util.LruCache
 import androidx.room.Entity
 import androidx.room.Ignore
+import com.jwoglom.controlx2.shared.util.PumpClock
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.DexcomG7CGMHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogParser
-import com.jwoglom.pumpx2.pump.messages.helpers.Dates
 import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.ZoneOffset
 
 val itemLruCache = LruCache<Pair<Long, Int>, HistoryLog>(500)
 
@@ -37,19 +36,43 @@ class HistoryLogItem(
         typeId=message.typeId(),
         cargo=message.cargo,
         pumpTimeSec=message.pumpTimeSec,
-        pumpTime=LocalDateTime.ofInstant(message.pumpTimeSecInstant, ZoneId.systemDefault()),
+        pumpTime=PumpClock.pumpTimeSecToPhoneLocal(message.pumpTimeSec),
         addedTime=addedTime
     )
 
     /**
-     * Derive local wall-clock time from [pumpTimeSec].
+     * Derive phone-local wall-clock time from [pumpTimeSec].
+     *
+     * [pumpTimeSec] is the pump's own clock; [PumpClock] applies the measured drift so
+     * the UI/Nightscout follow the phone clock instead of the drifting pump clock.
      * Use this instead of the deprecated [pumpTime] field.
      */
     @Ignore
-    fun pumpTimeLocal(): LocalDateTime =
-        LocalDateTime.ofEpochSecond(
-            pumpTimeSec + Dates.JANUARY_1_2008_UNIX_EPOCH, 0, ZoneOffset.UTC
-        )
+    fun pumpTimeLocal(): LocalDateTime = PumpClock.pumpTimeSecToPhoneLocal(pumpTimeSec)
+
+    /**
+     * CGM reading timestamp, in pump-clock seconds for [PumpClock].
+     *
+     * G7 backfill records carry two times: `pumpTimeSec` is when the record was written,
+     * while `egvTimestamp` is when the glucose reading actually happened. The pump can
+     * write a backfill batch with pumpTimeSec later than egvTimestamp (capture 2026-11-26:
+     * 300s/600s late). G6/FSL records have no separate EGV timestamp, so fall back to
+     * pumpTimeSec. Do not change [pumpTimeLocal] globally: non-CGM events still use pump time.
+     */
+    @Ignore
+    fun cgmTimestampSeconds(): Long {
+        if (typeId != 399) return pumpTimeSec
+        return try {
+            val egv = (parse() as? DexcomG7CGMHistoryLog)?.egvTimestamp ?: 0L
+            if (egv > 0L) egv else pumpTimeSec
+        } catch (_: Exception) {
+            pumpTimeSec
+        }
+    }
+
+    /** Phone-local time for a CGM reading; see [cgmTimestampSeconds]. */
+    @Ignore
+    fun cgmTimeLocal(): LocalDateTime = PumpClock.pumpTimeSecToPhoneLocal(cgmTimestampSeconds())
 
     @Ignore
     fun parse(): HistoryLog {

@@ -3,6 +3,7 @@ package com.jwoglom.controlx2.presentation.util
 import com.jwoglom.controlx2.dataStore
 import com.jwoglom.controlx2.shared.enums.CGMSessionState
 import com.jwoglom.pumpx2.pump.messages.Message
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CGMGlucoseAlertSettingsRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CGMStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentEGVGuiDataRequest
 import com.pumppan.controlx2.query.QueryPolicyLoader
@@ -40,4 +41,5 @@ fun cgmQueryAllowed(): Boolean {
 
 /** 该消息是否属于 CGM 数据域。用于从既有命令表里剔除，而不是重排命令表。 */
 fun Message.isCgmQuery(): Boolean =
-    this is CGMStatusRequest || this is CurrentEGVGuiDataRequest
+    this is CGMStatusRequest || this is CurrentEGVGuiDataRequest ||
+        this is CGMGlucoseAlertSettingsRequest

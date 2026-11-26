@@ -46,6 +46,7 @@ import com.jwoglom.pumpx2.pump.messages.builders.CurrentBatteryRequestBuilder
 import com.jwoglom.pumpx2.pump.messages.builders.LastBolusStatusRequestBuilder
 import com.jwoglom.pumpx2.pump.messages.models.ApiVersion
 import com.jwoglom.pumpx2.pump.messages.models.KnownApiVersion
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CGMGlucoseAlertSettingsRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CGMStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBasalStatusRequest
@@ -353,6 +354,7 @@ val dashboardCommands: List<Message>
     ControlIQInfoRequestBuilder.create(apiVersion()),
     CurrentBasalStatusRequest(),
     CGMStatusRequest(),
+    CGMGlucoseAlertSettingsRequest(),
     CurrentEGVGuiDataRequest()
     // 2026-11-19：Max Bolus 改为启动 App / 安全限制页各读一次，不再由 Dashboard 周期查询。
     // 2026-11-12：历史日志状态已由协调器 `HISTORY` 域（300s）独占下发。
@@ -392,13 +394,14 @@ val dashboardTier2Commands: List<Message>
     ).filter { msg -> !msg.props().minApi.get().greaterThan(apiVersion()) }
 
 /**
- * 第三档（300s）：血糖图形值。
+ * 第三档（300s）：血糖图形值与泵端高低警示线。
  * EGV 只在要画图时才需要，所以留在「页面可见」的域里；
  * 会话状态、闭环状态、历史日志状态都已由 300s 保底域覆盖。
  */
 val dashboardTier3Commands: List<Message>
     get() = listOf(
         CurrentEGVGuiDataRequest(),
+        CGMGlucoseAlertSettingsRequest(),
     ).filter { msg ->
         !msg.props().minApi.get().greaterThan(apiVersion()) &&
             (cgmQueryAllowed() || !msg.isCgmQuery())
@@ -414,6 +417,8 @@ val dashboardFields = listOf(
     dataStore.basalRate,
     dataStore.cgmSessionState,
     dataStore.cgmTransmitterStatus,
+    dataStore.cgmHighAlertThreshold,
+    dataStore.cgmLowAlertThreshold,
     dataStore.cgmReading,
     dataStore.cgmDeltaArrow,
     dataStore.notificationBundle

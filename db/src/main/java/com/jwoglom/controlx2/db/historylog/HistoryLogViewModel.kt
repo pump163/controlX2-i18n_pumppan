@@ -5,12 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.asLiveData
 import androidx.lifecycle.viewModelScope
-import com.jwoglom.pumpx2.pump.messages.helpers.Dates
+import com.jwoglom.controlx2.shared.util.PumpClock
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogParser.LOG_MESSAGE_CLASS_TO_ID
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.time.Instant
 
 class HistoryLogViewModel(private val repo: HistoryLogRepo, private val pumpSid: Int): ViewModel() {
     val count: LiveData<Long?> = repo.getCount(pumpSid).asLiveData()
@@ -64,16 +63,11 @@ class HistoryLogViewModel(private val repo: HistoryLogRepo, private val pumpSid:
 
     companion object {
         /**
-         * Estimate the current pump clock value from [Instant.now] when
-         * [TimeSinceResetResponse] is not yet available. The pump clock tracks
-         * local wall-clock time as seconds since 2008-01-01, so:
-         *   pumpTimeSec ≈ localEpochSec - JANUARY_1_2008_UNIX_EPOCH
+         * Estimate the current pump clock value when TimeSinceResetResponse is not
+         * available. Uses PumpClock's measured drift, but stays in the pump's time
+         * domain for outbound history queries.
          */
-        fun estimateCurrentPumpTimeSec(): Long {
-            val offsetSec = java.util.TimeZone.getDefault()
-                .getOffset(System.currentTimeMillis()) / 1000L
-            return Instant.now().epochSecond + offsetSec - Dates.JANUARY_1_2008_UNIX_EPOCH
-        }
+        fun estimateCurrentPumpTimeSec(): Long = PumpClock.estimatedCurrentPumpTimeSec()
     }
 
     fun insert(historyLogItem: HistoryLogItem) = viewModelScope.launch {

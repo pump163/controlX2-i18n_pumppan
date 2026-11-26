@@ -21,6 +21,7 @@ import com.jwoglom.controlx2.shared.diag.DiagMonitor // DIAG-TEMP
 import com.jwoglom.controlx2.shared.InitiateConfirmedBolusSerializer
 import com.jwoglom.controlx2.shared.PumpMessageSerializer
 import com.jwoglom.controlx2.shared.util.extractPumpSid
+import com.jwoglom.controlx2.shared.util.PumpClock
 import com.pumppan.controlx2.query.PumpCommandPort
 import com.pumppan.controlx2.query.PumpQueryService
 import com.pumppan.controlx2.query.PumpReadOnlyQueries
@@ -127,6 +128,10 @@ class PumpCommHandler(
     private lateinit var tandemBTHandler: TandemBluetoothHandler
     var currentSession: PumpSession? = null
         internal set
+
+    init {
+        PumpClock.load(callbacks.getWearPrefs())
+    }
 
     /**
      * 查询层收敛 · 唯一出口（进程内唯一实例，由本 handler 持有）。
@@ -649,9 +654,18 @@ class PumpCommHandler(
                 Timber.i("onReceiveQualifyingEvent: EDGE，跳过补查（events=%s）", events)
             } else {
                 events?.forEach { event ->
-                    event.suggestedHandlers.forEach { handler ->
-                        Timber.i("onReceiveQualifyingEvent: running handler for $event message: ${handler.get()}")
-                        handler.get()?.let { command(it) }
+                    // 事件只作为「该查了」的提示，真正发什么由查询层按策略决定。
+                    // 先收集 suggestedHandlers；查询层接管成功就不再逐条直发，避免绕过
+                    // 在飞、静默窗和去重预算（抓包里秒级重复事件会因此放大成多轮请求）。
+                    val messages = event.suggestedHandlers.mapNotNull { it.get() }
+                    if (messages.isNotEmpty()) {
+                        Timber.i(
+                            "onReceiveQualifyingEvent: event=%s messages=%d",
+                            event.name, messages.size,
+                        )
+                        if (!callbacks.onQueryEvent(event.name, messages)) {
+                            messages.forEach { command(it) }
+                        }
                     }
                 }
             }
@@ -1154,6 +1168,12 @@ class PumpCommHandler(
     private fun onReceiveTimeSinceResetResponse(response: TimeSinceResetResponse?) {
         Timber.i("pumpCommState.lastTimeSinceReset = $response")
         callbacks.pumpCommState.lastTimeSinceReset = response
+        // X2 cannot be set from the phone. Measure the drift at most once per day;
+        // every display path then follows the phone clock, while outbound history
+        // queries keep using the pump's raw pumpTimeSec domain.
+        if (PumpClock.updateFromPump(response, callbacks.getWearPrefs())) {
+            Timber.i("PumpClock measured offsetSeconds=${PumpClock.currentOffsetSeconds()}")
+        }
     }
 
     private fun pumpConnectedPrecondition(checkConnected: Boolean = true): Boolean {

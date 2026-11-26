@@ -106,6 +106,9 @@ class DataStore {
     val cgmSessionExpireRelative = MutableLiveData<String>()
     val cgmSessionExpireExact = MutableLiveData<String>()
     val cgmTransmitterStatus = MutableLiveData<String>()
+    /** Pump-side CGM high/low alert thresholds, mg/dL. Null when disabled or unavailable. */
+    val cgmHighAlertThreshold = MutableLiveData<Int>()
+    val cgmLowAlertThreshold = MutableLiveData<Int>()
     val cgmReading = MutableLiveData<Int>()
     /** 实时 CGM 读数**收到**的本地时间；EGV 状态不可用时置空。向导据此判「读不到 / 过期」。 */
     val cgmReadingAt = MutableLiveData<Long>()
@@ -245,6 +248,8 @@ class DataStore {
         cgmSessionExpireRelative.logOnChange("cgmSessionExpireRelative")
         cgmSessionExpireExact.logOnChange("cgmSessionExpireExact")
         cgmTransmitterStatus.logOnChange("cgmTransmitterStatus")
+        cgmHighAlertThreshold.logOnChange("cgmHighAlertThreshold")
+        cgmLowAlertThreshold.logOnChange("cgmLowAlertThreshold")
         cgmReading.logOnChange("cgmReading")
         cgmReadingAt.logOnChange("cgmReadingAt")
         cgmDelta.logOnChange("cgmDelta")

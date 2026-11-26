@@ -102,6 +102,7 @@ import com.jwoglom.pumpx2.pump.messages.response.controlStream.FillCannulaStateS
 import com.jwoglom.pumpx2.pump.messages.response.controlStream.FillTubingStateStreamResponse
 import com.jwoglom.pumpx2.pump.messages.response.controlStream.PumpingStateStreamResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.BolusCalcDataSnapshotResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CGMGlucoseAlertSettingsResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CGMStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.BasalLimitSettingsResponse
@@ -299,6 +300,9 @@ class MainActivity : ComponentActivity() {
                     if (value) {
                         refreshPumpSafetyLimitsOnStartup()
                         schedulePageSettingsPrewarmOnStartup()
+                        // App 在泵已连上后才启动/回到前台时，`pump-connected` 广播已经错过；
+                        // 这里补一次大剂量对账意图，避免延展状态要等下一条周期报文才更新。
+                        bolusEntry.onPumpConnected()
                     }
                 }
             },
@@ -1193,6 +1197,14 @@ class MainActivity : ComponentActivity() {
                 dataStore.tempRateActive.value = message.active
                 dataStore.tempRateDetails.value = message
             }
+            is CGMGlucoseAlertSettingsResponse -> {
+                // Only enabled alerts are meaningful as chart warning lines. Thresholds outside
+                // the chart's fixed 30-410 mg/dL axis are ignored rather than clamped silently.
+                dataStore.cgmHighAlertThreshold.value = message.highGlucoseAlertThreshold
+                    .takeIf { message.highGlucoseAlertEnabled != 0 && it in 40..400 }
+                dataStore.cgmLowAlertThreshold.value = message.lowGlucoseAlertThreshold
+                    .takeIf { message.lowGlucoseAlertEnabled != 0 && it in 40..400 }
+            }
             is CGMStatusResponse -> {
                 dataStore.cgmSessionState.value = when (message.sessionState) {
                     CGMStatusResponse.SessionState.SESSION_ACTIVE -> CGMSessionState.ACTIVE
@@ -1205,6 +1217,7 @@ class MainActivity : ComponentActivity() {
                     CGMStatusResponse.SessionState.SESSION_ACTIVE -> shortTimeAgo(
                             pumpTimeToLocalTz(message.sensorStartedTimestampInstant)
                                 .plus(10, ChronoUnit.DAYS),
+                        prefix = this.getString(R.string.units_in),
                         suffix = this.getString(R.string.app_left),
                         nowText = this.getString(R.string.units_now))
                     else -> ""

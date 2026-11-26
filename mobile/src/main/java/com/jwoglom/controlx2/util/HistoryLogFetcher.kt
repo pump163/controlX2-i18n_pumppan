@@ -3,6 +3,7 @@ package com.jwoglom.controlx2.util
 import android.util.LruCache
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
+import com.jwoglom.controlx2.shared.util.PumpClock
 import com.jwoglom.controlx2.pump.PumpHistoryLogFetcher
 import com.jwoglom.controlx2.pump.PumpSession
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HistoryLogRequest
@@ -22,7 +23,6 @@ import timber.log.Timber
 import java.lang.Long.max
 import java.lang.Long.min
 import java.time.LocalDateTime
-import java.time.ZoneId
 
 const val InitialHistoryLogCount = 5000
 const val FetchGroupTimeoutMs = 4000
@@ -242,7 +242,7 @@ class HistoryLogFetcher(
                 typeId = log.typeId(),
                 cargo = log.cargo,
                 pumpTimeSec = log.pumpTimeSec,
-                pumpTime = LocalDateTime.ofInstant(log.pumpTimeSecInstant, ZoneId.systemDefault()),
+                pumpTime = PumpClock.pumpTimeSecToPhoneLocal(log.pumpTimeSec),
                 addedTime = LocalDateTime.now()
             )
             historyLogRepo.insert(item)

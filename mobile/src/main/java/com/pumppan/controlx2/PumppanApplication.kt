@@ -12,6 +12,7 @@ import com.jwoglom.controlx2.shared.notification.NotificationPlatform
 import com.jwoglom.controlx2.shared.notification.NotificationPolicyLoader
 import com.jwoglom.controlx2.shared.notification.NotificationPumpModel
 import com.jwoglom.controlx2.shared.util.SendType
+import com.jwoglom.controlx2.shared.util.PumpClock
 import com.jwoglom.controlx2.messaging.MessageBusFactory
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.pumppan.controlx2.bolus.send.BolusEvidenceLog
@@ -45,6 +46,7 @@ class PumppanApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        PumpClock.load(getSharedPreferences("WearX2", Context.MODE_PRIVATE))
         PumppanPumpModel.apply(this)
         PumpCapabilities.initialize(this)
         QueryPolicyLoader.initialize(this)

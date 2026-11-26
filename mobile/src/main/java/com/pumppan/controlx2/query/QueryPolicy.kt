@@ -58,6 +58,12 @@ data class QueryPolicy(
         out["flap.shortLivedMs"] = flap.shortLivedMs
         out["flap.stableAfterMs"] = flap.stableAfterMs
         out["flap.quietAfterReconnectMs"] = flap.quietAfterReconnectMs
+        out["reconnect.stableAfterMs"] = reconnect.stableAfterMs
+        out["reconnect.probeDelayMs"] = reconnect.probeDelayMs
+        out["reconnect.probeTimeoutMs"] = reconnect.probeTimeoutMs
+        out["reconnect.batchAfterProbeMs"] = reconnect.batchAfterProbeMs
+        out["reconnect.maxBatchAtOnce"] = reconnect.maxBatchAtOnce
+        out["reconnect.probeTopics"] = reconnect.probeTopics.joinToString(",")
         return out
     }
 }
@@ -122,6 +128,20 @@ data class ReconnectPolicy(
     val probeTimeoutMs: Long,
     val batchAfterProbeMs: Long,
     val maxBatchAtOnce: Int,
+    /**
+     * 连接建立后，需要连续稳定多久才发这一轮探针（ms）。
+     *
+     * 重连后泵侧初始化与 App 补查会抢链路；等链路稳定再主动查一次，
+     * 既覆盖「断连期间泵上发起的延展」，也避免边界抖动期叠加请求。
+     */
+    val stableAfterMs: Long = 30_000L,
+    /**
+     * 同一批补查被 QUIET/BUSY 挡住时最多重试几次。
+     *
+     * 补查是 best-effort：重试到上限就放弃这一批，交给常规周期兜底。
+     * 不设上限会在端口持续 BUSY 时每 5s 重发同一批，抓包已见到连续 7 分钟的循环。
+     */
+    val probeMaxAttempts: Int = 3,
 )
 
 /**

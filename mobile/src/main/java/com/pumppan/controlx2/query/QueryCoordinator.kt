@@ -1,7 +1,9 @@
 package com.pumppan.controlx2.query
 
 import com.pumppan.controlx2.query.PumpCommandPort.LinkState
+import com.jwoglom.pumpx2.pump.messages.Message
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import timber.log.Timber
 
 /**
@@ -80,6 +82,14 @@ class QueryCoordinator(
     /** 域 → 上次入口 kick 的时刻（只用于合并窗，不参与周期计算）。 */
     private val lastKickAt = ConcurrentHashMap<String, Long>()
 
+    /** 事件名 → 上次事件查询的时刻；只用于事件级冷却，不推进域周期。 */
+    private val lastEventAt = ConcurrentHashMap<String, Long>()
+
+    private val eventPlans = AtomicInteger()
+    private val eventSent = AtomicInteger()
+    private val eventRejected = AtomicInteger()
+    private val eventDedup = AtomicInteger()
+
     /**
      * 入口 kick 意图：进入页面时链路还没就绪，先记下域与失效时刻，链路一恢复由 [tick] 补发一次。
      *
@@ -113,6 +123,17 @@ class QueryCoordinator(
      */
     private val pendingFrom = ConcurrentHashMap<String, Int>()
 
+    /**
+     * 重连补查状态：每次 `PumpCommandPort` 的连接世代变化后，稳定 `stableAfterMs`
+     * 再按 `reconnect.probeTopics` 分批各发一次。只触发一次，避免每拍重复。
+     */
+    private var reconnectEpochSeen = port.linkEpochValue()
+    private var reconnectPending = false
+    private var reconnectReadyAt = 0L
+    private var reconnectNextBatchAt = 0L
+    private var reconnectIndex = 0
+    private var reconnectAttempts = 0
+
     private val recent = ArrayDeque<Plan>()
 
     /** 当前模式名，供统计端点展示。 */
@@ -129,6 +150,13 @@ class QueryCoordinator(
         put("linkSilentAfterMs", port.linkSilentAfterMsValue())
         put("inQuietWindow", port.inQuietWindow(now))
         put("maxInFlight", port.maxInFlightValue())
+        put("linkEpoch", port.linkEpochValue())
+        put("reconnectPending", reconnectPending)
+        put("reconnectReadyInMs", (reconnectReadyAt - now).coerceAtLeast(0))
+        put("reconnectIndex", reconnectIndex)
+        put("reconnectAttempts", reconnectAttempts)
+        put("reconnectTopics", policy.reconnect.probeTopics.joinToString(","))
+        put("reconnectStableAfterMs", policy.reconnect.stableAfterMs)
         // S5：抖动判定必须能从端点看到「现在是不是 EDGE、命中过几次」，
         // 否则改完 flap 配置只能靠日志猜。
         putAll(port.flapInfo(now))
@@ -174,6 +202,22 @@ class QueryCoordinator(
         "remainingMs" to windowUntil.mapValues { (_, until) -> (until - now).coerceAtLeast(0) },
         "dispatched" to dispatchedDomains.toList(),
     )
+
+    /** 事件入口快照：去重、发送与拒绝都要能从 `/api/query/stats` 直接读到。 */
+    fun eventInfo(now: Long = clock()): Map<String, Any?> = buildMap {
+        put("enabled", policy.switches.eventDrivenEnabled)
+        put("plans", eventPlans.get())
+        put("sent", eventSent.get())
+        put("rejected", eventRejected.get())
+        put("dedup", eventDedup.get())
+        put(
+            "cooldownRemainingMs",
+            policy.events.mapValues { (name, event) ->
+                val last = lastEventAt[name] ?: return@mapValues 0L
+                (last + event.cooldownMs - now).coerceAtLeast(0L)
+            },
+        )
+    }
 
     /** 是否有窗口开着：节拍据此在 1s（窗口期）与 5s（平时）之间切换。 */
     fun hasOpenWindow(now: Long = clock()): Boolean =
@@ -274,12 +318,220 @@ class QueryCoordinator(
         return sent
     }
 
+    /**
+     * 泵主动事件入口：只做「事件级去重 → 走同一端口发送」，不改域周期表。
+     *
+     * 设计边界：
+     * - 事件只是提示，不代表已有血糖；数据仍以响应内容为准；
+     * - 链路 DOWN/EDGE/SUSPECT 时直接丢弃，不排队，由常规轮询兜底；
+     * - 同一事件在 `cooldownMs` 内只发一轮，秒级重复事件不会放大成多轮请求；
+     * - 发送仍经过 [PumpCommandPort] 的在飞、静默窗、去重与预算，不能绕开。
+     *
+     * @return 实际发出的条数；0 表示被冷却、链路或端口挡住。
+     */
+    fun onEvent(eventName: String, messages: List<Message>, now: Long = clock()): Int {
+        if (mode != Mode.ACTIVE) return 0
+        if (!policy.switches.eventDrivenEnabled) return 0
+        val event = policy.events[eventName] ?: return 0
+        if (messages.isEmpty()) return 0
+
+        val last = lastEventAt[eventName]
+        if (last != null && now - last < event.cooldownMs) {
+            eventDedup.incrementAndGet()
+            Timber.d("query event dedup: event=%s remaining=%dms", eventName, event.cooldownMs - (now - last))
+            return 0
+        }
+
+        if (port.linkState(now) != LinkState.OK) {
+            eventRejected.addAndGet(messages.size)
+            Timber.d("query event dropped: event=%s link=%s", eventName, port.linkState(now).name)
+            return 0
+        }
+
+        // 先记冷却再发：即使端口全部拒绝，也避免同一秒级事件在下一拍继续撞端口。
+        lastEventAt[eventName] = now
+        var sent = 0
+        var rejected = 0
+        for (message in messages) {
+            val result = port.request(
+                message = message,
+                minIntervalMs = 0L,
+                timeoutMs = REQUEST_TIMEOUT_MS,
+                now = now,
+            )
+            if (result.sent) sent++ else rejected++
+        }
+
+        eventPlans.incrementAndGet()
+        eventSent.addAndGet(sent)
+        eventRejected.addAndGet(rejected)
+        remember(
+            Plan(
+                atMillis = now,
+                domains = if (sent > 0) listOf("EVENT:$eventName") else emptyList(),
+                requestCount = messages.size,
+                sent = sent,
+                rejected = rejected,
+                skipped = emptyMap(),
+                mode = mode,
+            )
+        )
+        Timber.i(
+            "query event: event=%s requests=%d sent=%d rejected=%d",
+            eventName, messages.size, sent, rejected,
+        )
+        return sent
+    }
+
     /** 可见域快照，供 `/api/query/stats` 核对「页面订阅是否真的接上」。 */
     fun visibleInfo(): List<String> = visibleDomains.toList()
+
+    /**
+     * 连接世代变化后，先等链路稳定 `stableAfterMs`，再按配置分批发一轮只读补查。
+     *
+     * 为什么不用「链路一 OK 就补」：重连瞬间泵侧还在跑初始化，且边界抖动期
+     * 每次重连都补会把请求叠加到握手上；等稳定窗口过去，既只补一次，也不会抢链路。
+     * 返回非空表示本轮已由补查占用，常规到期表让位一拍。
+     */
+    private fun reconnectProbeIfDue(link: LinkState, now: Long): Plan? {
+        val epoch = port.linkEpochValue()
+        if (epoch != reconnectEpochSeen) {
+            reconnectEpochSeen = epoch
+            reconnectIndex = 0
+            reconnectNextBatchAt = 0L
+            reconnectAttempts = 0
+            reconnectPending = policy.reconnect.probeTopics.isNotEmpty()
+            val connectedAt = port.linkUpAtMillis().takeIf { it > 0L } ?: now
+            reconnectReadyAt = connectedAt + policy.reconnect.stableAfterMs + policy.reconnect.probeDelayMs
+            Timber.i(
+                "query reconnect: epoch=%d topics=%s stableAfter=%dms readyIn=%dms",
+                epoch, policy.reconnect.probeTopics.joinToString(","),
+                policy.reconnect.stableAfterMs, (reconnectReadyAt - now).coerceAtLeast(0L),
+            )
+        }
+
+        if (link == LinkState.DOWN) {
+            if (reconnectPending) Timber.d("query reconnect: link down, probe cancelled")
+            reconnectPending = false
+            return null
+        }
+        if (!reconnectPending) return null
+        // EDGE / SUSPECT 期间不补：等链路真正稳定后再发，避免与库的初始化叠加。
+        if (link != LinkState.OK) return null
+        if (mode != Mode.ACTIVE) return null
+        if (now < reconnectReadyAt || now < reconnectNextBatchAt) return null
+
+        val topics = policy.reconnect.probeTopics
+        if (reconnectIndex >= topics.size) {
+            reconnectPending = false
+            return null
+        }
+
+        val batchSize = policy.reconnect.maxBatchAtOnce.coerceIn(1, topics.size - reconnectIndex)
+        val batch = topics.subList(reconnectIndex, reconnectIndex + batchSize)
+        var sent = 0
+        var rejected = 0
+        var blocked = false
+        val sentDomains = LinkedHashSet<String>()
+        var requestCount = 0
+
+        for (domain in batch) {
+            if (!QueryDomainRequests.isSupported(domain)) {
+                rejected++
+                continue
+            }
+            val messages = QueryDomainRequests.forDomain(domain)
+            requestCount += messages.size
+            var domainSent = 0
+            for (message in messages) {
+                val result = port.request(
+                    message = message,
+                    // 补查是一次性任务：不受周期节流约束，靠端口的单飞/去重挡重复。
+                    minIntervalMs = 0L,
+                    timeoutMs = policy.reconnect.probeTimeoutMs,
+                    now = now,
+                )
+                if (result.sent) {
+                    sent++
+                    domainSent++
+                } else {
+                    rejected++
+                    if (result.reject == PumpCommandPort.Reject.QUIET ||
+                        result.reject == PumpCommandPort.Reject.BUSY
+                    ) {
+                        blocked = true
+                        break
+                    }
+                }
+            }
+            if (domainSent > 0) {
+                lastPlannedAt[domain] = now
+                sentDomains += domain
+            }
+            if (blocked) break
+        }
+
+        if (blocked) {
+            // 静默窗 / 在飞名额未释放：有限重试同一批。补查是 best-effort，
+            // 到上限就跳过这一批，交给常规轮询；否则端口持续 BUSY 时会每 5s
+            // 重发同一批，抓包里已经出现过连续 7 分钟的循环。
+            reconnectAttempts++
+            if (reconnectAttempts >= policy.reconnect.probeMaxAttempts) {
+                val skippedTopics = batch.joinToString(",")
+                reconnectIndex += batch.size
+                reconnectAttempts = 0
+                if (reconnectIndex < topics.size) {
+                    reconnectNextBatchAt = now + policy.reconnect.batchAfterProbeMs
+                } else {
+                    reconnectPending = false
+                    reconnectNextBatchAt = 0L
+                }
+                Timber.w(
+                    "query reconnect: probe batch skipped after %d attempts topics=%s",
+                    policy.reconnect.probeMaxAttempts, skippedTopics,
+                )
+            } else {
+                reconnectNextBatchAt = now + maxOf(1L, policy.reconnect.batchAfterProbeMs)
+            }
+        } else {
+            reconnectAttempts = 0
+            reconnectIndex += batch.size
+            if (reconnectIndex < topics.size) {
+                reconnectNextBatchAt = now + policy.reconnect.batchAfterProbeMs
+            } else {
+                reconnectPending = false
+                reconnectNextBatchAt = 0L
+                Timber.i("query reconnect: probe complete (%d topics)", topics.size)
+            }
+        }
+
+        return Plan(
+            atMillis = now,
+            domains = batch,
+            requestCount = requestCount,
+            sent = sent,
+            rejected = rejected,
+            skipped = emptyMap(),
+            mode = mode,
+        )
+    }
 
     /** 跑一次调度节拍。相同 `now` 重复调用是幂等的（未到期自然跳过）。 */
     fun tick(now: Long = clock()): Plan {
         val link = port.linkState(now)
+
+        // 重连稳定补查：先于常规到期表执行。它只在新连接世代稳定后发一轮，
+        // 覆盖「断连期间泵上发起的延展」以及重连后第一屏必要的泵状态。
+        reconnectProbeIfDue(link, now)?.let { plan ->
+            remember(plan)
+            Timber.d(
+                "query reconnect probe age=%dms domains=%s requests=%d sent=%d rejected=%d",
+                now - port.linkUpAtMillis(), plan.domains.joinToString(","),
+                plan.requestCount, plan.sent, plan.rejected,
+            )
+            return plan
+        }
+
         val skipped = LinkedHashMap<String, SkipReason>()
         val due = mutableListOf<String>()
 

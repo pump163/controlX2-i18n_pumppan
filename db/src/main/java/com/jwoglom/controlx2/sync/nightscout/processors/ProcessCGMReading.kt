@@ -46,7 +46,7 @@ class ProcessCGMReading(
             try {
                 val (sgv, _) = extractGlucose(item) ?: return@mapNotNull null
                 if (sgv <= 0) return@mapNotNull null
-                Triple(item, item.pumpTimeLocal(), sgv)
+                Triple(item, item.cgmTimeLocal(), sgv)
             } catch (e: Exception) {
                 Timber.e(e, "Failed to parse CGM reading seqId=${item.seqId}")
                 null

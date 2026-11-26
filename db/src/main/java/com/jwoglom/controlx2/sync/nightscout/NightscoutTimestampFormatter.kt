@@ -9,7 +9,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Conversion policy for Nightscout timestamps:
- * - [HistoryLogItem.pumpTime] is treated as pump-local wall time in [pumpTimeZone].
+ * - [HistoryLogItem.pumpTime] is treated as phone-local wall time in [pumpTimeZone].
+ *   [HistoryLogItem.pumpTimeLocal] already applies the measured pump-clock drift.
  * - Nightscout outbound payloads must include timezone-aware RFC3339 strings (UTC `Z`).
  * - Epoch millis, ISO string, and utcOffset must all come from the same [Instant].
  */
@@ -17,8 +18,8 @@ object NightscoutTimestampPolicy {
     /**
      * Authoritative zone for converting [HistoryLogItem.pumpTime] to an absolute instant.
      *
-     * We persist pumpTime as [LocalDateTime] in the app's default zone when parsing history logs,
-     * so we use that same zone here to recover the original instant consistently.
+     * We persist the display timestamp as [LocalDateTime] in the app's default zone,
+     * so we use that same zone here to recover the corresponding phone instant.
      */
     val pumpTimeZone: ZoneId
         get() = ZoneId.systemDefault()

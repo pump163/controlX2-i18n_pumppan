@@ -19,8 +19,8 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.lang.Long.max
 import java.lang.Long.min
+import com.jwoglom.controlx2.shared.util.PumpClock
 import java.time.LocalDateTime
-import java.time.ZoneId
 
 const val InitialHistoryLogCount = 5000
 const val FetchGroupTimeoutMs = 4000
@@ -218,7 +218,7 @@ class HistoryLogFetcher(
                 typeId = log.typeId(),
                 cargo = log.cargo,
                 pumpTimeSec = log.pumpTimeSec,
-                pumpTime = LocalDateTime.ofInstant(log.pumpTimeSecInstant, ZoneId.systemDefault()),
+                pumpTime = PumpClock.pumpTimeSecToPhoneLocal(log.pumpTimeSec),
                 addedTime = LocalDateTime.now()
             )
             historyLogRepo.insert(item)
