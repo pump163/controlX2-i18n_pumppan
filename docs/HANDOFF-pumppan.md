@@ -2,8 +2,8 @@
 
 > 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-26 深夜**（欠账收口第二批：DIAG-TEMP 临时诊断包下线、三个无应答查询 topic 停登记；前一批为死配置、节拍外置、查询域依赖、HTTP 安全门）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
-> 当前代码 HEAD：以 `git log -1` 为准（上一批 `4bd93bbd` 文档同步、`728376cf` 查询域命令清单下沉；再前 `f7c64800` 死配置清理 + adaptive 外置 + HTTP 安全门、`e564b699` 编译日期版本与验收脚本）。
-> **提交范围（2026-11-12 晚）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。
+> 当前代码 HEAD：`72e7242c`（欠账收口第二批：DIAG-TEMP 下线、三个无应答 query topic 停登记）；前序 `4bd93bbd` 文档同步、`728376cf` 查询域依赖下沉、`f7c64800` 死配置/adaptive/HTTP 安全门、`e564b699` 编译日期版本与验收脚本。工作树干净，已推 Gitee。
+> **提交范围（2026-11-12 历史快照）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。**当前口径以顶部 2026-11-26 节为准。**
 > 本文档自包含，可脱离对话记录直接接手。
 >
 > **2026-11-21 交接**：先读下面「2026-11-21 Phase 0」；再读「2026-11-21 双波按腿收尾」；11-13~11-26 的已拍板/已实现/半成品查 `docs/决策台账.md`（v2）。
@@ -13,13 +13,58 @@
 **一句话**：两项“登记了但没人接”的欠账收口——`DIAG-TEMP` 临时诊断包整体下线、三个上游无应答的查询 topic 停登记；保留可恢复材料，不删历史。
 
 - **DIAG-TEMP 下线（DIAG-01）**：
-  - 删除源码包 `mobile/src/main/java/com/pumppan/controlx2/diag/`（`DiagScreen.kt`、`DiagExport.kt`）与 `shared/src/main/java/com/jwoglom/controlx2/shared/diag/`（`DiagMonitor.kt`，约 968 行）。
+  - 删除源码包 `mobile/src/main/java/com/pumppan/controlx2/diag/`（`DiagScreen.kt`、`DiagExport.kt`）与 `shared/src/main/java/com/jwoglom/controlx2/shared/diag/`（`DiagMonitor.kt`，1087 行）。
   - 接线全部注释保留：`PumppanApplication` 的 `initialize`、`DebugTree.onLogLine`、`CommService` 六处服务/前后台/退出事件、`PumpCommHandler` 的收发/连接/重连/写失败探针（16 处）、`DangerousCommands` 的开关与监控入口、`Landing` 的 `LandingSection.DIAG` 枚举/渲染/父级分支。
   - HTTP 侧：`/api/diag/*` 六条路由注释下线；`handleDiagState/Mark/Files/Incident/Live` 五个处理器块注释保留；未动同一文件里的 `/api/query/*` 处理器。
   - 恢复方式：从 git 历史取回两个包，按 `DIAG-TEMP` 注释标记逐处取消注释即可；无数据迁移、无 schema 变更。
 - **三个查询 topic 停登记（QR-10）**：`ACTIONS`、`HOME_MIRROR`、`STATUS_BATCH` 在 `forDomain` 里始终没有分支、上游也没有对应应答，先从 `base.json.topics` 删除，`QueryPolicyLoader.DEFAULT_TOPICS` 同步删除并留注释；`BOLUS_CHANGE` 事件只保留 `BOLUS_OUTCOME`。原频率/优先级值见 git 历史，恢复时按需重登记并先在 `forDomain` 建分支。
 - **验证**：`:mobile:compileReleaseKotlin` 通过；`:mobile:testReleaseUnitTest` 全量通过；`:mobile:assembleRelease :wear:assembleRelease` 通过；APK 已覆盖 `D:\Programming\apk`。
 - **未动/下一批**：`BolusLimits.Default` 仍作为约 25 处默认参数（漏传会静默回落 25U）；12 个页面各有一份 `waitForLoaded()`；`DIAG-TEMP` 相关 `strings.xml` 文案暂留未删。
+
+## 2026-11-26 待办总表（当前唯一口径，其他章节的“待办”均为历史快照）
+
+> 状态来源：系统任务列表 + 当前代码复核（HEAD `72e7242c`）。标「真机」的必须有设备/活跃 CGM 才能推进；标「代码」的不依赖硬件。
+
+### A. 代码收口（不依赖真机）
+
+| 项 | 现状 | 下一步 | 关联 |
+|---|---|---|---|
+| 查询域参数与 topic 收口 | 死配置已删、adaptive 已外置、三个无应答 topic 已停登记 | 无新增；恢复 topic 前先在 `forDomain` 建分支 | QR-08/09/10 |
+| `BolusLimits.Default` 默认参数 | 仍约 25 处；漏传会静默回落 25U | 清零默认参数，编译期暴露漏传 | O1、W3.3 |
+| `waitForLoaded()` 重复 | 12 个页面各一份 | 抽 `FirstPaintLoader`，行为等价替换 | O5、W2.3 |
+| 双路由 / DataStore 写者契约 | 归属表已冻结，`TO_SERVER_SET_PAIRING_CODE` 的 Service 空分支仍在 | 语义稳定后再抽 Router；空分支随后删除 | G2、W2.1/2.2 |
+| 配置 loader 统一 | 四套 loader 并存 | 统一 `PolicyJsonReader`；`PumpCapabilities` 改动须重跑安全判据 | W3.2 |
+| 大剂量 V2 双轨退出 | `bolusUiV2` 默认仍非全量切换 | V2 默认开启 → 真机回归 → 删 legacy | W3.4 |
+| 通知 renderer 收口 | `NotificationRegistry` 已在，8 处通道创建未统一 | renderer 只取 registry 常量，不改已发布 ID | O6、W3.5 |
+| 危险指令口令闸 | 未做 | 调试期结束后最后做，明文常量 | W4.1 |
+| `DIAG-TEMP` 残留文案 | 代码/路由已注释，`settings_diag_*` 仍在资源里 | 确认无恢复需求后删中英文案 | DIAG-01 |
+| 查询器 Q5–Q7 真机项 | 参数已可配，但退避/预热/断连未逐项计时 | 装最新包按 `查询器改造-推进计划.md` §8.5 跑 | QR-01/QR-06 |
+| CGM 域 60s | 代码仍 300s | 活跃 CGM 会话实测无并发双发后再改 | QR-04 |
+
+### B. 真机 / 设备依赖
+
+| 任务 | 内容 | 前置 / 说明 |
+|---|---|---|
+| #58 | X2 + G7 CGM 校准真机验证并定稿闸门 | 需活跃 CGM；成功保持开放，失败删 X2 分支 |
+| #60 | 校准页探头型号来源确认 | 需活跃会话；X2 依赖 `DailyStatusHistoryLog`，早于会话启动会标“可能来自上一次会话” |
+| #46 | 新 CGM 真机验收 | CGM 状态链路 #41 已收口；等新传感器 |
+| #52 | 11C 终止性提示复现与去重 | 需复现 `Failed Sensor (11C)`；已有截图证据 |
+| #32 | D20/P7：0.2–0.9 U/hr 写回 | X2 低值写回；代码走 cargo 复用，未真机 |
+| #33 | Mobi：D17/P9 LoadStatus 0x14/0x15 | 需 Mobi 设备 |
+| #31 | 定时链通知到点发声 / 终态保留 | 阶段收尾未纳入；到点 HIGH 渠道 + “完成于 HH:mm” |
+| #39 | 大剂量执行收口（手动/定时共用执行层） | 已拍板，待排期；前置是当前链真机复现 |
+| #59 | 定时大剂量文案与体验细化 | 只做文案/完成时间/页面细节，不改执行语义 |
+| #44 | CGM 图表收尾 | 图例 / 图层开关；`PumpClock` 时间线对齐已落代码；不含 TIR/预测线 |
+| #53 | 历史补拉自适应 | 真机观察补拉节拍后再定 |
+| #29 | 跟进上游 PR #167 / #168 | 上游零 review；#168 已部分实现，CI 红灯为既有 DST 测试 |
+
+### C. 明确不做 / 已关闭
+
+- TIR 多日汇总：2026-11-26 放弃，`#42/#54` 关闭；`TIR多日汇总-远期目标.md` 仅留历史。
+- 自定义折叠通知 / RemoteViews：否决，继续用原生通知。
+- 为 CGM 校准做运行时开关、把校准并入大剂量向导：否决。
+- 接 `states.skipCiqTopicsWhenClosedLoopOff`：不接，避免闭环关闭时设置页读不到状态。
+- CIQ 功能开发：不做，只做共存检查。
 
 ## 2026-11-26 深夜 欠账收口第一批（先读）
 
@@ -64,7 +109,7 @@
 
 **仍未做（按收尾顺序）**
 - `#59` 定时大剂量体验细化：本轮只改文案，完成时间展示/页面细节未全做。
-- `#44` CGM 图表：图例、图层开关、`PumpClock` 时间线对齐；不含 TIR/预测线。
+- `#44` CGM 图表：图例、图层开关；`PumpClock` 时间线对齐已落代码；不含 TIR/预测线。
 - `#52` 11C 终止性提示复现与去重；`#53` 历史补拉自适应。
 - `#58/#60` 需真机/活跃 CGM：X2+G7 校准实测、校准页探头型号来源。
 
@@ -121,9 +166,9 @@
 3. **空白 SensorInfoCard（#43）**：`cgmSessionState == null` 且传感器卡开关开启时，首页会渲染一张只有底色的空白卡。**2026-11-26 口径已定**：不隐藏整卡；`STOPPED` 与尚未收到 `CGMStatusResponse` 的 `null` 统一显示 `cgm_no_cgm_sensor_active`（“无激活的 CGM 传感器”）。`SensorInfoCard.kt` 已按此修改，`:mobile:compileReleaseKotlin` 通过。
 4. **新 CGM 真机（#46）**：以上三项修完并出稳定 release 后，安装新 sensor 做端到端验收，同时开始累计足够 CGM 数据。
 5. **TIR 归位（#42，押后）**：当前只取最近 288 条 CGM 历史，未判断 `cgmSessionState`；无活跃 CGM 时仍可能显示 `100%`。改法是非 `ACTIVE` 时显示 `--` 或隐藏，并给历史窗口加时间上限。**今天这颗 CGM 不到 1 小时就失效，数据量不足以验证 TIR，等 #46 采到足够数据后再做效果验证；不阻塞新 CGM 装机。**
-6. **CGM 图表完成度（#44 延伸，2026-11-26 只读核实 + 用户口径）**：`VicoCgmChart.kt` 主体已实现 CGM 折线、Bolus / Basal / Carb / Mode 图层、hover、3/6/12/24h 切换和断点分段，并非从零未做。真正未接线的是：`ChartLegend` 已定义但卡片未调用；`calculateTimeInRange` 已定义但首页卡片未使用（TIR 仍押后）；Phase 4 的图层开关（basal/bolus/carbs 显隐）未实现。**预测线明确先不做**（代码中也没有 prediction/forecast）。**数据完整性口径**：不把当前 `cgmReading` 补成最后一个点；CGM 发射器缓存会在泵-CGM 重连后回传缺失历史（早期版本约 2 小时，新版本更长），只有超过发射器缓存才真正丢失。图表只消费历史，不做补点/插值；需要做的只是时间线对齐——工作树已用 `PumpClock` 把历史时间戳换算到手机时间线（未提交）。泵-App 的约 5 分钟显示延迟归查询器事件驱动解决（目标几十毫秒），不在图表层补偿。收尾范围因此缩为：图例、图层开关、空态/断点 + 时间线对齐，不含 TIR 与预测线。
+6. **CGM 图表完成度（#44 延伸，2026-11-26 只读核实 + 用户口径）**：`VicoCgmChart.kt` 主体已实现 CGM 折线、Bolus / Basal / Carb / Mode 图层、hover、3/6/12/24h 切换和断点分段，并非从零未做。真正未接线的是：`ChartLegend` 已定义但卡片未调用；`calculateTimeInRange` 已定义但首页卡片未使用（TIR 仍押后）；Phase 4 的图层开关（basal/bolus/carbs 显隐）未实现。**预测线明确先不做**（代码中也没有 prediction/forecast）。**数据完整性口径**：不把当前 `cgmReading` 补成最后一个点；CGM 发射器缓存会在泵-CGM 重连后回传缺失历史（早期版本约 2 小时，新版本更长），只有超过发射器缓存才真正丢失。图表只消费历史，不做补点/插值；需要做的只是时间线对齐——工作树已用 `PumpClock` 把历史时间戳换算到手机时间线（已提交）。泵-App 的约 5 分钟显示延迟归查询器事件驱动解决（目标几十毫秒），不在图表层补偿。收尾范围因此缩为：图例、图层开关、空态/断点 + 时间线对齐，不含 TIR 与预测线。
 
-## 2026-11-25 定时链三阶段 + 滚动锁定校验（最新，先读）
+## 2026-11-25 定时链三阶段 + 滚动锁定校验（历史，当前状态见顶部 11-26）
 
 **一句话**：定时大剂量按“输入 → 校验展示 → 执行后应用”三阶段拆开。第一笔执行后不再参与校验；未执行笔按真实锚点滚动校验，进入 T−2 分钟锁定期后剂量和时间都不能再改，后续未锁定笔仍可单独修改；已锁定的笔不能通过“改成更晚时刻”解锁。
 
@@ -232,7 +277,7 @@
 - 延展腿 `-91` 直到 `08:46` 的查询才拿到：`delivered=1500 / requested=1500 / ext=14400 / type=4 / timestamp=596091647`（本机 `05:00:47`）。
 - `47/-73` 只提供存在性：`bolusStatus` / `bolusId` / `timestamp`（腿开始，运行中恒定）/ `requestedVolume`（只含延展段）/ `duration`（秒）；**没有 delivered / remaining**。历史 `BolusDeliveryHistoryLog.deliveredTotal` 约每 5 分钟一条，可用于校正；历史 `extendedDurationRequested` 是分钟，不能与 47 秒互套。
 
-**已落代码（工作树，未提交）**
+**已落代码（2026-11-21 快照；相关改动已于 `8ea0cf0c` 起提交，勿按未提交处理）**
 - 新增 `bolus/state/BolusLegRules.kt`：`BolusProgramKind` / `BolusRunningLeg` / `LastBolusEvidence` / `LastBolusMeaning`；纯函数 `programKind` / `classifyLastBolus` / `isExtendedRunning` / `legPhase` / `mayHaveExtendedLeg` / `needsCurrentPoll`。细条、V2、流水、通知、调度统一调用。
 - `BolusSessionController`：立即腿 COMPLETE 只写 `immediateLegDoneAtMillis`，保持 ACTIVE；延展腿 COMPLETE 才 `finish`，`terminalAtMillis` 取泵 `timestamp`；`45` 空包不盖整笔结束；47 活跃时清 `endObservedAtMillis`；47 活跃转零置 `terminalProbeBolusId`，由协调器补一次 `LastBolusStatusV2Request`。
 - `BolusPollScheduler`：延展离页仍 60 s 保活；立即段结束但形态未知时按 10 s 问 46，不等 5 分钟。
@@ -259,7 +304,7 @@
 
 > 本节是 11-12 之后的最新交接；下面「重启前状态」「一句话现状」保留为历史快照，冲突时以本节和 `docs/决策台账.md` 为准。
 
-**一句话**：四条线都从“设计/试验”推进到“可日常用”，截至 2026-11-20 的 18 个提交全部已在 `i18n-origin/pumppan`（当时最新 `88818d55`）；剩下的是真机验收、通知到点行为和文档收尾，不是主干返工。2026-11-25 又追加 `cc6a5ec6`、`057f6cd2` 两个代码提交与本次文档提交，均未推。
+**一句话**：四条线都从“设计/试验”推进到“可日常用”，截至 2026-11-20 的 18 个提交全部已在 `i18n-origin/pumppan`（当时最新 `88818d55`）；剩下的是真机验收、通知到点行为和文档收尾，不是主干返工。2026-11-25 又追加 `cc6a5ec6`、`057f6cd2` 两个代码提交与本次文档提交，已全部推送 Gitee。
 
 **蓝牙**
 - `bf777a85` 落地配对重试与重连看门狗：`BleLinkPolicy.pairingRetry`、`reconnect.watchdogStartMs`；`PumpCommHandler.onInvalidPairingCode` 与看门狗重挂已接。
@@ -286,7 +331,7 @@
 **文档**
 - 本文件补 11-19/20 结论；`docs/README.md` 改为双账本；通知文件清单、通知 P0、查询推进计划 §0 已按当前代码校准；决策台账 51 条。
 
-**工作树未提交（11-20 快照，当前以 Phase 0 为准；不要 `git switch -f`）**
+**11-20 历史快照（当时工作树未提交；后续改动已提交；当前以 Phase 0 为准；不要 `git switch -f`）**
 - `docs/HANDOFF-pumppan.md`、`docs/README.md`、`docs/决策台账.md`、`docs/feature/协议差异清单-出处表.md`（文档）
 - 源码：`BolusLegRules.kt`、`BolusDelivery.kt`、`BolusSessionHolder.kt`、`BolusSessionController.kt`、`BolusPollScheduler.kt`、`BolusSessionPersistence.kt`、`BolusStatusStrip.kt`、`BolusV2Section.kt`、`BolusFlowScreen.kt`、`BolusEntryCoordinator.kt`、`LedgerEntry.kt`、`BolusEpisodeTracker.kt`、`PumppanBolusLedgerCard.kt`、`PumppanBolusNotifier.kt`、`Notifications.kt`、`CommService.kt`
 - 测试：`BolusSessionControllerTest.kt`、`BolusEpisodeTrackerTest.kt`、`BolusPollSchedulerTest.kt`
@@ -296,9 +341,9 @@
 2. 终态保留 10s，文案“已完成 N/N · HH:mm”，再撤。
 
 
-## 重启前状态（2026-11-03；HEAD 行按 2026-11-25 更新）
+## 重启前状态（2026-11-03；**历史快照**，当前待办以顶部「2026-11-26 待办总表」为准）
 
-### 三树 HEAD（`bf777a85`~`ab3cbf7c` 已推；`cc6a5ec6`、`057f6cd2` 本地未推）
+### 三树 HEAD（历史快照；`bf777a85`~`72e7242c` 均已推，当前 HEAD `72e7242c`）
 
 | 树 | 分支 | HEAD | 主题 |
 |---|---|---|---|
@@ -308,7 +353,7 @@
 
 ### 已拍板（不再重复讨论）
 
-- **X2 全只读**：真机实测控制页全部只读、**仅大剂量可执行**；`canControlPump` 保持 `model == MOBI`，**非缺陷、勿擅自放开**；能力收窄**搁置**，等 pumpx2 按固件收敛后再评。
+- **X2 只读 + 校准例外**：真机实测控制页全部只读、**仅大剂量可执行**；`canControlPump` 保持 `model == MOBI`，**非缺陷、勿擅自放开**。2026-11-26 只新增 `cgmCalibrationControlSupported()` 对 X2 放开 CGM 校准这一条路径；测试失败就删该分支、写死不支持，不做运行时开关。
 - **多语 key 白名单**：`values-zh-rCN` 为唯一正式目录；mobile 1090/1084（差 6）、wear 348/347（差 1）属刻意例外，**差额扩大即报警**。
 - **pumpx2 版本**：**已升到 `1.9.3`**（2026-11-08 `491d5d1d`，因 `BolusType` 语义重构需要）。原先「维持 1.9.0 暂不升级」的表述作废；后续升级门槛仍为「主线发布 ≥ 下一版且含能力相关变更」。
 - **充电图标**：改为挖空矢量并本地采用（`ce4db28`），原「禁带」已解除。
@@ -336,11 +381,11 @@
 1. **大剂量 v2 剩余代码**：① 通知改造（补 `setContentIntent`、正文开始/结束时间、`maxRequests=60` 跟随延后段时长；约 3 文件 40–50 行）；② #61 剂量校验三态（空/非法/合法，挂在字段值上，已定案待实现）；③ #64 横幅重构为泵输注状态视图（两层模型、可见性规则、待验两项）。**已完成**：第 2 页三按钮 + 自动命名预设、入口状态机 `phaseToPage`、三段式页、`BolusStatusStrip` 底栏细条。
    **2026-11-10 新增**：第二步校验统一（`isImmediateLegLive` / `BolusForm.validate(delivery)` / `ACTIVE` 分流 /「扩展」开关禁用 / 顶部常驻提示）；P0 延展判定改用结束证据（`expectedEnd` 只作展示）+ `46` 补证按大剂量页可见性门控；细条改两级取消并补「被覆盖的延展段」提示（`priorExtended`）。**仍未做**：细条「预计结束/剩余量」（用户暂缓，蓝牙断连吞数据）。**多笔两行分别取消已于 2026-11-12 结项、不实施**（泵侧 `-91` 顶掉前一笔，持久化不扩），评估记录归档在 `docs/old/细条-多笔并存-评估与待办.md`。
 2. **大剂量批次 A 状态**：S0–S6 全部完成，`-98` 生产通道**已于 2026-11-06 真机送达**（泵回 `-97` 拒绝，非发送层丢弃，见 WORKLOG §95）；2026-11-08 第四轮真机确认 v2 发送路径可连打两笔 0.05U 并可取消。批次 B（向导）已落地 IOB 口径与结果页交接；批次 C（定时大剂量提醒）仅登记、不设计（§5.1）。
-3. **TIR 三档**：见 `docs/feature/TIR多日汇总-远期目标.md`（档 1 多窗口 + 五区间 + 覆盖率 + GRI（阈值可配）→ 档 2 AGP / 逐日曲线 / 变异度 / LBGI / 低血糖事件频次 → 档 3 可视化 + 导出）；依赖 C 方案 + 自动读取开启 + 首次追赶完成。
+3. **TIR 三档（已关闭）**：`docs/feature/TIR多日汇总-远期目标.md` 仅作历史；2026-11-26 已放弃该方向，`#42/#54` 关闭。当前只保留 `TherapyMetricsCard` 的 24h TIR。
 4. **蓝牙断连**：看门狗 / 变主动 / 指数退避 / UI 快捷开关四条方向见 `docs/old/bug-蓝牙断连.md`（`57bc4c5`；2026-11-12 阶段完成 · 待细化并归档），是否动 `pumpcomm` 待拍板；真机已确认今日断联为手机端 BLE、泵侧零异常（2026-11-05），可优先按此定向。
 5. **术语遗留**：`app_no_debug_logs_are_available_to_share` / `app_debug_logs_found` 仍用「调试记录」；建议未来重命名 3 个 key（`debug_view_history_log_mess`、`debug_no_history_log_entries_present_in_cache`、`debug_database_and_cache_cleared`）。原「两个同名入口」已解决：缓存查看器改叫「缓存查看器 / Cache Viewer」（用户定调：调试页不必严格套术语表，取短），拉取入口仍为「查看历史记录」。
 6. **真机待验三项**：清空缓存后重拉、充电图标暗色可读性、~~声音页 X2 只读表现~~（2026-11-04 已验证：X2 不能远程改声音，Mobi-only 门控正确，见 WORKLOG §79）。
-7. **能力表 / 巡检**：`shared` 侧 `CapabilityRegistry` 只读骨架（原方案文档已归档：`docs/old/泵能力收敛与自建挡板方案_main.md`，结论过时、仅作追溯）；是否每周巡检 pumpx2 主线 + tag。现状：`canControlPump` 仍是 `model == MOBI` 单规则，18 处调用点各自判断。
+7. **能力表 / 巡检**：`shared` 侧 `CapabilityRegistry` 只读骨架（原方案文档已归档：`docs/old/泵能力收敛与自建挡板方案_main.md`，结论过时、仅作追溯）；是否每周巡检 pumpx2 主线 + tag。现状（2026-11-26）：`canControlPump` 仍是 `model == MOBI` 单规则（X2 仅多一条 CGM 校准例外），mobile 内 16 处调用点各自判断。
 8. **大剂量执行收口（2026-11-22 已拍板，未动工）**：手动/定时共用 `prepare → permission → send → confirm → cancel`，定时链改为执行层 job；`QueryCoordinator` 仍只负责 `BOLUS_OUTCOME` 窗口与只读证据，禁止收 `-94/-98/-96`。近期先在定时链 `Sent` 后打开窗口并消费 `BolusLedger`；详见本文顶部「待办：大剂量执行收口」。前置：先完成当前宽限逻辑的真机端到端复现。
 
 > 以上细节与「已改 / 没改 / 要改」三态清单统一见 `docs/old/工作清单-2026-11-02至04.md`（内容已并入 lab `i18n/WORKLOG.md` §78），HANDOFF 不再重复维护。
@@ -351,7 +396,7 @@
 
 ---
 
-## 一句话现状（2026-11-12 快照，最新见上方 11-20 节）
+## 一句话现状（2026-11-12 快照，**历史**；最新以顶部 11-26 待办总表为准）
 
 pumppan 分支已完成「只读表达改造 + 设置页/Debug 页重排 + 暗色可读性修复 + 声音设置/睡眠计划/充电图标改造 + 术语收敛」，`:mobile:compileDebugKotlin` 通过。2026-11-04 这批：术语收敛（历史记录 / 消息缓存 / 本地数据库，38 key 只改取值、key 未改、en/zh `1090/1084`，`9c392f0`）· 自动读取历史记录开关恢复并单独成组（`de763ef` `728ecb2`）· 首页三项开关在调试页已去重（`8309cee`，回退点 `FeatureFlags.kt :: settingsOnlyFlags`）· 本地数据库 **C 方案**定稿（`1791a54`）· TIR 多日汇总列为远期目标（`aa07d41`）· 工作清单出档（`ec97202`）。release 包对应提交 `438aa3f`（用 debug keystore 签名，可直接安装）；**2026-11-04 已重新出包**：`D:\Programming\apk\mobile-release_pumppan.apk`，22,641,133 字节，SHA-256 `6C76E8FCB761043F…422CE4`，11-04 01:26 编译（`assembleRelease`，签名证书与旧包一致）。11-04 后续：缓存查看器改名以区分拉取入口（`82710ea`）、工作清单归档进 `docs/old/` 并并入 lab `WORKLOG.md` §78。**2026-11-05**：设置/调试/控制页行组件统一为 `BaseRow`（`ActionRow` / `NavigationRow` / `ToggleRow` 全部改调，`fe8a887`），`:mobile:compileDebugKotlin` 通过、未出包；同日 HTTP 调试 API 真机实测（设备 `buildVersion=82710ea`）——只读命令全过，`46/-74` 有响应**证实 V2 可用**，`-94` 权限与 `-96` 取消通过，`-98` 大剂量被 `PumpCommHandler.isBolusCommand` 在 BULK 通道拦截（Timeout → HTTP 500，**未送达未输注**），`debug-write-bt-characteristic` 为 stub 不可用；取消后 `CurrentBolusStatus` / `ExtendedBolusStatusV2` 均 Idle、无残留，泵侧今日零异常（详见 `docs/old/HTTP取证与真机点检.md` §8 与 lab WORKLOG §80–§82）；用户另将 `docs/pumppan-审查修改意见.md` 归档到 `docs/old/`（`ec92377`）。**2026-11-09 ~ 11-10**：查询层切片 0 补 `PumpTopic` 映射（`shared/.../query/PumpTopic.kt`，`fromRequestSimpleName`/`fromResponseSimpleName` 两轮补全；`UNKNOWN` 65%→**0%`，NOTIFICATIONS 可达）· 大剂量超时取证全链路闭环（`alert_trigger_20261109b.log`：`[ALERT, HOME_SCREEN_CHANGE]` → `AlertStatusResponse[INCOMPLETE_BOLUS_ALERT, cargo[1]=0x08]` → 通知页有反应 → 泵上取消 → 通知页消失）· **状态闩锁自愈修复**（`BolusReconciler.finish()` else → `UNCONFIRMED`；`BolusSessionController.onCurrentBolusEmpty` 对 `UNKNOWN` 收空证据 → 自愈 `IDLE`；根因：重连后对账整体超时 5s 落 Unknown 且不自愈，导致首页误报「正在输注/断联」）· release 出包 + `adb install -r` 直装（`ce437f54`，23,219,323 bytes）。WORKLOG 已补记 §104；`docs/feature/查询 通知 通知页/通知页-流水账-设计.md` §3 已修正（`dispatchExternalMessage` 数据源系**错误**，真实源为 Dashboard 批通知响应 + 泵推送事件）。
 
@@ -395,7 +440,7 @@ pumppan 分支已完成「只读表达改造 + 设置页/Debug 页重排 + 暗�
 4. **覆盖签名途径**：只能通过 JVM 系统属性 `-DRELEASE_STORE_FILE=… -DRELEASE_STORE_PASSWORD=… -DRELEASE_KEY_ALIAS=… -DRELEASE_KEY_PASSWORD=…`（`build.gradle` 读的是 `System.properties`）；写进 `gradle.properties` 无效。
 5. **注意**：debug 与 release 证书不同（`6d5cd025…` vs `1289b7a3…`），同一 `applicationId` 不能互相覆盖安装，切换前先卸载。
 
-**当前产物状态**（2026-11-20 22:56/22:57）：`88818d55` 的 mobile + wear release 构建成功；`mobile-release_pumppan.apk` 23,665,186 B / SHA-256 `80E8E272…517EE4`，`wear-release_pumppan.apk` 23,692,127 B / SHA-256 `440855E5…E7754E`，均已复制到 `D:\Programming\apk`。mobile 已于 22:57:36 `adb install -r` 到 `4c49b224`，启动后 PID 正常、旧通道删除与临床改名已核对。上一版 `ce437f54`（23,219,323 bytes，11-10）保留作回退参照。
+**11-20 历史产物状态**（2026-11-20 22:56/22:57）：`88818d55` 的 mobile + wear release 构建成功；`mobile-release_pumppan.apk` 23,665,186 B / SHA-256 `80E8E272…517EE4`，`wear-release_pumppan.apk` 23,692,127 B / SHA-256 `440855E5…E7754E`，均已复制到 `D:\Programming\apk`。mobile 已于 22:57:36 `adb install -r` 到 `4c49b224`，启动后 PID 正常、旧通道删除与临床改名已核对。上一版 `ce437f54`（23,219,323 bytes，11-10）保留作回退参照。
 
 ### 1.2 环境与单测
 

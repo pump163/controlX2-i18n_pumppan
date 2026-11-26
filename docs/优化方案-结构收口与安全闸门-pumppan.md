@@ -1,12 +1,34 @@
 # 优化方案：结构收口与安全闸门（pumppan）
 
-> 状态：**方案稿（只读分析 + 不动代码）**，2026-11-21
-> 基准：`D:\Programming\controlX2-i18n_pumppan`，`git log -1` = `6d5aaf09`，工作区干净
+> 状态：**方案稿（只读分析 + 不动代码）**，2026-11-21；**执行状态补记 2026-11-26**
+> 基线：方案初稿 `6d5aaf09`（2026-11-21）；当前复核基准 `72e7242c`（2026-11-26）
 > 关系：`docs/现行架构与能力边界-pumppan.md` 只作参照，不作为证据；本文所有结论回链到代码锚点
 > 边界：只回答「现状是什么、缺口在哪、按什么顺序补、怎么判定补完了」，不记进度流水（进度仍归 lab `i18n/WORKLOG.md`）
 > **2026-11-21 修订一（用户判断）**：撤回首版的「发送层第二道闸」。Debug 页大量功能本就是**刻意越过安全限制来测试**的，在发送层加闸意味着每次测试都要显式豁免——这种闸门迟早变成装饰，还会训练出「看到拦截就加豁免」的习惯。G1 因此降级为「**绕过面收敛**」：不主张加发送层闸，只主张「哪里能绕过」有唯一答案、覆盖状态别默默粘住（生命周期见修订二）。本节标题里的「安全闸门」按此重定义：不是加一道闸，是让绕过的入口只剩一处且可查。
 > **修订二（同日）**：覆盖生命周期**选定 (b)**（持久 + 诊断页一键清除）；确认 Debug 页下已有 `DangerousCommands` 二级页（4 个高风险开关，把最危险的指令集中在此）；下一步是给该页加**口令闸**——按此定案，口令是**入口闸**（一次，不做逐调用校验），要点见 §3 G1-补。「绕过面清单」因此从「从零建」改为「核对覆盖面 + 成文」。
 > **修订三（同日，用户定案）**：① 口令闸**最后做**，且**口令明文写在源码里**——理由：开源程序，能找到常量的人本来就能改包，他会直接用口令；找不到的人已被拦住。原「salt + hash」写法作废，`V6`（忘记口令的恢复路径）随之消解。② `debug-write-bt-characteristic` 未过 `unsafeEndpointsBlocked()` 的理由，**复核后不成立**：该函数只有 `// todo` 和空响应，并没有实际写 BLE 的能力，不能记作“刻意放开”。详见 §12.2；安全收口时按“删路由或实现后接门”处理。W1 仍只剩 1.1–1.4。
+
+> **收口执行状态（2026-11-26，基准 `72e7242c`）**：本文是方案稿，执行进度以代码为准。
+>
+> | 项 | 状态 | 证据 |
+> |---|---|---|
+> | W1.1 G7 红测 + `toContent` 传 `hasExtendedLeg` | 已完成 | `9a849ad1` |
+> | W1.2 型号覆盖“当前覆盖 + 一键清除” | 已完成 | `9a849ad1` 后随 UI 落地 |
+> | W1.3 绕过面清单 | 已完成并复核 | 本文档改为 3 开关 + 4 POST；见 `feature/绕过面清单-pumppan.md` |
+> | W1.4 `model!!` 安全解构 | 已完成 | `9a849ad1` |
+> | W2.1 `PhoneMessageRouter` / `PumpEventRouter` | 未做 | 归属表已冻结，见 `feature/双消息路径归属表-pumppan.md` |
+> | W2.2 `PumpStateWriter` | 未做 | 写点仍散在 DataStore/页面 |
+> | W2.3 命令清单下沉 | **部分完成**：查询域清单已下沉，12 份首刷未统一 | `728376cf`；`BolusLimits.Default` 约 25 处、`waitForLoaded()` 12 份 |
+> | W3.1 配置“删或接” | 已完成：死配置删除、adaptive 外置、3 个死 topic 停登记 | `f7c64800`、`72e7242c` |
+> | W3.2 统一 `PolicyJsonReader` | 未做 | 四套 loader 仍在 |
+> | W3.3 `BolusLimits.Default` 清零 | 未做 | 约 25 处 |
+> | W3.4 V2 双轨退出 | 未做 | 需真机回归后删 legacy |
+> | W3.5 通知 renderer 收口 | **部分完成**：`NotificationRegistry` 已在，8 处通道创建未统一 | O6 |
+> | W4.1 危险指令页口令闸 | 未做（最后做、明文常量） | — |
+> | W4.2 HTTP 安全门 | 已完成：`debug-write` 删除、`pump/messages`/`comm/messages` 补门 | `f7c64800`、`SEC-01` |
+> | DIAG-TEMP 下线 | 已完成 | `72e7242c`、`DIAG-01` |
+>
+> 结论：**W1/W3.1/W4.2 已收口；W2 只完成查询域；W3.2–W3.5、W4.1 仍挂**。本文 §1 的“4 个开关、5 个 POST、`debug-write` 空实现、3 个死 topic”均为 11-21 基线，现状以本表为准。
 
 ---
 
@@ -40,7 +62,7 @@
 
 | 维度 | 实测值 | 说明 |
 |---|---|---|
-| main 源集规模 | **335 个 .kt / 67,340 行** | mobile + shared + wear + pumpcomm，不含 test |
+| main 源集规模 | **338 个 .kt / 68,374 行**（2026-11-26 复核） | mobile + shared + wear + pumpcomm，不含 test |
 | 其中 `com.pumppan` | **100 个 / 19,575 行** | 占文件 30%、行 29%，全部是产品逻辑 |
 | >800 行的文件 | **15 个** | Debug 2629、VicoCgmChart 2261、MainActivity 1664、HttpDebugApiService 1400、PumpCommHandler 1317、BolusWizardTab 1106、DiagMonitor 1087、ScheduledBolusTab 1075、CommService 1024、Actions 971、BolusSessionController 911、Settings 896、WearApp 878、wear MainActivity 845、Landing 822 |
 | 文档 | **56 个 md/txt / 1.68 MB** | 最大两份是《大剂量功能设计-v2》174 KB 与《查询层收敛-设计》145 KB |
@@ -84,9 +106,9 @@
 **修法**（都不加闸）：
 
 1. **覆盖生命周期 = (b)（2026-11-21 已拍板）**：保留持久，但补「覆盖中」显式提示 + 诊断页一键清除。落在 `PumppanPumpModel` / `PumppanPrefs`，判据见 W1.2。
-2. **绕过面其实已经收得不错，缺的是「核对覆盖面 + 成文」**：`DangerousCommands` 页已集中 4 个高风险开关——泵型号覆盖（`PumppanPumpModelRow`）、`unsafe-raw-commands`、断连监控（`DiagMonitor`）、定时大剂量「不确认即输注」（`scheduledAutoSend`）。要补的不是从零建清单，而是核对：Debug 页 32 处直发里哪些算越权、HTTP 的 5 个写端点是否都过同一道门。（2026-11-26 补注：断连监控 `DIAG-TEMP` 已整体下线，本页现为 3 个开关；本节其余判断保持原文。）
+2. **绕过面其实已经收得不错，缺的是「核对覆盖面 + 成文」**：`DangerousCommands` 页在 11-21 基线集中了 4 个高风险开关——泵型号覆盖（`PumppanPumpModelRow`）、`unsafe-raw-commands`、断连监控（`DiagMonitor`）、定时大剂量「不确认即输注」（`scheduledAutoSend`）。要补的不是从零建清单，而是核对：Debug 页直发里哪些算越权、HTTP 写端点是否都过同一道门。（2026-11-26 补注：断连监控 `DIAG-TEMP` 已整体下线，本页现为 3 个开关；`debug-write` 已删除，HTTP 现为 4 个 POST 且全部过门。）
    - **已确认的事实**：`unsafeRawCommandsEnabled()` 只在 `HttpDebugApiService::unsafeEndpointsBlocked()` 里被读，而该门只被 **2** 个端点调用——`POST /api/pump/raw-command`、`POST /api/pump/bolus-probe`（默认关、返回 403）。**Debug 页自身的直发不受它约束**，这是刻意的（Debug 页就是测试面），但必须写进清单。
-   - **一处此前的定性已推翻**：5 个 POST 写端点里，`POST /api/pump/debug-write-bt-characteristic`（原以为直接写任意 BLE characteristic）函数体只有 `// todo`，随后 `return newFixedLengthResponse("")`，**没有实际副作用**，不能记作“刻意放开”。它只剩路由注册 + API 开关（默认关）+ Basic 认证。清单应标 `空实现`，安全收口时删路由或实现后接门。`/api/pump/messages`、`/api/comm/messages` 则是真的只有 Basic 认证、未接 `unsafeEndpointsBlocked()`，标 `待接`。
+   - **一处此前的定性已推翻**：`POST /api/pump/debug-write-bt-characteristic` 函数体只有 `// todo`，随后返回空响应，**没有实际副作用**，不能记作“刻意放开”。它已在 2026-11-26（`f7c64800`）随路由和 OpenAPI 条目删除。`/api/pump/messages`、`/api/comm/messages` 已于同日补 `unsafeEndpointsBlocked()`；当前 HTTP 只剩 4 个 POST，全部过二次门。
 3. 修 `model!!`（安全解构 + 型号未知时跳过写 pref）。
 
 **判据**：`PumppanPumpModelTest` 断言「诊断接口能读到覆盖态并一键清除」；覆盖生效时普通页面横幅必现（横幅已存在）；`onPumpModel(null)` 不崩；绕过面清单覆盖 Debug 页 32 处直发 + HTTP 5 个写端点，每条标 `intentional / 已被挡 / 待接`。
@@ -103,7 +125,7 @@
 4. **退路必须显式**。你那句「有人非要跳过密码，那一定是有理由」应落成：跳过路径存在，但留一条 `DiagMonitor` 事件（时间 + 来源），不要做成「绝对绕不过」——绝对绕不过的结果是，真需要时只能改代码重装。
 5. **忘记口令不再是问题**（这是明文的额外好处）：源码里就是唯一事实源，页面只需一句「口令见 `<文件>` 的常量」。不必用「清 App 数据」这种连配对一起丢的狠办法，也不必留隐藏重置入口（那本身就是绕过面）。
 
-**判据**：未认证进入该页时 4 个开关全部**不可改**（不是只隐藏）；跳过能在 `/api/diag/live` 查到留痕；口令常量在全仓只有一处定义（说明它真是单一事实源）。不做输错次数延迟——威胁模型里没有暴力猜这一项。（2026-11-26 补注：`/api/diag/*` 已随 `DIAG-TEMP` 下线，留痕判据暂不可用；恢复诊断包后再启用。）
+**判据**：未认证进入该页时 3 个开关全部**不可改**（不是只隐藏）；跳过留痕依赖诊断端点，但该端点已随 `DIAG-TEMP` 下线（2026-11-26），恢复诊断包后再启用；口令常量在全仓只有一处定义（说明它真是单一事实源）。不做输错次数延迟——威胁模型里没有暴力猜这一项。
 
 ### G2 消息路由两份，9 条 path 同名出现（`confirmed`，结构）
 
@@ -224,8 +246,8 @@ expected:<2131624153> but was:<2131624151>   (title_extended vs 实际取到的 
 | 「默认路径下 X2 的控制项是关的」 | 无（未开覆盖） | `pumppanModelOverride == null` | `determinePumpModelFromName` 按蓝牙名返回 TSLIM_X2 → `CapabilityTable` 空集 | 17 处 `canControlPump` 全 false；临时率按钮不出现 | 纯布尔，无失败路径 | — | 不覆盖「蓝牙名被改过」的异常场景 | **confirmed（代码级）** |
 | 「开了覆盖，普通页面也会放行」 | 调试页 `PumppanPumpModel.set(MOBI)`（或启动 `apply` 重灌） | `pumppanModelOverride` 进程级 `@Volatile`；值在 SharedPreferences | `determinePumpModel` 优先返回覆盖值 → 17 处闸门放行 | 按钮可点、`createNotification` 的临时率按钮出现；`PumppanModelOverrideBanner` 提示 | 无返回值可检查 | 无重试概念 | 不覆盖 `determinePumpModelFromName`（仍返回 X2）；不覆盖泵端限制 | **confirmed（代码级）** |
 | 「点下去会发到泵上」 | 用户点击 | `TO_PUMP_COMMANDS`→`sendPumpCommMessages`→`PumpCommHandler::command` | 签名/加密/连接检查，**无型号检查（且按修订一不再加）** | 报文进 BLE 写特征值；`PumpQueryService`/`DiagMonitor` 有计数 | 失败在 `onWriteCharacteristicFailed` 回调 | 无 | 不覆盖泵端是否接受（泵自身限制仍生效） | **confirmed（代码级）**；真机送达率 = unknown |
-| 「Debug 页的越权开关」 | 设备持有者点「Debug → 危险指令」 | 无门槛（最后加口令闸，见 G1-补） | `DangerousCommands` 页 4 个开关：`PumppanPumpModelRow` / `unsafe-raw-commands` / `DiagMonitor` / `scheduledAutoSend`（后者开启前弹一次二次确认） | 覆盖态、raw 放行、写盘监控、定时不确认即发 | 无失败路径（都是 pref） | 无 | 不覆盖 `unsafe-raw-commands` 对 Debug 页直发的约束（它本就不约束） | **confirmed（代码级）** |
-| 「HTTP 的写端点」 | 局域网调用方 | `httpDebugApiEnabled` 默认关 + Basic 认证；其中 2 个再过 `unsafeEndpointsBlocked()` | 5 个 POST：`/api/pump/messages`、`/api/pump/raw-command`、`/api/pump/bolus-probe`、`/api/comm/messages`、`/api/pump/debug-write-bt-characteristic` | 可下发报文、可写任意 BLE 特征值 | 缺偏好时 403；无凭据 401 | 无 | 不覆盖「开着 API 且知道凭据」的场景 | **confirmed（代码级）**；`pump/messages`、`comm/messages` 未接 unsafe 门；`debug-write` 是空实现，不构成绕过 |
+| 「Debug 页的越权开关」 | 设备持有者点「Debug → 危险指令」 | 无门槛（最后加口令闸，见 G1-补） | `DangerousCommands` 页 **3 个开关**（2026-11-26 复核）：`PumppanPumpModelRow` / `unsafe-raw-commands` / `scheduledAutoSend`（后者开启前弹一次二次确认）；`DiagMonitor` 已随 DIAG 下线 | 覆盖态、raw 放行、定时不确认即发 | 无失败路径（都是 pref） | 无 | 不覆盖 `unsafe-raw-commands` 对 Debug 页直发的约束（它本就不约束） | **confirmed（代码级）** |
+| 「HTTP 的写端点」 | 局域网调用方 | `httpDebugApiEnabled` 默认关 + Basic 认证；**4 个 POST 全部再过 `unsafeEndpointsBlocked()`**（2026-11-26） | `/api/pump/messages`、`/api/pump/raw-command`、`/api/pump/bolus-probe`、`/api/comm/messages` | 可下发报文 | 缺偏好时 403；无凭据 401；未开 unsafe 时 403 | 无 | 不覆盖「开着 API 且知道凭据 + 已开 unsafe」的场景 | **confirmed（代码级）**；`debug-write` 已删除 |
 
 结论：**绕过面已集中在一处（`DangerousCommands` 页），需要设备持有者主动操作**——这不是安全漏洞，是测试设施。本项主张三件事：① 覆盖状态别默默粘住（(b) 诊断页一键清除，已拍板）；② 这一页的入口加**口令闸**（最后做、口令明文，要点见 G1-补）；③ 绕过面写成清单（§9 V2），其中 HTTP 的 `pump/messages`、`comm/messages` 未接 unsafe 门，标 `待接`；`debug-write` 是空实现，标 `空实现`；`DangerousCommands` 页仍是口令闸对象，入口一次、会话级。
 
@@ -369,8 +391,8 @@ $env:JAVA_HOME='D:\winapps\jdk-21.0.12.1'; $env:GRADLE_USER_HOME='D:\winapps\.gr
 - `shared/capability/CapabilityTable.kt` → `MOBI_ALLOWED` / `TSLIM_X2_ALLOWED` / `allows`
 - `mobile/CommService.kt` → `createNotification`（`canControlPump` + `SetTempRateRequest`）、`TO_PUMP_COMMANDS`、`sendPumpCommMessages`、`startQueryObservation`（`dispatchedDomains` 18 项）
 - `pumpcomm/PumpCommHandler.kt` → `onPumpModel`（`model!!` 待修）、`command`（**本轮不在此加闸**，见 §8 第 2 条）
-- `mobile/HttpDebugApiService.kt` → `/api/pump/raw-command`、`httpDebugApiEnabled`、`unsafeEndpointsBlocked`（5 个 POST 写端点其中 2 个过这道门）
-- `mobile/.../presentation/screens/sections/DangerousCommands.kt` → 4 个高风险开关（`PumppanPumpModelRow` / `unsafe-raw-commands` / `DiagMonitor` / `scheduledAutoSend`）
+- `mobile/HttpDebugApiService.kt` → 4 个 POST 写端点，全部过 `unsafeEndpointsBlocked`
+- `mobile/.../presentation/screens/sections/DangerousCommands.kt` → 3 个高风险开关（`PumppanPumpModelRow` / `unsafe-raw-commands` / `scheduledAutoSend`）；`DiagMonitor` 已下线
 - `mobile/MainActivity.kt` → `handleMessageReceived`、`onPumpMessageReceived`
 - `mobile/.../query/QueryDomainRequests.kt` → 反向 import 5 个 presentation 命令清单；`forDomain`
 - `mobile/.../query/QueryPolicy.kt` → `budget` / `freshness` / `events` / `reconnect` / `switches` / `effectiveValues`

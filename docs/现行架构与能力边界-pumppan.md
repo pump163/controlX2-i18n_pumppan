@@ -1,17 +1,17 @@
 # pumppan 现行架构与能力边界
 
-> 状态：**现行正本**（2026-11-13 起）
+> 状态：**现行正本**（2026-11-13 起；2026-11-26 复核）
 > 取代：`docs/old/泵能力收敛与自建挡板方案_main.md`（2026-11-04，定位为“上游补丁 + 挡一下”，已被现状推翻）
 > 锚点：一律写「文件 + 符号名」，不写行号。阈值/时长/次数一律以配置为准，本文只写默认值。
-> 事实基准：pumppan 分支（2026-11-13），pumpx2 `1.9.3`；上游 controlX2 主线停在 `45e3795b`（2026-05-04）。
+> 事实基准：pumppan 分支 `72e7242c`（2026-11-26），pumpx2 `1.9.3`；上游 controlX2 主线停在 `45e3795b`（2026-05-04）。
 
 ---
 
 ## 一、一句话现状
 
-pumppan 已经不是“上游 + 几个独立功能”，而是**以上游 UI 为壳、以 pumpx2 为协议库的独立客户端**：自 11-03 起 113 个提交、`com.pumppan` 87 个 Kotlin 文件、`pumpcomm` 13 个重度改写文件；上游半年多零提交，等不到能力门控，也不该再按“补丁分支”管理。
+pumppan 已经不是“上游 + 几个独立功能”，而是**以上游 UI 为壳、以 pumpx2 为协议库的独立客户端**：自 11-03 起 167 个提交、`com.pumppan` 100 个 Kotlin 文件、`pumpcomm` 13 个重度改写文件；上游半年多零提交，等不到能力门控，也不该再按“补丁分支”管理。
 
-真正的风险不再是“上游有没有能力表”，而是**层与层之间没有显式契约**：UI 直接拼消息路径、直接读 DataStore 字段；产品域直接 import 协议层内部类；能力判断散落 18 处。
+真正的风险不再是“上游有没有能力表”，而是**层与层之间没有显式契约**：UI 直接拼消息路径、直接读 DataStore 字段；产品域直接 import 协议层内部类；能力判断散落 16 处。
 
 ---
 
@@ -116,7 +116,7 @@ pumppan 已经不是“上游 + 几个独立功能”，而是**以上游 UI 为
 | 消息级 | `supportsDevice(model, Message::class.java)` 读 `@MessageProps.supportedDevices` | 逐请求收窄，约 26 处 `MOBI_ONLY` |
 | 数据级 | `assets/pump-capabilities.json` + `PumpCapabilities` | 大剂量阈值/限制/编码，服务 BolusLimits、WizardConfig、ScheduledBolusConfig |
 
-**缺口**：没有统一的 `(model, apiVersion) → capability` 表；18 处 `canControlPump` 调用各自判断；`apiVersion` 虽已取到（`PumpState.getPumpAPIVersion`），但不参与门控。
+**缺口**：没有统一的 `(model, apiVersion) → capability` 表；16 处 `canControlPump` 调用各自判断；`apiVersion` 虽已取到（`PumpState.getPumpAPIVersion`），但不参与门控。
 
 ### 6.2 目标形态（B 阶段落地）
 
@@ -135,7 +135,7 @@ object CapabilityTable {
 
 1. **默认拒绝**：表里没有的组合一律 `false`。
 2. **只收紧不放开**：`canControlPump(model)` 仍是总闸，表只能在总闸之内再收。
-3. **首版不纳 apiVersion**：X2 全禁、MOBI 按现状放开；`apiVersion` 参数保留但不参与判定，等出现“同型号不同 API 版本行为不同”的实测反例再启用。
+3. **首版不纳 apiVersion**：X2 除大剂量与 CGM 校准外全禁、MOBI 按现状放开；`apiVersion` 参数保留但不参与判定，等出现“同型号不同 API 版本行为不同”的实测反例再启用。
 4. 放开某一项时**只改表**，不改 UI；回退同理。
 
 ### 6.3 验证要求
@@ -147,7 +147,7 @@ object CapabilityTable {
 ## 七、已知缺口（按风险排序）
 
 1. **UI 直连路径字符串**：mobile 内 `MessagePaths` 引用 132 处，页面拿 `(String, ByteArray) -> Unit` 直接拼路径，改一个路径要全仓搜。
-2. **能力判断散落**：18 处 `canControlPump`，新增页面会再长一处。
+2. **能力判断散落**：16 处 `canControlPump`，新增页面会再长一处。
 3. **冷启动即断链**：没有 `onDisconnected` 回调时后台看门狗不起表（UI 三档仍可用，因为 `BleLinkClock` 持久化兜底），但 15/30 分钟的后台补挂与停手不会发生。
 4. **库结构性缺陷**：单次重连、退避无上限、autoConnect 空等——我们在 App 层用 policy / clock / watchdog 包住它，成本会继续增长（临时 diag 探针已于 2026-11-26 下线，需要时从 git 历史恢复）。
 5. **无 BLE 仪器化测试**：383 条 JVM 单测全绿，但重连时序只有压缩阈值的真机验收，没有可重复的自动化。
@@ -160,7 +160,7 @@ object CapabilityTable {
 
 | 步骤 | 内容 | 判据 |
 |---|---|---|
-| B1 ✅ 2026-11-13 | `CapabilityTable` + `canControlPump(model, cap)` 重载，迁移 18 处调用点 | 行为零变化：X2 仍全禁、Mobi 仍按现状；`CapabilityTableTest` 5 条通过，`:mobile:assembleRelease` 通过；真机 X2 复验控制页、储药器、配置文件三处仍为“不支持”，点击无响应 |
+| B1 ✅ 2026-11-13 | `CapabilityTable` + `canControlPump(model, cap)` 重载，迁移当时 18 处调用点 | 行为零变化：X2 仍全禁、Mobi 仍按现状；`CapabilityTableTest` 5 条通过，`:mobile:assembleRelease` 通过；真机 X2 复验控制页、储药器、配置文件三处仍为“不支持”，点击无响应 |
 | B2 | `PumpGateway`：UI 只经它发命令（`sendCommands` / 发配对码 / 重连重启 / 服务启停 / 发现器），不再自己拼路径 | 页面只依赖网关方法名；新增路径不改 UI |
 | B3 | `QueryPort` 门面：页面只 `subscribe(domain)` / 读快照，不碰 `QueryCoordinator` 与策略 | 页面不再出现 interval 字面量 |
 
@@ -182,7 +182,7 @@ object CapabilityTable {
 
 ### A｜维持补丁式分叉
 
-仅作为兜底，不作为路线。每次库/上游变动都要人肉对账，18 处能力判断会继续长。
+仅作为兜底，不作为路线。每次库/上游变动都要人肉对账，能力判断会继续长（2026-11-26 当前 16 处 `canControlPump`）。
 
 ---
 
