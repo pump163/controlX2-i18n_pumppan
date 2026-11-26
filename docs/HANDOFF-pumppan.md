@@ -1,14 +1,24 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-26 傍晚**（CGM 校准独立页 + X2 校准先开放待真机实测）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-26 晚**（定时大剂量阶段性收尾 + CGM 校准页真机崩溃修复）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
-> 当前代码 HEAD：`41a39d84`（CGM 校准页 + X2 校准闸门先开放）；工作树仍有既有 `build.gradle`、`gradle.properties` 修改与未跟踪 docs/tools，不属于本轮提交范围。
+> 当前代码 HEAD：`7a39a333`（CGM 校准页崩溃/入口文案修复；定时大剂量阶段收尾仅记录，无代码改动）；工作树仍有既有 `build.gradle`、`gradle.properties` 修改与未跟踪 docs/tools，不属于本轮提交范围。
 > **提交范围（2026-11-12 晚）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。
 > 本文档自包含，可脱离对话记录直接接手。
 >
 > **2026-11-21 交接**：先读下面「2026-11-21 Phase 0」；再读「2026-11-21 双波按腿收尾」；11-13~11-25 的已拍板/已实现/半成品查 `docs/决策台账.md`（v2，67 条）。
 
-## 2026-11-26 傍晚 CGM 校准独立页（最新，晚上回来先读这一节）
+## 2026-11-26 晚 定时大剂量阶段性收尾（最新，先读）
+
+**一句话**：用户真机连续执行 2 笔定时大剂量，未发现逻辑错误；三阶段主体按当前实现阶段收尾，剩余只做文案/体验细化与通知到点能力，不再改执行语义。
+
+**收尾口径**
+- 2 笔真机已验证：执行、锁定、后续笔完成均无逻辑错误；不再重做链式调度/锁定/应用逻辑。
+- 剩余项只做“细化 + 文案”：统一术语、按钮/状态文案、完成时间展示与页面细节；不新增控制路径。
+- 未纳入本阶段、仍独立待办：定时链通知到点发声/HIGH 渠道与终态保留（#31）、大剂量执行收口架构（#39）。阶段收尾不等于这些完成。
+- 若后续细化发现语义缺口，按新缺陷另开任务，不把“文案改动”扩成链路重构。
+
+## 2026-11-26 傍晚 CGM 校准独立页（真机 UI 已修，晚上回来读这一节）
 
 **一句话**：控制页 → CGM 设置 → 新增“校准 CGM”独立页；单位换算/锁定复用全局，X2 校准已先开放，但活跃会话真机校准、以及“校准 BG 高于目标时是否合并校正大剂量”尚未验证。
 
@@ -31,10 +41,11 @@
 - 待测矩阵（#58）：①X2 是否接受校准并更新时间戳；②BG 低于/等于/高于目标三组，泵是否弹校正页、是否自动输注、是否出现 bolusId、IOB/history 是否有大剂量；③同时抓 `RemoteBgEntryRequest/Response`、`CurrentBolusStatus`、IOB、history log。若 X2 只校准、不合并校正，页面不得宣称合并，后续再决定是否补“去大剂量”入口。
 
 **验证与产物**
-- `CGMCalibrationRulesTest` 15 条通过；`:mobile:testReleaseUnitTest` 全量 521 条、0 failures；`:mobile:assembleRelease :wear:assembleRelease` 通过。
-- 提交：`85e3d9eb`（独立页 + 共享单位 + 规则/测试）、`41a39d84`（X2 校准先开放）；均已推 Gitee `i18n-origin/pumppan`。
-- APK 已覆盖 `D:\Programming\apk\controlX2-mobile-release.apk` / `controlX2-wear-release.apk`。
-- 尚未做真机 UI 验证，也没有活跃 CGM 会话下的校准结果。
+- `CGMCalibrationRulesTest` 16 条通过；`:mobile:testReleaseUnitTest` 全量 522 条、0 failures；`:mobile:compileReleaseKotlin`、`:mobile:assembleRelease` 通过。
+- 提交：`85e3d9eb`（独立页 + 共享单位 + 规则/测试）、`41a39d84`（X2 校准先开放）、`7a39a333`（真机 UI 崩溃与入口文案修复，并修正“无会话开始时间”时来源误标为本次会话）；均已推 Gitee `i18n-origin/pumppan`。
+- APK 已重建并覆盖 `D:\Programming\apk\controlX2-mobile-release.apk`；wear APK 未重编，仍为上一版。
+- 真机 `4c49b224` × X2 `***627` 已走通：CGM 设置页顶部改为“此型号（t:slim X2）仅支持 CGM 校准；启动或停止传感器请到泵本体操作。”；点击“校准 CGM”不再崩溃；无活跃会话时 SGV 显示 `--` 而不是 `0.0`，来源标为“最近日状态日志（可能来自上一次会话）”，问题列表三闸门正常。
+- 仍未做：活跃 G6/G7 会话下真正执行校准；“校准 BG 高于目标时是否合并校正大剂量”的真机抓包。以上留到下次有 CGM 时。
 
 ## 2026-11-26 首页 TIR 排布完成 + CGM 状态待办（前一批，先读）
 
@@ -231,7 +242,7 @@
 
 | 树 | 分支 | HEAD | 主题 |
 |---|---|---|---|
-| pumppan | `pumppan` | `git log -1`（代码 `057f6cd2`；文档同步已提交；工作树另有 `CommService.kt`、`NotificationRegistry.kt` 与一份 untracked 优化方案） | 2026-11-13~25：蓝牙配对重试/看门狗、46 低频探测、通知通道 v3 + 临床分级 + 旧通道清理、定时大剂量单条链通知、三笔链真机修复、policy 死配置清理，以及 11-22 宽限/撤销与 11-25 定时链三阶段、滚动锁定、两笔链回归。`cc6a5ec6`、`057f6cd2` 与本次文档提交尚未推 `i18n-origin/pumppan`（远程在 `ab3cbf7c`）。历史批次见 `docs/决策台账.md` |
+| pumppan | `pumppan` | `git log -1`（代码 `7a39a333`；文档同步已提交；工作树另有 `build.gradle`、`gradle.properties` 与 untracked docs/tools） | 2026-11-13~26：蓝牙配对重试/看门狗、46 低频探测、通知通道 v3 + 临床分级 + 旧通道清理、定时大剂量单条链通知、三笔链真机修复、policy 死配置清理，11-22 宽限/撤销、11-25 定时链三阶段与滚动锁定、11-26 CGM 校准独立页与真机 UI 修复；定时大剂量 2 笔真机无逻辑错误，进入文案/细化阶段收尾。已推 `i18n-origin/pumppan`。历史批次见 `docs/决策台账.md` |
 | i18n main | `main` | `f0543e1` | 归档已完成文档、未完成文档移交 pumppan（2026-11-05 复核，工作区干净） |
 | lab | `assets` | `e5c62321` | WORKLOG §95（2026-11-06）；2026-11-09 补记 §96–§103（未提交） |
 
