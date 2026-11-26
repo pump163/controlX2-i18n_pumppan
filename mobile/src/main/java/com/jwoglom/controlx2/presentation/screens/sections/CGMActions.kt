@@ -61,6 +61,7 @@ import com.jwoglom.controlx2.presentation.components.input.DexcomG6TransmitterCo
 import com.jwoglom.controlx2.presentation.screens.setUpPreviewState
 import com.jwoglom.controlx2.presentation.theme.ControlX2Theme
 import com.jwoglom.controlx2.presentation.util.LifecycleStateObserver
+import com.jwoglom.controlx2.presentation.util.currentQueryContext
 import com.jwoglom.controlx2.shared.enums.CGMSessionState
 import com.jwoglom.controlx2.shared.capability.Capability
 import com.jwoglom.controlx2.shared.util.SendType
@@ -611,7 +612,10 @@ val cgmActionsCommands = listOf(
  * 底栏 HomeMirror 归首页第二档负责，这里不重复问（一条请求只归一个域）。
  */
 val cgmStatusCycleCommands: List<Message>
-    get() = listOf(CGMStatusRequest())
+    get() = QueryDomainRequests.forDomain(
+        QueryDomainRequests.CGM_STATUS,
+        currentQueryContext(),
+    )
 
 val cgmActionsFields = listOf(
     dataStore.cgmSessionState

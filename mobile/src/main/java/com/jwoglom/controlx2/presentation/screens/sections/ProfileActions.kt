@@ -76,6 +76,7 @@ import com.jwoglom.controlx2.presentation.screens.sections.components.dialogs.Ed
 import com.jwoglom.controlx2.presentation.screens.setUpPreviewState
 import com.jwoglom.controlx2.presentation.theme.ControlX2Theme
 import com.jwoglom.controlx2.presentation.util.LifecycleStateObserver
+import com.jwoglom.controlx2.presentation.util.currentQueryContext
 import com.jwoglom.controlx2.shared.capability.Capability
 import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.controlx2.shared.util.determinePumpModel
@@ -637,9 +638,11 @@ fun ProfileActions(
 
 // On initial load and reloads, we only need to load the base profile data (aka empty-state IDPManager)
 // so we don't use the global IDPManager in dataStore
-val profileActionsCommands = listOf(
-    *IDPManager().nextMessages().toTypedArray()
-)
+val profileActionsCommands: List<Message>
+    get() = QueryDomainRequests.forDomain(
+        QueryDomainRequests.PROFILE,
+        currentQueryContext(),
+    )
 
 val profileActionsFields = listOf(
     dataStore.idpManager

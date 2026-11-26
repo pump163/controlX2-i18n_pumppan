@@ -75,7 +75,8 @@ import com.jwoglom.controlx2.presentation.screens.setUpPreviewState
 import com.jwoglom.controlx2.presentation.theme.ControlX2Theme
 import com.jwoglom.controlx2.presentation.util.LifecycleStateObserver
 import com.jwoglom.controlx2.presentation.util.cgmQueryAllowed
-import com.jwoglom.controlx2.presentation.util.isCgmQuery
+import com.jwoglom.controlx2.presentation.util.currentQueryContext
+import com.pumppan.controlx2.query.isCgmQuery
 import com.jwoglom.controlx2.shared.FeatureFlag
 import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.pumpx2.pump.messages.models.NotificationBundle
@@ -389,9 +390,10 @@ val dashboardNotificationCommands: List<Message>
  * Max Bolus 已于 2026-11-19 移出本档，改为启动 App / 安全限制页各读一次。
  */
 val dashboardTier2Commands: List<Message>
-    get() = listOf(
-        HomeScreenMirrorRequest(),
-    ).filter { msg -> !msg.props().minApi.get().greaterThan(apiVersion()) }
+    get() = QueryDomainRequests.forDomain(
+        QueryDomainRequests.DASHBOARD_DETAIL,
+        currentQueryContext(),
+    )
 
 /**
  * 第三档（300s）：血糖图形值与泵端高低警示线。
@@ -399,13 +401,10 @@ val dashboardTier2Commands: List<Message>
  * 会话状态、闭环状态、历史日志状态都已由 300s 保底域覆盖。
  */
 val dashboardTier3Commands: List<Message>
-    get() = listOf(
-        CurrentEGVGuiDataRequest(),
-        CGMGlucoseAlertSettingsRequest(),
-    ).filter { msg ->
-        !msg.props().minApi.get().greaterThan(apiVersion()) &&
-            (cgmQueryAllowed() || !msg.isCgmQuery())
-    }
+    get() = QueryDomainRequests.forDomain(
+        QueryDomainRequests.DASHBOARD_CGM,
+        currentQueryContext(),
+    )
 
 val dashboardFields = listOf(
     dataStore.batteryPercent,

@@ -26,6 +26,7 @@ import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
 import com.jwoglom.controlx2.messaging.MessageBusFactory
 import com.jwoglom.controlx2.presentation.util.ShouldLogToFile
 import com.jwoglom.controlx2.presentation.util.cgmQueryAllowed
+import com.jwoglom.controlx2.presentation.util.currentQueryContext
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CGMStatusRequest
 import com.jwoglom.controlx2.pump.BleChangeReceiver
@@ -389,6 +390,7 @@ class CommService : Service(), CommServiceCallbacks {
                 QueryDomainRequests.CONTROL_IQ_SETTINGS,
                 QueryDomainRequests.PROFILE,
             ),
+            contextProvider = { currentQueryContext() },
         )
         queryCoordinator = coordinator
 

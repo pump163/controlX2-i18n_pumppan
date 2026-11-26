@@ -38,6 +38,8 @@ class QueryCoordinator(
      * 现在只让窗口域（BOLUS_OUTCOME）真发，其余域仍按 SHADOW 只算不发。
      */
     private val dispatchedDomains: Set<String> = activeDomains,
+    /** 组装域请求时需要的运行期事实（泵版本 / CGM 门控）。 */
+    private val contextProvider: () -> QueryContext = { QueryContext() },
 ) {
 
     enum class Mode {
@@ -275,7 +277,7 @@ class QueryCoordinator(
             return 0
         }
 
-        val messages = QueryDomainRequests.forDomain(domain)
+        val messages = QueryDomainRequests.forDomain(domain, contextProvider())
         var index = pendingFrom[domain] ?: 0
         var sent = 0
         var rejected = 0
@@ -436,11 +438,11 @@ class QueryCoordinator(
         var requestCount = 0
 
         for (domain in batch) {
-            if (!QueryDomainRequests.isSupported(domain)) {
+            if (!QueryDomainRequests.isSupported(domain, contextProvider())) {
                 rejected++
                 continue
             }
-            val messages = QueryDomainRequests.forDomain(domain)
+            val messages = QueryDomainRequests.forDomain(domain, contextProvider())
             requestCount += messages.size
             var domainSent = 0
             for (message in messages) {
@@ -540,7 +542,7 @@ class QueryCoordinator(
                 skipped[domain] = SkipReason.NOT_MIGRATED
                 continue
             }
-            if (!QueryDomainRequests.isSupported(domain)) {
+            if (!QueryDomainRequests.isSupported(domain, contextProvider())) {
                 skipped[domain] = SkipReason.NO_REQUESTS
                 continue
             }
@@ -620,7 +622,7 @@ class QueryCoordinator(
                     continue
                 }
                 val topic = policy.topics.getValue(domain)
-                val messages = QueryDomainRequests.forDomain(domain)
+                val messages = QueryDomainRequests.forDomain(domain, contextProvider())
                 var index = pendingFrom[domain] ?: 0
                 var domainSent = 0
                 var domainRejected = 0
@@ -684,7 +686,7 @@ class QueryCoordinator(
         val plan = Plan(
             atMillis = now,
             domains = ordered,
-            requestCount = ordered.sumOf { QueryDomainRequests.forDomain(it).size },
+            requestCount = ordered.sumOf { QueryDomainRequests.forDomain(it, contextProvider()).size },
             sent = sent,
             rejected = rejected,
             skipped = skipped,

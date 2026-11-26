@@ -68,6 +68,7 @@ import com.jwoglom.controlx2.presentation.screens.LandingSection
 import com.jwoglom.controlx2.presentation.screens.setUpPreviewState
 import com.jwoglom.controlx2.presentation.theme.ControlX2Theme
 import com.jwoglom.controlx2.presentation.util.LifecycleStateObserver
+import com.jwoglom.controlx2.presentation.util.currentQueryContext
 import com.jwoglom.controlx2.shared.capability.Capability
 import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.controlx2.shared.util.canControlPump
@@ -610,9 +611,9 @@ val controlIQSettingsCommands = listOf(
  * 避免类加载时泵版本还没读到、把请求冻结在错误 API 上。
  */
 val controlIQSettingsCycleCommands: List<Message>
-    get() = listOf(
-        ControlIQInfoRequestBuilder.create(apiVersion()),
-        ControlIQSleepScheduleRequest(),
+    get() = QueryDomainRequests.forDomain(
+        QueryDomainRequests.CONTROL_IQ_SETTINGS,
+        currentQueryContext(),
     )
 
 val controlIQSettingsFields = listOf(

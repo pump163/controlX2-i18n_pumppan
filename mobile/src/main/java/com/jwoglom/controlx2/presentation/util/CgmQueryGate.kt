@@ -1,12 +1,11 @@
 package com.jwoglom.controlx2.presentation.util
 
 import com.jwoglom.controlx2.dataStore
+import com.jwoglom.controlx2.presentation.screens.sections.apiVersion
 import com.jwoglom.controlx2.shared.enums.CGMSessionState
-import com.jwoglom.pumpx2.pump.messages.Message
-import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CGMGlucoseAlertSettingsRequest
-import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CGMStatusRequest
-import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentEGVGuiDataRequest
+import com.pumppan.controlx2.query.QueryContext
 import com.pumppan.controlx2.query.QueryPolicyLoader
+import com.pumppan.controlx2.query.isCgmQuery
 
 /**
  * CGM 查询门控 · 第 2 步（策略进配置，判定仍留在代码）。
@@ -39,7 +38,8 @@ fun cgmQueryAllowed(): Boolean {
     return dataStore.cgmSessionState.value != CGMSessionState.STOPPED
 }
 
-/** 该消息是否属于 CGM 数据域。用于从既有命令表里剔除，而不是重排命令表。 */
-fun Message.isCgmQuery(): Boolean =
-    this is CGMStatusRequest || this is CurrentEGVGuiDataRequest ||
-        this is CGMGlucoseAlertSettingsRequest
+/** 把查询层需要的外部事实打包；调用处不再各自拼装。 */
+fun currentQueryContext(): QueryContext = QueryContext(
+    apiVersion = apiVersion(),
+    cgmQueryAllowed = cgmQueryAllowed(),
+)

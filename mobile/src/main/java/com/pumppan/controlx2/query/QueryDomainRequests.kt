@@ -21,11 +21,10 @@ import com.jwoglom.pumpx2.pump.messages.request.currentStatus.LastBolusStatusReq
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.PumpGlobalsRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.TempRateRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.TimeSinceResetRequest
-import com.jwoglom.controlx2.presentation.screens.sections.dashboardTier2Commands
-import com.jwoglom.controlx2.presentation.screens.sections.dashboardTier3Commands
-import com.jwoglom.controlx2.presentation.screens.sections.cgmStatusCycleCommands
-import com.jwoglom.controlx2.presentation.screens.sections.controlIQSettingsCycleCommands
-import com.jwoglom.controlx2.presentation.screens.sections.profileActionsCommands
+import com.jwoglom.pumpx2.pump.messages.builders.ControlIQInfoRequestBuilder
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQSleepScheduleRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CGMGlucoseAlertSettingsRequest
+import com.jwoglom.pumpx2.pump.messages.builders.IDPManager
 
 /**
  * 「一个数据域包含哪些请求」的唯一登记处。
@@ -78,7 +77,7 @@ object QueryDomainRequests {
     const val BOLUS_LAST = "BOLUS_LAST"
 
     /** 未登记的域返回空列表；协调器会跳过空域，不会「发了个空包」。 */
-    fun forDomain(domain: String): List<Message> = when (domain) {
+    fun forDomain(domain: String, ctx: QueryContext = QueryContext()): List<Message> = when (domain) {
         // 保底域：电池 / 储药 / 胰岛素 / 复位时长
         "PUMP_VITALS" -> listOf(
             CurrentBatteryV2Request(),
@@ -110,20 +109,30 @@ object QueryDomainRequests {
         // 首页三档：都在页面同一份 getter 里切分，避免两处导出一份清单后各自漂移。
         // 第一档（电量/储药/IOB）已并入保底域，这里从第二档开始。
         // 第二档：变动慢的几项，120s。
-        DASHBOARD_DETAIL -> dashboardTier2Commands
+        DASHBOARD_DETAIL -> listOf(HomeScreenMirrorRequest())
+            .filter { msg -> !msg.props().minApi.get().greaterThan(ctx.apiVersion) }
 
         // 第三档：血糖图形值（300s，仅首页可见）；CGM 会话状态已由 `CGM` 保底域覆盖。
-        DASHBOARD_CGM -> dashboardTier3Commands
+        DASHBOARD_CGM -> listOf(
+            CurrentEGVGuiDataRequest(),
+            CGMGlucoseAlertSettingsRequest(),
+        ).filter { msg ->
+            !msg.props().minApi.get().greaterThan(ctx.apiVersion) &&
+                (ctx.cgmQueryAllowed || !msg.isCgmQuery())
+        }
 
         // CGM 子页：只要会话状态一条
-        CGM_STATUS -> cgmStatusCycleCommands
+        CGM_STATUS -> listOf(CGMStatusRequest())
 
         // 闭环设置子页：闭环参数 + 睡眠时段
-        CONTROL_IQ_SETTINGS -> controlIQSettingsCycleCommands
+        CONTROL_IQ_SETTINGS -> listOf(
+            ControlIQInfoRequestBuilder.create(ctx.apiVersion),
+            ControlIQSleepScheduleRequest(),
+        )
 
         // 基础率档案（IDP 多轮）：页面自己的等待循环负责推进后续轮次，
         // 这里每 60s 只重发第一轮，与页面原先的 intervalOf(60) 完全等价。
-        PROFILE -> profileActionsCommands
+        PROFILE -> IDPManager().nextMessages()
 
         // 运行态：暂停 / 运动 / 睡眠 / 临时基础率 / 闭环状态都在这一批里
         PUMP_STATE -> listOf(
@@ -187,7 +196,8 @@ object QueryDomainRequests {
         else -> emptyList()
     }
 
-    fun isSupported(domain: String): Boolean = forDomain(domain).isNotEmpty()
+    fun isSupported(domain: String, ctx: QueryContext = QueryContext()): Boolean =
+        forDomain(domain, ctx).isNotEmpty()
 
     /**
      * 已登记请求清单的域全集。

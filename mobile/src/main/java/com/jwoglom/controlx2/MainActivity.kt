@@ -49,6 +49,7 @@ import com.jwoglom.controlx2.presentation.screens.LandingSection
 import com.jwoglom.controlx2.presentation.screens.sections.messagePairToJson
 import com.jwoglom.controlx2.presentation.screens.sections.verbosePumpMessage
 import com.jwoglom.controlx2.presentation.util.ShouldLogToFile
+import com.jwoglom.controlx2.presentation.util.currentQueryContext
 import com.jwoglom.controlx2.shared.MessagePaths
 import com.jwoglom.controlx2.shared.PumpMessageSerializer
 import com.jwoglom.pumpx2.shared.Hex
@@ -525,7 +526,7 @@ class MainActivity : ComponentActivity() {
         Timber.i("startup refresh of pump safety limits")
         sendPumpCommands(
             SendType.BUST_CACHE,
-            QueryDomainRequests.forDomain(QueryDomainRequests.SAFETY_LIMITS),
+            QueryDomainRequests.forDomain(QueryDomainRequests.SAFETY_LIMITS, currentQueryContext()),
         )
     }
 
@@ -570,7 +571,7 @@ class MainActivity : ComponentActivity() {
                 if (dataStore.pumpConnected.value != true) return@launch
                 sendPumpCommands(
                     SendType.BUST_CACHE,
-                    QueryDomainRequests.forDomain(domain),
+                    QueryDomainRequests.forDomain(domain, currentQueryContext()),
                 )
                 delay(PageSettingsPrewarm.BATCH_GAP_MS)
             }
