@@ -1,14 +1,42 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-26**（首页 TIR 排布修复 + CGM 状态待办登记；TIR 因数据不足押后）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-26 傍晚**（CGM 校准独立页 + X2 校准先开放待真机实测）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
-> 当前代码 HEAD：`cb8eacf0`（TIR 押后文档）；首页双卡 45:55 与右卡字号调整在 `2a47ecff` 之后，尚未提交。工作树仍有 CGM 状态/查询相关未提交改动。
+> 当前代码 HEAD：`41a39d84`（CGM 校准页 + X2 校准闸门先开放）；工作树仍有既有 `build.gradle`、`gradle.properties` 修改与未跟踪 docs/tools，不属于本轮提交范围。
 > **提交范围（2026-11-12 晚）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。
 > 本文档自包含，可脱离对话记录直接接手。
 >
 > **2026-11-21 交接**：先读下面「2026-11-21 Phase 0」；再读「2026-11-21 双波按腿收尾」；11-13~11-25 的已拍板/已实现/半成品查 `docs/决策台账.md`（v2，67 条）。
 
-## 2026-11-26 首页 TIR 排布完成 + CGM 状态待办（最新，先读）
+## 2026-11-26 傍晚 CGM 校准独立页（最新，晚上回来先读这一节）
+
+**一句话**：控制页 → CGM 设置 → 新增“校准 CGM”独立页；单位换算/锁定复用全局，X2 校准已先开放，但活跃会话真机校准、以及“校准 BG 高于目标时是否合并校正大剂量”尚未验证。
+
+**已完成**
+- 入口：`Actions.kt` 的 CGM 设置行进入 `CGMActions.kt`；CGM 设置页头部增加“校准 CGM”，路由到隐藏分区 `LandingSection.CGM_CALIBRATION`，返回 `CGM_ACTIONS`。
+- 页面：`presentation/screens/sections/CGMCalibration.kt`；先显示探头型号/会话状态/来源，再显示当前 SGV（随单位切换）、趋势箭头/读数年龄/变化率、mmol/mg/dL 切换+锁定、指血 BG、5 分钟确认、问题列表、执行按钮。
+- 探头判断：Mobi 优先 `CgmStatusV2Response` / `CGMStatusCResponse`；X2 没有状态型号，退回最近 `DailyStatusHistoryLog`，早于会话启动的记录标“可能来自上一次会话”；无证据则 `UNKNOWN` 禁止执行。规则在 `CGMCalibrationRules.kt`。
+- 单位复用：`GlucoseConverter` 统一 `MGDL_PER_MMOL=18.0` + `parseToMgdl`；`Prefs.glucose-unit-locked` 管锁定；共享组件 `presentation/components/input/GlucoseUnitToggle.kt`。没有另建一套向导单位偏好。
+- 配置：`pump-capabilities.json` 的 `wizard.cgmCalibration` 管支持型号、BG/SGV 40–400、SGV 5 分钟、趋势 2 mg/dL/min、15 秒回包超时；业务层不写死数值。
+- 下发：先取新鲜 `TimeSinceResetResponse`，再发 `RemoteBgEntryRequest(bg, useForCgmCalibration=true, MANUAL, REMOTE, pumpTime, bolusId=0)`；只认 `!cached` 的泵时间/回包，缓存回包不当成本次成功。
+
+**X2 闸门现状**
+- 全局 `canControlPump` 仍是 `model == MOBI`，X2 其他控制项保持只读；只新增 `cgmCalibrationControlSupported(model)`，对 X2 单独放开 CGM 校准这一条路径。
+- 用户 2026-11-26 拍板：先开放，抓住下次活跃 G6/G7 会话实测；不做运行时开关。测试成功保持开放；失败就直接删掉 X2 分支、写死“不支持”，页面提示到泵本体操作。
+
+**证据边界（不要当成已验证）**
+- 目前只有 G7 的真实抓包证明 `RemoteBgEntryRequest(169/170, true, MANUAL, REMOTE, pumpTime, 0)` 的 cargo；G6 是否同一路径、2 Plus 是否支持、X2 活跃会话是否接受，均无真机证据。
+- 泵未启动 CGM 时曾确认泵不会直接拒绝校正指令；这只证明“通道没被硬拒”，不能证明活跃会话下真正写入校准。
+- 当前代码是纯校准，没有发 `BolusPermissionRequest` / `InitiateBolusRequest`。`RemoteBgEntryRequest` 只有 BG、校准位、录入类型、来源、泵时间、bolusId，没有剂量字段；如果官方 App 一步完成“校准+校正大剂量”，更可能是泵端根据 BG 弹校正建议，或官方走多步，需抓包确认。
+- 待测矩阵（#58）：①X2 是否接受校准并更新时间戳；②BG 低于/等于/高于目标三组，泵是否弹校正页、是否自动输注、是否出现 bolusId、IOB/history 是否有大剂量；③同时抓 `RemoteBgEntryRequest/Response`、`CurrentBolusStatus`、IOB、history log。若 X2 只校准、不合并校正，页面不得宣称合并，后续再决定是否补“去大剂量”入口。
+
+**验证与产物**
+- `CGMCalibrationRulesTest` 15 条通过；`:mobile:testReleaseUnitTest` 全量 521 条、0 failures；`:mobile:assembleRelease :wear:assembleRelease` 通过。
+- 提交：`85e3d9eb`（独立页 + 共享单位 + 规则/测试）、`41a39d84`（X2 校准先开放）；均已推 Gitee `i18n-origin/pumppan`。
+- APK 已覆盖 `D:\Programming\apk\controlX2-mobile-release.apk` / `controlX2-wear-release.apk`。
+- 尚未做真机 UI 验证，也没有活跃 CGM 会话下的校准结果。
+
+## 2026-11-26 首页 TIR 排布完成 + CGM 状态待办（前一批，先读）
 
 **已完成**
 - 首页双卡最终为 **45:55**（左卡略宽）；右卡 IOB/TIR 各占一行，数值 26sp、整组“数值 + 短标签”贴右边缘，标签固定宽 34dp，数值位数变化只向左扩展，不再推挤标签；单位为紧凑的 `0.16U`。真机 `4c49b224` 验证 `100%` 不再被拆开或与 IOB 重叠。
