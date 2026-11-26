@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -28,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -54,6 +56,7 @@ import com.jwoglom.controlx2.presentation.components.input.GlucoseUnitToggle
 import com.jwoglom.controlx2.shared.MessagePaths
 import com.jwoglom.controlx2.shared.enums.CGMSessionState
 import com.jwoglom.controlx2.shared.enums.GlucoseUnit
+import com.jwoglom.controlx2.shared.icons.filled.SensorAlert
 import com.jwoglom.controlx2.shared.util.GlucoseConverter
 import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.controlx2.shared.util.determinePumpModel
@@ -183,6 +186,7 @@ fun CGMCalibration(
         calibrationQueries(SendType.STANDARD)
     }
 
+    val activeCgm = sessionState.value == CGMSessionState.ACTIVE
     val bgMgdl = GlucoseConverter.parseToMgdl(bgText, bgUnit)
     val issues = cgmCalibrationIssues(
         sessionState = sessionState.value,
@@ -299,6 +303,10 @@ fun CGMCalibration(
                     style = MaterialTheme.typography.bodyMedium,
                 )
 
+                if (!activeCgm) {
+                    InactiveCgmBanner()
+                }
+
                 SensorBlock(
                     resolution = resolution,
                     sessionState = sessionState.value,
@@ -354,6 +362,7 @@ fun CGMCalibration(
                     GlucoseUnitToggle(
                         unit = bgUnit,
                         locked = unitLocked,
+                        enabled = activeCgm,
                         onUnitChange = { newUnit ->
                             if (newUnit != bgUnit) {
                                 val fromText = GlucoseConverter.parseToMgdl(bgText, bgUnit)
@@ -382,7 +391,10 @@ fun CGMCalibration(
                 val bgFieldError = bgText.isNotBlank() && issues.any { it in bgRangeIssues }
                 OutlinedTextField(
                     value = bgText,
-                    onValueChange = { raw -> bgText = sanitizeGlucoseInput(raw, bgUnit) },
+                    onValueChange = { raw ->
+                        if (activeCgm) bgText = sanitizeGlucoseInput(raw, bgUnit)
+                    },
+                    enabled = activeCgm,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.cgm_calibration_bg_label)) },
                     singleLine = true,
@@ -417,11 +429,12 @@ fun CGMCalibration(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { bgConfirmed = !bgConfirmed },
+                            .clickable(enabled = activeCgm) { bgConfirmed = !bgConfirmed },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(
                             checked = bgConfirmed,
+                            enabled = activeCgm,
                             onCheckedChange = { bgConfirmed = it },
                         )
                         Text(
@@ -431,7 +444,7 @@ fun CGMCalibration(
                     }
                 }
 
-                val displayIssues = visibleCalibrationIssues(issues)
+                val displayIssues = if (activeCgm) visibleCalibrationIssues(issues) else emptyList()
                 if (displayIssues.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         displayIssues.forEach { issue ->
@@ -466,7 +479,7 @@ fun CGMCalibration(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
-                    enabled = issues.isEmpty() && !pending,
+                    enabled = activeCgm && issues.isEmpty() && !pending,
                 ) {
                     if (pending) {
                         CircularProgressIndicator(
@@ -477,6 +490,7 @@ fun CGMCalibration(
                     }
                     Text(
                         when {
+                            !activeCgm -> stringResource(R.string.cgm_calibration_no_active_cgm)
                             pendingBgMgdl != null -> stringResource(R.string.cgm_calibration_waiting_pump_time)
                             inProgress -> stringResource(R.string.cgm_calibration_sending)
                             else -> stringResource(R.string.cgm_calibration_execute)
@@ -500,6 +514,40 @@ fun CGMCalibration(
                 modifier = Modifier.clickable { navigateBack() },
             )
             Divider()
+        }
+    }
+}
+
+@Composable
+private fun InactiveCgmBanner() {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Default.SensorAlert,
+                contentDescription = stringResource(R.string.cgm_no_cgm_sensor_active),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.cgm_no_cgm_sensor_active),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = stringResource(R.string.cgm_calibration_issue_session),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

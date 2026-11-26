@@ -32,6 +32,7 @@ fun GlucoseUnitToggle(
     onUnitChange: (GlucoseUnit) -> Unit,
     onLockChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -39,19 +40,20 @@ fun GlucoseUnitToggle(
     ) {
         FilterChip(
             selected = unit == GlucoseUnit.MGDL,
-            enabled = !locked,
+            enabled = enabled && !locked,
             onClick = { onUnitChange(GlucoseUnit.MGDL) },
             label = { Text(stringResource(R.string.glucose_unit_mgdl)) },
         )
         FilterChip(
             selected = unit == GlucoseUnit.MMOL,
-            enabled = !locked,
+            enabled = enabled && !locked,
             onClick = { onUnitChange(GlucoseUnit.MMOL) },
             label = { Text(stringResource(R.string.glucose_unit_mmol)) },
         )
         Spacer(Modifier.weight(1f))
         IconToggleButton(
             checked = locked,
+            enabled = enabled,
             onCheckedChange = onLockChange,
         ) {
             Icon(

@@ -209,6 +209,7 @@
     <string name="cgm_calibration_waiting_pump_time">Reading pump time…</string>
     <string name="cgm_calibration_sending">Sending calibration…</string>
     <string name="cgm_calibration_execute">Calibrate CGM</string>
+    <string name="cgm_calibration_no_active_cgm">No active CGM sensor; calibration unavailable</string>
     <string name="cgm_calibration_sensor_row">Sensor: %1$s</string>
     <string name="cgm_calibration_session_row">Session: %1$s</string>
     <string name="cgm_calibration_session_active">Active</string>

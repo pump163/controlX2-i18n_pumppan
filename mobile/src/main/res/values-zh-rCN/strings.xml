@@ -203,6 +203,7 @@
     <string name="cgm_calibration_waiting_pump_time">正在读取泵时间…</string>
     <string name="cgm_calibration_sending">正在发送校准…</string>
     <string name="cgm_calibration_execute">执行校准</string>
+    <string name="cgm_calibration_no_active_cgm">无激活的 CGM 传感器，无法校准</string>
     <string name="cgm_calibration_sensor_row">探头：%1$s</string>
     <string name="cgm_calibration_session_row">会话：%1$s</string>
     <string name="cgm_calibration_session_active">活动</string>
