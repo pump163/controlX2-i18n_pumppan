@@ -2,7 +2,7 @@
 
 > 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-26**（首页 TIR 排布修复 + CGM 状态待办登记；TIR 因数据不足押后）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
-> 当前代码 HEAD：`2a47ecff`（首页 TIR 排布）；本次待办文档在其后单独提交，均推 Gitee `i18n-origin/pumppan`。工作树仍有 CGM 状态/查询相关未提交改动，未纳入本次提交。
+> 当前代码 HEAD：`cb8eacf0`（TIR 押后文档）；首页双卡 45:55 与右卡字号调整在 `2a47ecff` 之后，尚未提交。工作树仍有 CGM 状态/查询相关未提交改动。
 > **提交范围（2026-11-12 晚）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。
 > 本文档自包含，可脱离对话记录直接接手。
 >
@@ -11,16 +11,18 @@
 ## 2026-11-26 首页 TIR 排布完成 + CGM 状态待办（最新，先读）
 
 **已完成**
-- 首页双卡改为 **40:60**；右卡 IOB/TIR 各占一行，数值右对齐、短标签 `IOB` / `TIR`，单位为紧凑的 `0.16U`。
-- 真机 `4c49b224` 已验证：`100%` 不再被旧三列布局拆成 `10` / `0%`，不再与 IOB 数值重叠。
+- 首页双卡最终为 **45:55**（左卡略宽）；右卡 IOB/TIR 各占一行，数值 26sp、整组“数值 + 短标签”贴右边缘，标签固定宽 34dp，数值位数变化只向左扩展，不再推挤标签；单位为紧凑的 `0.16U`。真机 `4c49b224` 验证 `100%` 不再被拆开或与 IOB 重叠。
 - 提交 `2a47ecff` 已推 Gitee `i18n-origin/pumppan`；release mobile + wear 已产出，mobile 已覆盖安装，APK 在 `D:\Programming\apk\controlX2-{mobile,wear}-release.apk`。
+- Roborazzi golden 已按 45:55 与 26sp 重录（Dashboard / Hero Row / TherapyMetrics 相关快照），Preview 名称改为 `Hero Row — 45:55`。
 
 **本次待办（先修 CGM 状态链路，TIR 押后；前 3 项修完再装新 CGM）**
 1. **CGM 三源不同步（#41）**：手动清告警后 `HomeScreenMirror` 仍报 `FAILED_SENSOR`，type 370 没有新的 `CgmAlertCleared`。告警位、泵首页图标、历史日志三者不可互相当作“故障已解除”的证据；App 不得按“停止一段时间自动静默”做逻辑，需定义可信状态源与优先级。
-2. **泵 CGM 图表模式与开关（#44）**：泵一旦启动过 CGM，即使无 sensor active 仍保持带图表模式，需较长时间或关机储存才恢复；App 不应跟随该模式判断 CGM 在运行。核对设置页三个开关对首页 CGM 图表 / 传感器卡 / 同步条的覆盖，明确无 CGM 默认隐藏策略。
-3. **空白 SensorInfoCard（#43）**：`cgmSessionState == null` 且传感器卡开关开启时，首页会渲染一张只有底色的空白卡；改为无状态不渲染，或显示明确“无 CGM”。
+   **已核实（2026-11-26，只读代码）**：三源本来就不同层，原逻辑方向正确。通知页用 `CGMAlertStatusResponse` 活跃告警位图；泵首页图标用 `HomeScreenMirrorResponse.cgmAlertIcon`，是当前 CGM 图标/故障态，不是 session 状态；手动消除只写 Dex `type 371 CgmAlertAckDexHistoryLog`（`ackSource=USER`），不写 `type 370 CgmAlertClearedDexHistoryLog`。因此“type 370 无新 cleared”属预期，不是缺陷；应查 type 371 验证。CGM 是否在用的权威源是 `CGMStatusResponse.sessionState`（Mobi 为 `CgmStatusV2Response`），App 存在 `cgmSessionState`。`HomeScreenMirrorResponse.cgmDisplayData`（raw[8]）是独立布尔，App 当前完全未消费，更像首页图表/数据展示开关，不能拿来判 active。
+2. **泵 CGM 图表模式与开关（#44）**：泵一旦启动过 CGM，即使无 sensor active 仍保持带图表模式，需较长时间或关机储存才恢复；App 不应跟随该模式判断 CGM 在运行。**2026-11-26 口径已定**：保留设置页现有三个开关（CGM 图表 / 传感器卡 / 同步条）由用户手动控制，不新增自动隐藏或“请去切换”提示；Mobi 逻辑首页已过真机，只处理 X2 特有差异。
+3. **空白 SensorInfoCard（#43）**：`cgmSessionState == null` 且传感器卡开关开启时，首页会渲染一张只有底色的空白卡。**2026-11-26 口径已定**：不隐藏整卡；`STOPPED` 与尚未收到 `CGMStatusResponse` 的 `null` 统一显示 `cgm_no_cgm_sensor_active`（“无激活的 CGM 传感器”）。`SensorInfoCard.kt` 已按此修改，`:mobile:compileReleaseKotlin` 通过。
 4. **新 CGM 真机（#46）**：以上三项修完并出稳定 release 后，安装新 sensor 做端到端验收，同时开始累计足够 CGM 数据。
 5. **TIR 归位（#42，押后）**：当前只取最近 288 条 CGM 历史，未判断 `cgmSessionState`；无活跃 CGM 时仍可能显示 `100%`。改法是非 `ACTIVE` 时显示 `--` 或隐藏，并给历史窗口加时间上限。**今天这颗 CGM 不到 1 小时就失效，数据量不足以验证 TIR，等 #46 采到足够数据后再做效果验证；不阻塞新 CGM 装机。**
+6. **CGM 图表完成度（#44 延伸，2026-11-26 只读核实 + 用户口径）**：`VicoCgmChart.kt` 主体已实现 CGM 折线、Bolus / Basal / Carb / Mode 图层、hover、3/6/12/24h 切换和断点分段，并非从零未做。真正未接线的是：`ChartLegend` 已定义但卡片未调用；`calculateTimeInRange` 已定义但首页卡片未使用（TIR 仍押后）；Phase 4 的图层开关（basal/bolus/carbs 显隐）未实现。**预测线明确先不做**（代码中也没有 prediction/forecast）。**数据完整性口径**：不把当前 `cgmReading` 补成最后一个点；CGM 发射器缓存会在泵-CGM 重连后回传缺失历史（早期版本约 2 小时，新版本更长），只有超过发射器缓存才真正丢失。图表只消费历史，不做补点/插值；需要做的只是时间线对齐——工作树已用 `PumpClock` 把历史时间戳换算到手机时间线（未提交）。泵-App 的约 5 分钟显示延迟归查询器事件驱动解决（目标几十毫秒），不在图表层补偿。收尾范围因此缩为：图例、图层开关、空态/断点 + 时间线对齐，不含 TIR 与预测线。
 
 ## 2026-11-25 定时链三阶段 + 滚动锁定校验（最新，先读）
 

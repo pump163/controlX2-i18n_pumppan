@@ -281,15 +281,15 @@ fun Dashboard(
                         GlucoseHeroCard(
                             glucoseValue = cgmReading.value,
                             deltaArrow = cgmDeltaArrow.value,
-                            modifier = Modifier.weight(0.8f).fillMaxHeight()
+                            modifier = Modifier.weight(0.9f).fillMaxHeight()
                         )
 
-                        // Therapy Metrics Card - IOB, COB/TIR. Two stacked rows keep
-                        // long labels readable; 40:60 still leaves the glucose side
-                        // enough room for "22.2↘" / "400↗".
+                        // Therapy Metrics Card - IOB, COB/TIR. 45:55 gives the glucose
+                        // side a little more room; the right side right-aligns its
+                        // value/label cluster so changing digits do not shift the label.
                         TherapyMetricsCardFromDataStore(
                             historyLogViewModel = historyLogViewModel,
-                            modifier = Modifier.weight(1.2f).fillMaxHeight()
+                            modifier = Modifier.weight(1.1f).fillMaxHeight()
                         )
                     }
                 }
@@ -440,7 +440,7 @@ internal fun DashboardDefaultPreview() {
  * Side-by-side check for the dashboard hero row at the narrowest real case:
  * 400 mg/dL (22.2 mmol/L) with an arrow, plus IOB and TIR stacked on the right.
  */
-@Preview(showBackground = true, name = "Hero Row — 40:60")
+@Preview(showBackground = true, name = "Hero Row — 45:55")
 @Composable
 internal fun DashboardHeroRowPreview() {
     ControlX2Theme {
@@ -457,13 +457,13 @@ internal fun DashboardHeroRowPreview() {
                 GlucoseHeroCard(
                     glucoseValue = 400,
                     deltaArrow = "↗",
-                    modifier = Modifier.weight(0.8f).fillMaxHeight()
+                    modifier = Modifier.weight(0.9f).fillMaxHeight()
                 )
                 TherapyMetricsCard(
                     iob = 1.23f,
                     cob = null,
                     timeInRange = 100f,
-                    modifier = Modifier.weight(1.2f).fillMaxHeight()
+                    modifier = Modifier.weight(1.1f).fillMaxHeight()
                 )
             }
         }

@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.jwoglom.controlx2.LocalDataStore
 import com.jwoglom.controlx2.db.historylog.HistoryLogViewModel
 import com.jwoglom.controlx2.presentation.screens.sections.components.CgmReadingHistoryLogs
@@ -108,8 +109,8 @@ private fun MetricRow(
     ) {
         Text(
             text = value,
-            modifier = Modifier.weight(0.5f),
-            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp),
             color = color,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -122,7 +123,7 @@ private fun MetricRow(
 
         Text(
             text = label,
-            modifier = Modifier.weight(0.5f),
+            modifier = Modifier.width(34.dp),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,

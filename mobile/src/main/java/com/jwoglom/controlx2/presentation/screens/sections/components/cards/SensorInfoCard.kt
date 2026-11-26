@@ -87,7 +87,10 @@ fun SensorInfoCard(
                         value = null,
                         color = GlucoseColors.InRange
                     )
-                } else if (cgmSessionState == CGMSessionState.STOPPED) {
+                } else {
+                    // STOPPED, and the pre-response null state, both have no active
+                    // session to report. Keep the card visible with the same line so
+                    // startup never renders an empty card.
                     SensorItem(
                         icon = Icons.Default.SensorAlert,
                         label = stringResource(R.string.cgm_no_cgm_sensor_active),
