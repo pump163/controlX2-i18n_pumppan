@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.jwoglom.controlx2.LocalDataStore
@@ -64,63 +65,69 @@ fun TherapyMetricsCard(
                 .fillMaxWidth()
                 .fillMaxHeight()
                 .padding(Spacing.CardPadding),
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.spacedBy(
+                Spacing.ExtraSmall,
+                Alignment.CenterVertically
+            )
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                MetricDisplay(
-                    label = stringResource(R.string.dashboard_iob),
-                    value = iob?.let { stringResource(R.string.dashboard_2f_u).format(it) } ?: "--",
-                    color = InsulinColors.Bolus
+            MetricRow(
+                label = stringResource(R.string.dashboard_iob_short),
+                value = iob?.let { stringResource(R.string.dashboard_2f_u).format(it) } ?: "--",
+                color = InsulinColors.Bolus
+            )
+
+            if (cob != null) {
+                MetricRow(
+                    label = stringResource(R.string.dashboard_cob_short),
+                    value = cob?.let { stringResource(R.string.dashboard_0f_g).format(it) } ?: "--",
+                    color = CarbColor
                 )
+            }
 
-                if (cob != null) {
-                    MetricDisplay(
-                        label = stringResource(R.string.dashboard_cob),
-                        value = cob?.let { stringResource(R.string.dashboard_0f_g).format(it) } ?: "--",
-                        color = CarbColor
-                    )
-                }
-
-                if (timeInRange != null) {
-                    MetricDisplay(
-                        label = stringResource(R.string.dashboard_tir),
-                        value = timeInRange?.let { "${it.toInt()}%" } ?: "--",
-                        color = GlucoseColors.InRange
-                    )
-                }
+            if (timeInRange != null) {
+                MetricRow(
+                    label = stringResource(R.string.dashboard_tir_short),
+                    value = timeInRange?.let { "${it.toInt()}%" } ?: "--",
+                    color = GlucoseColors.InRange
+                )
             }
         }
     }
 }
 
 @Composable
-private fun MetricDisplay(
+private fun MetricRow(
     label: String,
     value: String,
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = value,
-            style = MaterialTheme.typography.headlineLarge,
+            modifier = Modifier.weight(0.5f),
+            style = MaterialTheme.typography.headlineSmall,
             color = color,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End
         )
 
-        Spacer(Modifier.height(Spacing.ExtraSmall))
+        Spacer(Modifier.width(Spacing.Small))
 
         Text(
             text = label,
+            modifier = Modifier.weight(0.5f),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Start
         )
     }
 }

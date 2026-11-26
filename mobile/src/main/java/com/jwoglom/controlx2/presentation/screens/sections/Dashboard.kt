@@ -67,6 +67,7 @@ import com.jwoglom.controlx2.presentation.screens.sections.components.cards.Acti
 import com.jwoglom.controlx2.presentation.screens.sections.components.cards.GlucoseHeroCard
 import com.jwoglom.controlx2.presentation.screens.sections.components.PumpStatusBar
 import com.jwoglom.controlx2.presentation.screens.sections.components.cards.SensorInfoCardFromDataStore
+import com.jwoglom.controlx2.presentation.screens.sections.components.cards.TherapyMetricsCard
 import com.jwoglom.controlx2.presentation.screens.sections.components.cards.TherapyMetricsCardFromDataStore
 import com.jwoglom.controlx2.presentation.screens.sections.components.VicoCgmChartCard
 import com.jwoglom.controlx2.presentation.screens.setUpPreviewState
@@ -280,13 +281,15 @@ fun Dashboard(
                         GlucoseHeroCard(
                             glucoseValue = cgmReading.value,
                             deltaArrow = cgmDeltaArrow.value,
-                            modifier = Modifier.weight(1f).fillMaxHeight()
+                            modifier = Modifier.weight(0.8f).fillMaxHeight()
                         )
 
-                        // Therapy Metrics Card - IOB, COB
+                        // Therapy Metrics Card - IOB, COB/TIR. Two stacked rows keep
+                        // long labels readable; 40:60 still leaves the glucose side
+                        // enough room for "22.2↘" / "400↗".
                         TherapyMetricsCardFromDataStore(
                             historyLogViewModel = historyLogViewModel,
-                            modifier = Modifier.weight(1f).fillMaxHeight()
+                            modifier = Modifier.weight(1.2f).fillMaxHeight()
                         )
                     }
                 }
@@ -429,6 +432,40 @@ internal fun DashboardDefaultPreview() {
                 sendMessage = { _, _ -> },
                 sendPumpCommands = { _, _ -> },
             )
+        }
+    }
+}
+
+/**
+ * Side-by-side check for the dashboard hero row at the narrowest real case:
+ * 400 mg/dL (22.2 mmol/L) with an arrow, plus IOB and TIR stacked on the right.
+ */
+@Preview(showBackground = true, name = "Hero Row — 40:60")
+@Composable
+internal fun DashboardHeroRowPreview() {
+    ControlX2Theme {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = Color.White,
+        ) {
+            setUpPreviewState(LocalDataStore.current)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+            ) {
+                GlucoseHeroCard(
+                    glucoseValue = 400,
+                    deltaArrow = "↗",
+                    modifier = Modifier.weight(0.8f).fillMaxHeight()
+                )
+                TherapyMetricsCard(
+                    iob = 1.23f,
+                    cob = null,
+                    timeInRange = 100f,
+                    modifier = Modifier.weight(1.2f).fillMaxHeight()
+                )
+            }
         }
     }
 }

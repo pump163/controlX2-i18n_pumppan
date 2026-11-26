@@ -1056,10 +1056,14 @@
     <string name="temp_basal_set_temp_rate_for_query">设置 %1$s%% 临时基础率，时长 %2$s？</string>
     <string name="temp_basal_cancel">取消</string>
     <string name="dashboard_iob">活性胰岛素(IOB)</string>
-    <string name="dashboard_2f_u">%.2f U</string>
+    <!-- 首页顶部并联卡片空间有限，使用短标签避免换行把卡片撑高 -->
+    <string name="dashboard_iob_short">IOB</string>
+    <string name="dashboard_2f_u">%.2fU</string>
     <string name="dashboard_cob">活性碳水(COB)</string>
+    <string name="dashboard_cob_short">COB</string>
     <string name="dashboard_0f_g">%.0f g</string>
     <string name="dashboard_tir">达标时间(TIR)</string>
+    <string name="dashboard_tir_short">TIR</string>
     <string name="app_with_pump_x2">&quot;基于 PumpX2 &quot;</string>
     <string name="app_build">构建版本：</string>
     <string name="app_build_time">构建时间：</string>

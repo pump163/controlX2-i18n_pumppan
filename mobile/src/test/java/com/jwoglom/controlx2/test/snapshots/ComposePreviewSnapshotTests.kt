@@ -37,6 +37,10 @@ class ComposePreviewSnapshotTests {
 
     // Sections
     @Test fun snapshot_DashboardDefaultPreview() = snapshot { com.jwoglom.controlx2.presentation.screens.sections.DashboardDefaultPreview() }
+    @Test fun snapshot_DashboardHeroRowPreview() = snapshot { com.jwoglom.controlx2.presentation.screens.sections.DashboardHeroRowPreview() }
+    @Test
+    @Config(sdk = [35], qualifiers = "zh-rCN")
+    fun snapshot_DashboardHeroRowPreview_zh() = snapshot { com.jwoglom.controlx2.presentation.screens.sections.DashboardHeroRowPreview() }
     @Test fun snapshot_ActionsDefaultPreviewInsulinActive() = snapshot { com.jwoglom.controlx2.presentation.screens.sections.ActionsDefaultPreviewInsulinActive() }
     @Test fun snapshot_ActionsDefaultPreviewInsulinActive_StopMenuOpen() = snapshot { com.jwoglom.controlx2.presentation.screens.sections.ActionsDefaultPreviewInsulinActive_StopMenuOpen() }
     @Test fun snapshot_ActionsDefaultPreviewInsulinSuspended() = snapshot { com.jwoglom.controlx2.presentation.screens.sections.ActionsDefaultPreviewInsulinSuspended() }

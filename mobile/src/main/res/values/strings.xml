@@ -1060,10 +1060,13 @@
     <string name="temp_basal_set_temp_rate_for_query">Set %1$s%% temp rate for %2$s?</string>
     <string name="temp_basal_cancel">Cancel</string>
     <string name="dashboard_iob">IOB</string>
-    <string name="dashboard_2f_u">%.2f U</string>
+    <string name="dashboard_iob_short">IOB</string>
+    <string name="dashboard_2f_u">%.2fU</string>
     <string name="dashboard_cob">COB</string>
+    <string name="dashboard_cob_short">COB</string>
     <string name="dashboard_0f_g">%.0f g</string>
     <string name="dashboard_tir">TIR</string>
+    <string name="dashboard_tir_short">TIR</string>
     <string name="app_with_pump_x2">&quot;with PumpX2 &quot;</string>
     <string name="app_build">&quot;Build: &quot;</string>
     <string name="app_build_time">&quot;Build time: &quot;</string>
