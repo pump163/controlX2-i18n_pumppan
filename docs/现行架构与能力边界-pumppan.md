@@ -103,6 +103,7 @@ pumppan 已经不是“上游 + 几个独立功能”，而是**以上游 UI 为
 - **协调器**：`QueryCoordinator`（mobile）——到期判定、合并批次、按优先级下发、链路不可用时冻结；`Mode.SHADOW` 只算不发，`ACTIVE` 真发；`activeDomains` / `dispatchedDomains` 逐域迁移，默认仅 `PUMP_VITALS`、`IOB`。
 - **策略**：`shared/assets/query-policy/`，加载顺序 `base → <platform>/<model>` 覆盖层，缺层/坏层回落 base，最后代码兜底。策略只描述“多久发/保底多久/超了怎么办”，不表达“发什么、能不能发”。
 - **域清单**：保底 `PUMP_VITALS`、`IOB`、`BASAL`、`BOLUS_LAST`、`CGM`、`CONTROL_IQ`、`HISTORY`；页面域 `DASHBOARD_DETAIL`、`DASHBOARD_CGM`、`PUMP_STATE`、`NOTIFICATIONS`、`CARTRIDGE`、`SAFETY_LIMITS`、`PUMP_GLOBALS`、`CGM_STATUS`、`CONTROL_IQ_SETTINGS`、`PROFILE`；一次性 `BOLUS_PRECHECK`、`BOLUS_OUTCOME`。
+- **CGM 节奏（2026-11-26 拍板）**：`CGM` 域走事件驱动（`CGM_CHANGE` 即时刷新）+ 15 分钟轮询兜底，60s 提速方案作废（QR-11）；当前配置仍 300000，待改 900000。`DASHBOARD_CGM` / `CGM_STATUS` 是页面轴，是否并轴随双发清理另测。
 
 ---
 

@@ -39,7 +39,7 @@
 | 危险指令口令闸 | 未做 | 调试期结束后最后做，明文常量 | W4.1 |
 | `DIAG-TEMP` 残留文案 | 代码/路由已注释，`settings_diag_*` 仍在资源里 | 确认无恢复需求后删中英文案 | DIAG-01 |
 | 查询器 Q5–Q7 真机项 | 参数已可配，但退避/预热/断连未逐项计时 | 装最新包按 `查询器改造-推进计划.md` §8.5 跑 | QR-01/QR-06 |
-| CGM 域 60s | 代码仍 300s | 活跃 CGM 会话实测无并发双发后再改 | QR-04 |
+| CGM 域节奏 | 设计改为事件驱动 + 15 分钟轮询保底，60s 方案已作废（QR-11）；代码仍 300s | 把 `CGM.intervalMs/floorIntervalMs` 改为 900000，补策略测试；页面轴双发另测 | QR-11 |
 
 ### B. 真机 / 设备依赖
 
@@ -313,7 +313,7 @@
 **查询**
 - `050ebe20` 落地 46 低频探测：页面 15s、后台 5min，间隔来自 `pump-capabilities.json` 的 `idleBolusProbeVisibleIntervalMs=15000` / `idleBolusProbeIntervalMs=300000`。
 - 设置三域退避已跑：60s 起步、连续 2 次不变退到 900s；但 `SettingsQueryBackoff` 的 60s/900s/2 次仍是常量，未进 `query-policy`。
-- 未做：CGM 启用后 300s→60s；S5 EDGE、S6 退场复核继续冻结。
+- 未做：CGM 域 15 分钟兜底的配置落地（现 300s）；S5 EDGE、S6 退场复核继续冻结。
 
 **通知**
 - `868398a8`（11-19）落 P0/P1/P3/P4/P5；服务通道从 v2 升到 `controlx2.service.v3`（LOW，v2 的 MIN 会被 MIUI 折叠到按钮都点不出来）。
