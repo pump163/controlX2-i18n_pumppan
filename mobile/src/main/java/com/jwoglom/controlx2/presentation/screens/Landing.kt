@@ -522,7 +522,7 @@ fun Landing(
                             DangerousCommands(
                                 innerPadding = innerPadding,
                                 navigateBack = { selectedItem = LandingSection.DEBUG },
-                                navigateToDiag = { selectedItem = LandingSection.DIAG },
+                                // navigateToDiag = { selectedItem = LandingSection.DIAG }, // DIAG-TEMP 已移除
                                 navigateToScheduledBolus = {
                                     selectedItem = LandingSection.SCHEDULED_BOLUS
                                 },
@@ -543,12 +543,13 @@ fun Landing(
                                 },
                             )
                         }
-                        LandingSection.DIAG -> { // DIAG-TEMP
-                            com.pumppan.controlx2.diag.DiagScreen(
-                                innerPadding = innerPadding,
-                                navigateBack = { selectedItem = LandingSection.DANGEROUS_COMMANDS },
-                            )
-                        }
+                        // DIAG-TEMP 已移除：临时断连监控页已删除。
+                        // LandingSection.DIAG -> {
+                        //     com.pumppan.controlx2.diag.DiagScreen(
+                        //         innerPadding = innerPadding,
+                        //         navigateBack = { selectedItem = LandingSection.DANGEROUS_COMMANDS },
+                        //     )
+                        // }
                         LandingSection.SETTINGS -> {
                             Settings(
                                 innerPadding = innerPadding,
@@ -718,7 +719,8 @@ enum class LandingSection(@StringRes val labelRes: Int, val icon: ImageVector, v
     NIGHTSCOUT_SETTINGS(R.string.dashboard_settings, Icons.Filled.Settings, false),
     XDRIP_SETTINGS(R.string.dashboard_settings, Icons.Filled.Settings, false),
     FEATURE_FLAGS(R.string.dashboard_settings, Icons.Filled.Settings, false),
-    DIAG(R.string.dashboard_settings, Icons.Filled.Settings, false), // DIAG-TEMP
+    // DIAG-TEMP 已移除：临时断连监控页入口已注释。
+    // DIAG(R.string.dashboard_settings, Icons.Filled.Settings, false),
     ;
 }
 
@@ -743,7 +745,7 @@ fun LandingSection.parentSection(): LandingSection? = when (this) {
     LandingSection.DANGEROUS_COMMANDS -> LandingSection.DEBUG
     LandingSection.SCHEDULED_BOLUS -> LandingSection.DANGEROUS_COMMANDS
     LandingSection.FEATURE_FLAGS -> LandingSection.DEBUG
-    LandingSection.DIAG -> LandingSection.DEBUG // DIAG-TEMP
+    // LandingSection.DIAG -> LandingSection.DEBUG // DIAG-TEMP 已移除
 }
 
 enum class BottomScaffoldState {

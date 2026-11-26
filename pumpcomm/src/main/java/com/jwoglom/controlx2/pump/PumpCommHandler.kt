@@ -17,7 +17,8 @@ import com.jwoglom.controlx2.pumpcomm.R
 import com.jwoglom.controlx2.shared.CommServiceCodes
 import com.jwoglom.controlx2.shared.FeatureFlags
 import com.jwoglom.controlx2.shared.MessagePaths
-import com.jwoglom.controlx2.shared.diag.DiagMonitor // DIAG-TEMP
+// DIAG-TEMP 已移除：临时断连监控包已删除。
+// import com.jwoglom.controlx2.shared.diag.DiagMonitor
 import com.jwoglom.controlx2.shared.InitiateConfirmedBolusSerializer
 import com.jwoglom.controlx2.shared.PumpMessageSerializer
 import com.jwoglom.controlx2.shared.util.extractPumpSid
@@ -216,7 +217,7 @@ class PumpCommHandler(
             simpleName = message.javaClass.simpleName,
         )
         Timber.i("Pump send command: $message")
-        DiagMonitor.onTx(message.javaClass.simpleName) // DIAG-TEMP
+        // DiagMonitor.onTx(message.javaClass.simpleName) // DIAG-TEMP
         PumpQueryService.noteInFlight(true)
         return try {
             runBlocking { session.sendCommand(message) }
@@ -464,7 +465,7 @@ class PumpCommHandler(
             // 连接参数复位：泵连上约 15s 后降到省电档（timeout 2s），不复位就会出现
             // 「连上 15–17s 必掉」的 code 8 簇。驱动与周期由 ble-link-policy.json 决定。
             val policy = linkPolicy
-            DiagMonitor.setLinkPolicy(BleLinkPolicy.snapshot(policy)) // DIAG-TEMP
+            // DiagMonitor.setLinkPolicy(BleLinkPolicy.snapshot(policy)) // DIAG-TEMP
             when {
                 !policy.reassertEnabled ->
                     Timber.i("Connection priority re-assert disabled by ble-link-policy")
@@ -572,7 +573,7 @@ class PumpCommHandler(
             message: com.jwoglom.pumpx2.pump.messages.Message?
         ) {
             message?.let {
-                DiagMonitor.onRx(it.javaClass.simpleName) // DIAG-TEMP
+                // DiagMonitor.onRx(it.javaClass.simpleName) // DIAG-TEMP
                 // 查询层收敛：响应到达 → 清除对应请求 opCode 的在飞状态
                 queryPort.onMessage(it)
                 // 查询层收敛 · 第 0 步：只读计数
@@ -689,7 +690,7 @@ class PumpCommHandler(
             centralChallengeResponse: AbstractCentralChallengeResponse?
         ) {
             pairingCodeCentralChallenge = centralChallengeResponse
-            DiagMonitor.onAwaitUser("waiting_pairing_code") // DIAG-TEMP
+            // DiagMonitor.onAwaitUser("waiting_pairing_code") // DIAG-TEMP
             val hasSavedPairingCode = !PumpState.getPairingCode(context).isNullOrBlank()
             if (!hasSavedPairingCode) {
                 val challengeBytes = if (centralChallengeResponse != null) {
@@ -736,7 +737,7 @@ class PumpCommHandler(
             )
 
             if (escalate) {
-                DiagMonitor.onAwaitUser("invalid_pairing_code") // DIAG-TEMP
+                // DiagMonitor.onAwaitUser("invalid_pairing_code") // DIAG-TEMP
                 callbacks.sendWearCommMessage(MessagePaths.FROM_PUMP_INVALID_PAIRING_CODE, "".toByteArray())
             } else {
                 // 不打断服务：让库按自己的退避节奏再连一次；UI 继续显示「重连中」。
@@ -787,12 +788,12 @@ class PumpCommHandler(
                 MessagePaths.FROM_PUMP_PUMP_DISCOVERED,
                 "${peripheral?.name.orEmpty()};;${readyState.name}".toByteArray()
             )
-            DiagMonitor.onConnectStart("discovered:${readyState.name}") // DIAG-TEMP
+            // DiagMonitor.onConnectStart("discovered:${readyState.name}") // DIAG-TEMP
             return super.onPumpDiscovered(peripheral, scanResult, readyState)
         }
 
         override fun onInitialPumpConnection(peripheral: BluetoothPeripheral?) {
-            DiagMonitor.onConnectStart("initial") // DIAG-TEMP
+            // DiagMonitor.onConnectStart("initial") // DIAG-TEMP
             lastPeripheral = peripheral
             val wait = (500..1000).random()
             Timber.i("Waiting to pair onInitialPumpConnection to avoid race condition with tconnect app for ${wait}ms")
@@ -873,7 +874,7 @@ class PumpCommHandler(
         }
 
         override fun onPumpConnected(peripheral: BluetoothPeripheral?) {
-            DiagMonitor.onConnected("onPumpConnected") // DIAG-TEMP
+            // DiagMonitor.onConnected("onPumpConnected") // DIAG-TEMP
             stopReconnectWatchdog()
             // 链路已通，清掉断联起点，UI 的分层提示回到正常态。
             BleLinkClock.markUp(callbacks.getApplicationContext())
@@ -917,7 +918,7 @@ class PumpCommHandler(
             peripheral: BluetoothPeripheral?,
             status: HciStatus?
         ): Boolean {
-            DiagMonitor.onDisconnected(status?.name, "callback", "peripheral=${peripheral?.name}") // DIAG-TEMP
+            // DiagMonitor.onDisconnected(status?.name, "callback", "peripheral=${peripheral?.name}") // DIAG-TEMP
             Timber.i("service onPumpDisconnected: isConnected=false status=$status") // DIAG-TEMP
             // 库侧只会在断开时排一次 immediateConnect，之后靠 autoConnect 空等；
             // 泵不广播时可能几分钟都不再尝试，这里接管为周期性补连。
@@ -978,7 +979,7 @@ class PumpCommHandler(
             val hint2m = object : Runnable {
                 override fun run() {
                     if (isConnected) return
-                    DiagMonitor.onServiceEvent("reconnect_hint", "stage=2m downMs=${downMs()}")
+                    // DiagMonitor.onServiceEvent("reconnect_hint", "stage=2m downMs=${downMs()}")
                     Timber.i("reconnect: 2m without link, still within library autoConnect window")
                 }
             }
@@ -988,7 +989,7 @@ class PumpCommHandler(
                         stopReconnectWatchdog()
                         return
                     }
-                    DiagMonitor.onServiceEvent("reconnect_hint", "stage=15m downMs=${downMs()} rearm=true")
+                    // DiagMonitor.onServiceEvent("reconnect_hint", "stage=15m downMs=${downMs()} rearm=true")
                     Timber.i("reconnect: 15m without link, autoConnect window exhausted; re-arming discovery once")
                     // blessed 2.4 的 BluetoothPeripheral.connect() 是包内可见，App 拿不到；
                     // 复用库的公开入口：startScan 会在 1s 后重跑 immediateConnectToPeripheral
@@ -1003,7 +1004,7 @@ class PumpCommHandler(
                         stopReconnectWatchdog()
                         return
                     }
-                    DiagMonitor.onServiceEvent("reconnect_hint", "stage=30m downMs=${downMs()} giveUp=true")
+                    // DiagMonitor.onServiceEvent("reconnect_hint", "stage=30m downMs=${downMs()} giveUp=true")
                     Timber.i("reconnect: 30m without link, stop auto-retry and wait for user action")
                     stopReconnectWatchdog()
                 }
@@ -1018,7 +1019,7 @@ class PumpCommHandler(
         fun restartReconnectFromUser() {
             if (isConnected) return
             Timber.i("reconnect: restart requested by user")
-            DiagMonitor.onServiceEvent("reconnect_restart", "by=user")
+            // DiagMonitor.onServiceEvent("reconnect_restart", "by=user")
             // 用户主动重启这一轮重连，UI 的计时也从此刻重新开始。
             BleLinkClock.restart(callbacks.getApplicationContext())
             startReconnectWatchdog()
@@ -1047,12 +1048,12 @@ class PumpCommHandler(
             val opCode = initiating?.let {
                 runCatching { it.opCode().toInt() }.getOrNull()
             }
-            DiagMonitor.onCriticalError(
-                reason = reason?.name ?: "null",
-                uuid = uuidName,
-                opCode = opCode,
-                detail = reason?.extra,
-            ) // DIAG-TEMP
+            // DiagMonitor.onCriticalError(
+            //     reason = reason?.name ?: "null",
+            //     uuid = uuidName,
+            //     opCode = opCode,
+            //     detail = reason?.extra,
+            // ) // DIAG-TEMP
             val source = reason?.initiatingMessage?.let {
                 if (callbacks.pumpCommState.consumeDebugPromptResponse(it.characteristic, it.responseOpCode)) {
                     com.jwoglom.controlx2.shared.util.SendType.DEBUG_PROMPT
@@ -1406,9 +1407,9 @@ class PumpCommHandler(
                         // 只有同一 uuid 在窗口内连续达到阈值，才判定为链路故障并剪线。
                         val policy = linkPolicy
                         val count = pump.noteWriteFailure(uuidStr, SystemClock.elapsedRealtime(), policy.windowMs)
-                        DiagMonitor.onWriteFailed(uuidStr, "窗口内第 ${count} 次") // DIAG-TEMP
+                        // DiagMonitor.onWriteFailed(uuidStr, "窗口内第 ${count} 次") // DIAG-TEMP
                         if (count >= policy.cutThreshold) {
-                            DiagMonitor.onWriteCut(uuidStr, "连续 ${count} 次") // DIAG-TEMP
+                            // DiagMonitor.onWriteCut(uuidStr, "连续 ${count} 次") // DIAG-TEMP
                             Timber.w("writeCharacteristicFailedCallback: $uuidStr failed ${count}x in ${policy.windowMs}ms, cutting link")
                             pump.lastPeripheral?.cancelConnection();
                             pump.lastPeripheral?.let { pump.onPumpDisconnected(it, null) }

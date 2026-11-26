@@ -34,7 +34,8 @@ import androidx.compose.ui.unit.sp
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.R
 import com.jwoglom.controlx2.presentation.components.HeaderLine
-import com.jwoglom.controlx2.shared.diag.DiagMonitor
+// DIAG-TEMP 已移除：临时断连监控包已删除。
+// import com.jwoglom.controlx2.shared.diag.DiagMonitor
 import com.pumppan.controlx2.PumppanPrefs
 import com.pumppan.controlx2.PumppanPumpModelRow
 import com.pumppan.controlx2.ui.ActionRow
@@ -62,9 +63,8 @@ fun DangerousCommands(
     var unsafeRawCommands by remember {
         mutableStateOf(Prefs(context).unsafeRawCommandsEnabled())
     }
-    var diagEnabled by remember {
-        mutableStateOf(DiagMonitor.snapshot().enabled)
-    }
+    // DIAG-TEMP 已移除：临时断连监控包已删除。
+    // var diagEnabled by remember { mutableStateOf(DiagMonitor.snapshot().enabled) }
 
     LazyColumn(
         contentPadding = innerPadding,
@@ -104,6 +104,7 @@ fun DangerousCommands(
             }
 
             // ---- 断连监控（需要才开）：与上一条同样式，左侧图标表示开关状态 ----
+            /*
             item {
                 ActionRow(
                     title = context.getString(R.string.settings_diag_monitor_title),
@@ -138,6 +139,7 @@ fun DangerousCommands(
                 }
                 Divider()
             }
+            */
 
             // 定时大剂量「不确认即输注」（2026-11-12 用户口径）：只在本组暴露，持久化；
             // 打开时弹一次二次确认，之后不做定期复验（高手高频使用，新手不会碰）。

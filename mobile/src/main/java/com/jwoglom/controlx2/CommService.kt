@@ -233,7 +233,8 @@ class CommService : Service(), CommServiceCallbacks {
             shouldLog = ShouldLogToFile(this),
             writeCharacteristicFailedCallback = handleWriteCharacteristicFailedCallback)
         Timber.i("service onCreate")
-        com.jwoglom.controlx2.shared.diag.DiagMonitor.onServiceEvent("SERVICE_CREATE") // DIAG-TEMP
+        // DIAG-TEMP 已移除：临时断连监控包已删除。
+        // com.jwoglom.controlx2.shared.diag.DiagMonitor.onServiceEvent("SERVICE_CREATE")
 
         registerAppReloadShutdownHook(appReloadShutdownHook)
 
@@ -742,7 +743,7 @@ class CommService : Service(), CommServiceCallbacks {
         }
 
         started = true
-        com.jwoglom.controlx2.shared.diag.DiagMonitor.onServiceEvent("SERVICE_START") // DIAG-TEMP
+        // com.jwoglom.controlx2.shared.diag.DiagMonitor.onServiceEvent("SERVICE_START")
         Toast.makeText(this, this.getString(R.string.comm_ctrl_x2_service_starting), Toast.LENGTH_SHORT).show()
 
         updateNotification("Initializing...")
@@ -777,7 +778,7 @@ class CommService : Service(), CommServiceCallbacks {
             } else {
                 startForeground(id, notification)
             }
-            com.jwoglom.controlx2.shared.diag.DiagMonitor.onFgs(true) // DIAG-TEMP
+            // com.jwoglom.controlx2.shared.diag.DiagMonitor.onFgs(true)
             true
         } catch (e: SecurityException) {
             Timber.e(e, "Unable to start foreground service: missing connectedDevice permissions")
@@ -803,8 +804,8 @@ class CommService : Service(), CommServiceCallbacks {
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         Timber.w("CommService onTaskRemoved")
-        com.jwoglom.controlx2.shared.diag.DiagMonitor.onServiceEvent("ON_TASK_REMOVED") // DIAG-TEMP
-        com.jwoglom.controlx2.shared.diag.DiagMonitor.onAppExit("onTaskRemoved") // DIAG-TEMP
+        // com.jwoglom.controlx2.shared.diag.DiagMonitor.onServiceEvent("ON_TASK_REMOVED")
+        // com.jwoglom.controlx2.shared.diag.DiagMonitor.onAppExit("onTaskRemoved")
         triggerAppReload(applicationContext)
         Toast.makeText(this, this.getString(R.string.comm_ctrl_x2_service_removed), Toast.LENGTH_SHORT).show()
         stopSelf()
@@ -1048,7 +1049,7 @@ class CommService : Service(), CommServiceCallbacks {
     override fun onDestroy() {
         super.onDestroy()
         if (BolusServiceNotice.onChange != null) BolusServiceNotice.onChange = null
-        com.jwoglom.controlx2.shared.diag.DiagMonitor.onServiceEvent("SERVICE_DESTROY") // DIAG-TEMP
+        // com.jwoglom.controlx2.shared.diag.DiagMonitor.onServiceEvent("SERVICE_DESTROY")
         unregisterAppReloadShutdownHook(appReloadShutdownHook)
         stopQueryObservation()
         pumpCommHandler?.stopHistoryLogSyncWorker()

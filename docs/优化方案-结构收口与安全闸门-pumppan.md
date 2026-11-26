@@ -84,7 +84,7 @@
 **修法**（都不加闸）：
 
 1. **覆盖生命周期 = (b)（2026-11-21 已拍板）**：保留持久，但补「覆盖中」显式提示 + 诊断页一键清除。落在 `PumppanPumpModel` / `PumppanPrefs`，判据见 W1.2。
-2. **绕过面其实已经收得不错，缺的是「核对覆盖面 + 成文」**：`DangerousCommands` 页已集中 4 个高风险开关——泵型号覆盖（`PumppanPumpModelRow`）、`unsafe-raw-commands`、断连监控（`DiagMonitor`）、定时大剂量「不确认即输注」（`scheduledAutoSend`）。要补的不是从零建清单，而是核对：Debug 页 32 处直发里哪些算越权、HTTP 的 5 个写端点是否都过同一道门。
+2. **绕过面其实已经收得不错，缺的是「核对覆盖面 + 成文」**：`DangerousCommands` 页已集中 4 个高风险开关——泵型号覆盖（`PumppanPumpModelRow`）、`unsafe-raw-commands`、断连监控（`DiagMonitor`）、定时大剂量「不确认即输注」（`scheduledAutoSend`）。要补的不是从零建清单，而是核对：Debug 页 32 处直发里哪些算越权、HTTP 的 5 个写端点是否都过同一道门。（2026-11-26 补注：断连监控 `DIAG-TEMP` 已整体下线，本页现为 3 个开关；本节其余判断保持原文。）
    - **已确认的事实**：`unsafeRawCommandsEnabled()` 只在 `HttpDebugApiService::unsafeEndpointsBlocked()` 里被读，而该门只被 **2** 个端点调用——`POST /api/pump/raw-command`、`POST /api/pump/bolus-probe`（默认关、返回 403）。**Debug 页自身的直发不受它约束**，这是刻意的（Debug 页就是测试面），但必须写进清单。
    - **一处此前的定性已推翻**：5 个 POST 写端点里，`POST /api/pump/debug-write-bt-characteristic`（原以为直接写任意 BLE characteristic）函数体只有 `// todo`，随后 `return newFixedLengthResponse("")`，**没有实际副作用**，不能记作“刻意放开”。它只剩路由注册 + API 开关（默认关）+ Basic 认证。清单应标 `空实现`，安全收口时删路由或实现后接门。`/api/pump/messages`、`/api/comm/messages` 则是真的只有 Basic 认证、未接 `unsafeEndpointsBlocked()`，标 `待接`。
 3. 修 `model!!`（安全解构 + 型号未知时跳过写 pref）。
@@ -103,7 +103,7 @@
 4. **退路必须显式**。你那句「有人非要跳过密码，那一定是有理由」应落成：跳过路径存在，但留一条 `DiagMonitor` 事件（时间 + 来源），不要做成「绝对绕不过」——绝对绕不过的结果是，真需要时只能改代码重装。
 5. **忘记口令不再是问题**（这是明文的额外好处）：源码里就是唯一事实源，页面只需一句「口令见 `<文件>` 的常量」。不必用「清 App 数据」这种连配对一起丢的狠办法，也不必留隐藏重置入口（那本身就是绕过面）。
 
-**判据**：未认证进入该页时 4 个开关全部**不可改**（不是只隐藏）；跳过能在 `/api/diag/live` 查到留痕；口令常量在全仓只有一处定义（说明它真是单一事实源）。不做输错次数延迟——威胁模型里没有暴力猜这一项。
+**判据**：未认证进入该页时 4 个开关全部**不可改**（不是只隐藏）；跳过能在 `/api/diag/live` 查到留痕；口令常量在全仓只有一处定义（说明它真是单一事实源）。不做输错次数延迟——威胁模型里没有暴力猜这一项。（2026-11-26 补注：`/api/diag/*` 已随 `DIAG-TEMP` 下线，留痕判据暂不可用；恢复诊断包后再启用。）
 
 ### G2 消息路由两份，9 条 path 同名出现（`confirmed`，结构）
 

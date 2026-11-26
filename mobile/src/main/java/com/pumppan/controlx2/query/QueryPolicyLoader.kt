@@ -527,7 +527,8 @@ object QueryPolicyLoader {
 
     val DEFAULT_TOPICS: Map<String, TopicPolicy> = linkedMapOf(
        "NOTIFICATIONS" to topic(60_000, 15_000, "P1_STATE", true),
-        "ACTIONS" to topic(60_000, 15_000, "P1_STATE", true),
+        // 2026-11-26 停用：ACTIONS / HOME_MIRROR / STATUS_BATCH 没有 forDomain 分支，
+        // 上游也一直没有对应应答；先不登记，需要时从 git 历史取回。
         "CARTRIDGE" to topic(60_000, 15_000, "P1_STATE", true),
         "PROFILE" to topic(60_000, 15_000, "P1_STATE", true),
         "CONTROL_IQ_SETTINGS" to topic(60_000, 15_000, "P1_STATE", true),
@@ -535,8 +536,6 @@ object QueryPolicyLoader {
         "SAFETY_LIMITS" to topic(900_000, 15_000, "P1_STATE", false),
         "PUMP_GLOBALS" to topic(60_000, 15_000, "P1_STATE", true),
         "CGM" to topic(300_000, 15_000, "P1_STATE", false, null, 300_000, "P0_FLOOR"),
-        "HOME_MIRROR" to topic(60_000, 15_000, "P2_DECORATIVE", true),
-        "STATUS_BATCH" to topic(300_000, 60_000, "P1_STATE", false),
         "HISTORY" to topic(300_000, 60_000, "P2_DECORATIVE", false),
         "BOLUS_OUTCOME" to topic(1_000, 1_000, "P0_CONFIRM", false, 60_000),
         // schema v2 起改按数据域：首页常驻字段全部带保底，页面批逐步迁走。
@@ -559,7 +558,7 @@ object QueryPolicyLoader {
 
     val DEFAULT_EVENTS: Map<String, EventPolicy> = linkedMapOf(
         "IOB_CHANGE" to EventPolicy(listOf("IOB"), 60_000),
-        "BOLUS_CHANGE" to EventPolicy(listOf("BOLUS_OUTCOME", "ACTIONS"), 5_000),
+        "BOLUS_CHANGE" to EventPolicy(listOf("BOLUS_OUTCOME"), 5_000),
         "CGM_CHANGE" to EventPolicy(listOf("CGM"), 5_000),
         "ALERT_CHANGE" to EventPolicy(listOf("NOTIFICATIONS"), 5_000),
     )

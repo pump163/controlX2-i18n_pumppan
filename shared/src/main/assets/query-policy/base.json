@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "note": "查询策略 · 公共默认层（base）。加载顺序：base → <platform>/<model> 覆盖层（mobile|wear × slimx2|mobi），只覆盖写出来的键，缺层或层内坏掉就回落这一层，最后仍有代码内兜底。本层只保留有运行期消费者的频率 / 保底 / 阈值 / 状态门控 / 事件冷却 / 重连序列 / 自适应退避；能力判定不在本文件（见 pump-capabilities.json）。v2 起主题单位是数据域，页面只订阅；首页最小显示状态里的常驻字段（电池/储药、IOB、血糖、基础率、上次大剂量、CIQ）全部带保底，其余页面批逐步迁走。平台/型号差异只放在覆盖层，本文件不要再加运行期叠层。",
+  "note": "查询策略 · 公共默认层（base）。加载顺序：base → <platform>/<model> 覆盖层（mobile|wear × slimx2|mobi），只覆盖写出来的键，缺层或层内坏掉就回落这一层，最后仍有代码内兜底。本层只保留有运行期消费者的频率 / 保底 / 阈值 / 状态门控 / 事件冷却 / 重连序列 / 自适应退避；能力判定不在本文件（见 pump-capabilities.json）。v2 起主题单位是数据域，页面只订阅；首页最小显示状态里的常驻字段（电池/储药、IOB、血糖、基础率、上次大剂量、CIQ）全部带保底，其余页面批逐步迁走。平台/型号差异只放在覆盖层，本文件不要再加运行期叠层。2026-11-26 停用 ACTIONS / HOME_MIRROR / STATUS_BATCH：没有 forDomain 分支、上游无应答，先不登记；原值见 git 历史。",
   "default": {
     "topics": {
       "PUMP_VITALS":     { "intervalMs": 60000, "floorIntervalMs": 60000, "floorPriority": "P0_FLOOR", "minIntervalMs": 15000, "priority": "P0_FLOOR", "onlyWhenVisible": false },
@@ -12,7 +12,6 @@
       "CGM_STATUS":          { "intervalMs": 60000, "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": true },
       "CONTROL_IQ_SETTINGS": { "intervalMs": 60000, "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": true },
       "NOTIFICATIONS":   { "intervalMs": 60000, "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": true },
-      "ACTIONS":         { "intervalMs": 60000, "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": true },
       "CARTRIDGE":       { "intervalMs": 60000, "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": true },
       "PROFILE":         { "intervalMs": 60000, "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": true },
       "CONTROL_IQ":      { "intervalMs": 300000, "floorIntervalMs": 300000, "floorPriority": "P0_FLOOR", "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": false },
@@ -20,8 +19,6 @@
       "PUMP_GLOBALS":    { "intervalMs": 60000, "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": true },
       "PUMP_STATE":      { "intervalMs": 60000, "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": true },
       "CGM":             { "intervalMs": 300000, "floorIntervalMs": 300000, "floorPriority": "P0_FLOOR", "minIntervalMs": 15000, "priority": "P1_STATE", "onlyWhenVisible": false },
-      "HOME_MIRROR":     { "intervalMs": 60000, "minIntervalMs": 15000, "priority": "P2_DECORATIVE", "onlyWhenVisible": true },
-      "STATUS_BATCH":    { "intervalMs": 300000, "minIntervalMs": 60000, "priority": "P1_STATE", "onlyWhenVisible": false },
       "HISTORY":         { "intervalMs": 300000, "minIntervalMs": 60000, "priority": "P2_DECORATIVE", "onlyWhenVisible": false },
       "BOLUS_OUTCOME":   { "intervalMs": 1000, "minIntervalMs": 1000, "priority": "P0_CONFIRM", "onlyWhenVisible": false, "maxWindowMs": 60000 },
       "BOLUS_STATUS":    { "intervalMs": 60000, "floorIntervalMs": 60000, "floorPriority": "P0_FLOOR", "minIntervalMs": 15000, "priority": "P0_FLOOR", "onlyWhenVisible": false }
@@ -40,7 +37,7 @@
     },
     "events": {
       "IOB_CHANGE":    { "topics": ["IOB"], "cooldownMs": 60000 },
-      "BOLUS_CHANGE":  { "topics": ["BOLUS_OUTCOME", "ACTIONS"], "cooldownMs": 5000 },
+      "BOLUS_CHANGE":  { "topics": ["BOLUS_OUTCOME"], "cooldownMs": 5000 },
       "CGM_CHANGE":    { "topics": ["CGM"], "cooldownMs": 5000 },
       "ALERT_CHANGE":  { "topics": ["NOTIFICATIONS"], "cooldownMs": 5000 }
     },

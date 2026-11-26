@@ -22,7 +22,7 @@ pumppan 已经不是“上游 + 几个独立功能”，而是**以上游 UI 为
 | 1 上游壳 | `mobile` / `wear` 的 `com.jwoglom.controlx2.presentation`、i18n 资源、`MainActivity` | 页面、导航、Compose 组件、多语言 | 上游为主，逐页改造 |
 | 2 契约面 | `shared`：`MessagePaths`、`CommServiceCodes`、序列化器、`PumpCommandPort`；`pumpcomm`：`CommServiceCallbacks` | 设备间消息、进程间命令、发送闸门、回调边界 | **我们** |
 | 3 协议链路 | `pumpcomm`：`PumpSession`、`PumpCommHandler`、`PumpCommState`、`BleLinkPolicy`、`BleLinkClock`、`CommandRateLimiter`、`PumpCriticalErrorClassifier`、`PumpHistoryLogFetcher` | 连接/认证/重连、命令节流、错误分类、历史日志 | **我们**（包在库外） |
-| 4 产品域 | `mobile` 的 `com.pumppan.controlx2`：`query`、`bolus`、`ledger`、`diag`、`scheduled`、`ui` | 查询调度、大剂量 V2、流水账、诊断、定时大剂量 | **我们** |
+| 4 产品域 | `mobile` 的 `com.pumppan.controlx2`：`query`、`bolus`、`ledger`、`scheduled`、`ui` | 查询调度、大剂量 V2、流水账、定时大剂量 | **我们** |
 
 依赖方向应当是 4 → 2 → 3，且 4 不得 import 3 的内部类。现状有越界：`com.pumppan.bolus.*` 直接使用 `pumpcomm` 的 `PumpCommHandler` 暴露对象与消息路径字符串；`pumpcomm` 反过来 import `shared` 的 `PumpCommandPort`（这一条是允许的，port 属契约面）。
 
@@ -149,7 +149,7 @@ object CapabilityTable {
 1. **UI 直连路径字符串**：mobile 内 `MessagePaths` 引用 132 处，页面拿 `(String, ByteArray) -> Unit` 直接拼路径，改一个路径要全仓搜。
 2. **能力判断散落**：18 处 `canControlPump`，新增页面会再长一处。
 3. **冷启动即断链**：没有 `onDisconnected` 回调时后台看门狗不起表（UI 三档仍可用，因为 `BleLinkClock` 持久化兜底），但 15/30 分钟的后台补挂与停手不会发生。
-4. **库结构性缺陷**：单次重连、退避无上限、autoConnect 空等——我们在 App 层用四件套（policy / clock / watchdog / diag）包住它，成本会继续增长。
+4. **库结构性缺陷**：单次重连、退避无上限、autoConnect 空等——我们在 App 层用 policy / clock / watchdog 包住它，成本会继续增长（临时 diag 探针已于 2026-11-26 下线，需要时从 git 历史恢复）。
 5. **无 BLE 仪器化测试**：383 条 JVM 单测全绿，但重连时序只有压缩阈值的真机验收，没有可重复的自动化。
 
 ---

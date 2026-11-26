@@ -8,7 +8,8 @@ import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
 import com.jwoglom.controlx2.db.historylog.HistoryLogTypeStats
 import com.jwoglom.controlx2.shared.MessagePaths
 import com.jwoglom.controlx2.shared.PumpMessageSerializer
-import com.jwoglom.controlx2.shared.diag.DiagMonitor // DIAG-TEMP
+// DIAG-TEMP 已移除：临时断连监控包已删除。
+// import com.jwoglom.controlx2.shared.diag.DiagMonitor
 import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.controlx2.util.AppVersionInfo
 import com.pumppan.controlx2.query.PumpQueryService
@@ -344,16 +345,13 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
                 // S4 窗口验证：不用真打一笔大剂量，也能核对 1s 窗口的节拍与去重。
                 // GET /api/query/window?action=open|close|status&domain=BOLUS_OUTCOME&ms=60000
                 method == Method.GET && uri == "/api/query/window" -> handleQueryWindow(session)
-                // DIAG-TEMP BEGIN：临时断连监控取回端点
-                method == Method.GET && uri == "/api/diag/state" -> handleDiagState()
-                method == Method.GET && uri == "/api/diag/files" -> handleDiagFiles()
-                method == Method.GET && uri == "/api/diag/incident/latest" -> handleDiagIncident(session, uri)
-                method == Method.GET && uri.startsWith("/api/diag/incident/") -> handleDiagIncident(session, uri)
-                method == Method.GET && uri == "/api/diag/live" -> handleDiagLive(session)
-                // 人工打点：把「把泵带到隔壁 / 手机留在桌上」这类动作写进 live 日志，
-                // 用于把断连时刻与距离变化对齐（RF 路径假设的可证伪实验靠它）。
-                method == Method.GET && uri == "/api/diag/mark" -> handleDiagMark(session)
-                // DIAG-TEMP END
+                // DIAG-TEMP 已移除：临时断连监控端点已下线。
+                // method == Method.GET && uri == "/api/diag/state" -> handleDiagState()
+                // method == Method.GET && uri == "/api/diag/files" -> handleDiagFiles()
+                // method == Method.GET && uri == "/api/diag/incident/latest" -> handleDiagIncident(session, uri)
+                // method == Method.GET && uri.startsWith("/api/diag/incident/") -> handleDiagIncident(session, uri)
+                // method == Method.GET && uri == "/api/diag/live" -> handleDiagLive(session)
+                // method == Method.GET && uri == "/api/diag/mark" -> handleDiagMark(session)
                 else -> newFixedLengthResponse(
                     Response.Status.NOT_FOUND,
                     MIME_PLAINTEXT,
@@ -1346,7 +1344,8 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
             }
         }
 
-        // DIAG-TEMP BEGIN：临时断连监控取回
+        // DIAG-TEMP 已移除：临时断连监控包已删除，以下处理器注释保留，便于按需恢复。
+        /*
         private fun handleDiagState(): Response {
             return newFixedLengthResponse(
                 Response.Status.OK,
@@ -1354,7 +1353,9 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
                 DiagMonitor.snapshotJson()
             )
         }
+        */
 
+        /*
         /**
          * 人工打点：`GET /api/diag/mark?note=把泵带到隔壁`
          *
@@ -1370,6 +1371,7 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
             json.put("wall", System.currentTimeMillis())
             return newFixedLengthResponse(Response.Status.OK, "application/json", json.toString())
         }
+        */
 
         private fun handleQueryStats(): Response {
             val root = JSONObject()
@@ -1490,6 +1492,7 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
             return newFixedLengthResponse(Response.Status.OK, "application/json", json.toString())
         }
 
+        /*
         private fun handleDiagFiles(): Response {
             val json = JSONObject()
             json.put("dir", DiagMonitor.diagDir().absolutePath)
@@ -1522,7 +1525,7 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
                 ?: return errorResponse("No live.jsonl yet", Response.Status.NOT_FOUND)
             return newFixedLengthResponse(Response.Status.OK, "application/x-ndjson", text)
         }
-
+        */
         // DIAG-TEMP END
     }
 

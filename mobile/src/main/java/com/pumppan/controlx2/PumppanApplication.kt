@@ -6,7 +6,8 @@ import com.jwoglom.controlx2.dataStore
 import com.jwoglom.controlx2.shared.FeatureFlag
 import com.jwoglom.controlx2.shared.MessagePaths
 import com.jwoglom.controlx2.shared.PumpMessageSerializer
-import com.jwoglom.controlx2.shared.diag.DiagMonitor
+// DIAG-TEMP 已移除：临时断连监控包已删除；需要恢复时从 git 历史取回。
+// import com.jwoglom.controlx2.shared.diag.DiagMonitor
 import com.jwoglom.controlx2.shared.messaging.MessageBusSender
 import com.jwoglom.controlx2.shared.notification.NotificationPlatform
 import com.jwoglom.controlx2.shared.notification.NotificationPolicyLoader
@@ -65,7 +66,7 @@ class PumppanApplication : Application() {
         LegacyNotificationChannels.deleteOnStartup(this)
         BolusEvidenceLog.initialize(this)
         FeatureFlag.initState(this)
-        DiagMonitor.initialize(this) // DIAG-TEMP：断连临时监控，用完即删
+        // DiagMonitor.initialize(this) // DIAG-TEMP：断连临时监控，已删除
 
         // 定时大剂量：到点发送的唯一执行器。放在 Application 而不是 Composable，
         // 这样闹钟唤醒进程（Activity 未创建）时也能走同一套 preflight + -94/-98。

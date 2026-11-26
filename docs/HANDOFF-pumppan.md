@@ -1,14 +1,27 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-26 深夜**（欠账收口第一批：死配置、节拍外置、查询域依赖、HTTP 安全门；前一批为冷启动 FGS ANR 修复 + 收尾文案统一）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-26 深夜**（欠账收口第二批：DIAG-TEMP 临时诊断包下线、三个无应答查询 topic 停登记；前一批为死配置、节拍外置、查询域依赖、HTTP 安全门）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
-> 当前代码 HEAD：`728376cf`（查询域命令清单下沉）；前一批 `f7c64800`（死配置清理 + adaptive 外置 + HTTP 安全门），再前 `e564b699`（编译日期版本与验收脚本）。
+> 当前代码 HEAD：以 `git log -1` 为准（上一批 `4bd93bbd` 文档同步、`728376cf` 查询域命令清单下沉；再前 `f7c64800` 死配置清理 + adaptive 外置 + HTTP 安全门、`e564b699` 编译日期版本与验收脚本）。
 > **提交范围（2026-11-12 晚）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。
 > 本文档自包含，可脱离对话记录直接接手。
 >
 > **2026-11-21 交接**：先读下面「2026-11-21 Phase 0」；再读「2026-11-21 双波按腿收尾」；11-13~11-26 的已拍板/已实现/半成品查 `docs/决策台账.md`（v2）。
 
-## 2026-11-26 深夜 欠账收口第一批（最新，先读）
+## 2026-11-26 深夜 欠账收口第二批（最新，先读）
+
+**一句话**：两项“登记了但没人接”的欠账收口——`DIAG-TEMP` 临时诊断包整体下线、三个上游无应答的查询 topic 停登记；保留可恢复材料，不删历史。
+
+- **DIAG-TEMP 下线（DIAG-01）**：
+  - 删除源码包 `mobile/src/main/java/com/pumppan/controlx2/diag/`（`DiagScreen.kt`、`DiagExport.kt`）与 `shared/src/main/java/com/jwoglom/controlx2/shared/diag/`（`DiagMonitor.kt`，约 968 行）。
+  - 接线全部注释保留：`PumppanApplication` 的 `initialize`、`DebugTree.onLogLine`、`CommService` 六处服务/前后台/退出事件、`PumpCommHandler` 的收发/连接/重连/写失败探针（16 处）、`DangerousCommands` 的开关与监控入口、`Landing` 的 `LandingSection.DIAG` 枚举/渲染/父级分支。
+  - HTTP 侧：`/api/diag/*` 六条路由注释下线；`handleDiagState/Mark/Files/Incident/Live` 五个处理器块注释保留；未动同一文件里的 `/api/query/*` 处理器。
+  - 恢复方式：从 git 历史取回两个包，按 `DIAG-TEMP` 注释标记逐处取消注释即可；无数据迁移、无 schema 变更。
+- **三个查询 topic 停登记（QR-10）**：`ACTIONS`、`HOME_MIRROR`、`STATUS_BATCH` 在 `forDomain` 里始终没有分支、上游也没有对应应答，先从 `base.json.topics` 删除，`QueryPolicyLoader.DEFAULT_TOPICS` 同步删除并留注释；`BOLUS_CHANGE` 事件只保留 `BOLUS_OUTCOME`。原频率/优先级值见 git 历史，恢复时按需重登记并先在 `forDomain` 建分支。
+- **验证**：`:mobile:compileReleaseKotlin` 通过；`:mobile:testReleaseUnitTest` 全量通过；`:mobile:assembleRelease :wear:assembleRelease` 通过；APK 已覆盖 `D:\Programming\apk`。
+- **未动/下一批**：`BolusLimits.Default` 仍作为约 25 处默认参数（漏传会静默回落 25U）；12 个页面各有一份 `waitForLoaded()`；`DIAG-TEMP` 相关 `strings.xml` 文案暂留未删。
+
+## 2026-11-26 深夜 欠账收口第一批（先读）
 
 **一句话**：从“加大功能”切到“阶段收尾”，先把留到大局已定的纯逻辑欠账开始还；本批不动大剂量通知、不碰 TIR、不改 CIQ 行为。
 
@@ -16,8 +29,8 @@
 - **节拍外置（QR-09）**：`SettingsQueryBackoff` 的 60s / 900s / 2 次 / 30s 已迁到 `base.json` 的 `default.adaptive`；`QueryPolicyLoader` 负责范围校验，加载失败回落同一组默认值。以后调节拍只改 JSON。
 - **查询域依赖下沉（ARCH-01）**：`QueryDomainRequests` 不再 import `presentation.screens.sections`；首页第二/三档、CGM 页、闭环设置页、档案页的命令清单都回到 query 层。泵版本与 CGM 门控由 `QueryContext` 在调用点注入，`QueryCoordinator` 通过 `contextProvider` 每次取最新值。
 - **HTTP 安全门（SEC-01）**：删除空实现的 `POST /api/pump/debug-write-bt-characteristic`（连同 OpenAPI 条目）；`POST /api/pump/messages`、`POST /api/comm/messages` 补 `unsafeEndpointsBlocked()`。`unsafe-raw-commands` 默认值未改。
-- **验证**：`:mobile:compileReleaseKotlin` 通过；`:mobile:testReleaseUnitTest` 全量通过。两批均已提交并推 Gitee。
-- **未动/下一批**：`BolusLimits.Default` 仍作为约 25 处默认参数（漏传会静默回落 25U）；12 个页面各有一份 `waitForLoaded()`；`ACTIONS/HOME_MIRROR/STATUS_BATCH` 仍未在 `forDomain` 登记；`DIAG-TEMP` 临时诊断包未删。这些留到下一批逐项处理。
+- **验证**：`:mobile:compileReleaseKotlin` 通过；`:mobile:testReleaseUnitTest` 全量通过。已提交并推 Gitee。
+- **未动/下一批**：`BolusLimits.Default` 仍作为约 25 处默认参数（漏传会静默回落 25U）；12 个页面各有一份 `waitForLoaded()`。`ACTIONS/HOME_MIRROR/STATUS_BATCH` 与 `DIAG-TEMP` 已在第二批处理。
 
 **一句话**：本阶段不再新增大功能；只收口已有能力、排 bug、润文案。大剂量通知保持最小实现（#31 后置），TIR 方向已放弃（#42/#54 关闭）；CIQ 不改行为，只确认和查询器不打架。
 
