@@ -52,12 +52,10 @@ import com.jwoglom.controlx2.db.historylog.HistoryLogViewModel
 import com.jwoglom.controlx2.presentation.components.HeaderLine
 import com.jwoglom.controlx2.presentation.components.input.GlucoseUnitToggle
 import com.jwoglom.controlx2.shared.MessagePaths
-import com.jwoglom.controlx2.shared.capability.Capability
 import com.jwoglom.controlx2.shared.enums.CGMSessionState
 import com.jwoglom.controlx2.shared.enums.GlucoseUnit
 import com.jwoglom.controlx2.shared.util.GlucoseConverter
 import com.jwoglom.controlx2.shared.util.SendType
-import com.jwoglom.controlx2.shared.util.canControlPump
 import com.jwoglom.controlx2.shared.util.determinePumpModel
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.models.ApiVersion
@@ -129,7 +127,7 @@ fun CGMCalibration(
 
     val model = determinePumpModel(ds.setupDeviceName.value ?: "")
     val config = PumpCapabilities.forModel(model).wizard.cgmCalibration
-    val controlSupported = canControlPump(model, Capability.CGM_MANAGEMENT)
+    val controlSupported = cgmCalibrationControlSupported(model)
     val serviceEnabled = Prefs(context).serviceEnabled()
 
     val resolution = remember(

@@ -1,8 +1,11 @@
 package com.jwoglom.controlx2.presentation.screens.sections
 
+import com.jwoglom.controlx2.shared.capability.Capability
 import com.jwoglom.controlx2.shared.enums.CGMSessionState
 import com.jwoglom.controlx2.shared.enums.GlucoseUnit
 import com.jwoglom.controlx2.shared.util.GlucoseConverter
+import com.jwoglom.controlx2.shared.util.canControlPump
+import com.jwoglom.pumpx2.pump.messages.models.KnownDeviceModel
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CgmStatusV2Response
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.DailyStatusHistoryLog
 import com.pumppan.controlx2.bolus.state.CgmCalibrationConfig
@@ -96,6 +99,17 @@ private fun DailyStatusHistoryLog.SensorType.toCalibrationSensor(): CgmCalibrati
         DailyStatusHistoryLog.SensorType.CGM_TYPE_LIBRE3 -> CgmCalibrationSensor.LIBRE3
         DailyStatusHistoryLog.SensorType.CGM_TYPE_NONE -> CgmCalibrationSensor.NONE
     }
+
+/**
+ * CGM 校准的控制闸门。
+ *
+ * 2026-11-26 用户拍板：X2 先开放校准，等下次活跃 CGM 会话真机实测。
+ * 实测成功就保持开放；失败则直接把 X2 分支删掉、写死“不支持”，不做运行时开关。
+ * 其余控制项仍受 `canControlPump` 的 X2 只读总闸约束，这里只放开校准这一条路径。
+ */
+fun cgmCalibrationControlSupported(model: KnownDeviceModel?): Boolean =
+    model == KnownDeviceModel.TSLIM_X2 ||
+        canControlPump(model, Capability.CGM_MANAGEMENT)
 
 enum class CgmCalibrationIssue {
     SERVICE_DISABLED,

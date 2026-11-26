@@ -3,6 +3,7 @@ package com.jwoglom.controlx2.presentation.screens.sections
 import com.jwoglom.controlx2.shared.enums.CGMSessionState
 import com.jwoglom.controlx2.shared.enums.GlucoseUnit
 import com.jwoglom.controlx2.shared.util.GlucoseConverter
+import com.jwoglom.pumpx2.pump.messages.models.KnownDeviceModel
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CgmStatusV2Response
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.DailyStatusHistoryLog
 import com.pumppan.controlx2.bolus.state.WizardConfig
@@ -201,7 +202,7 @@ class CGMCalibrationRulesTest {
     }
 
     @Test
-    fun `x2 control gate blocks remote calibration`() {
+    fun `control unsupported blocks remote calibration`() {
         val issues = cgmCalibrationIssues(
             sessionState = CGMSessionState.ACTIVE,
             sensor = CgmCalibrationSensor.DEXCOM_G6,
@@ -220,5 +221,20 @@ class CGMCalibrationRulesTest {
 
         assertFalse(issues.isEmpty())
         assertEquals(listOf(CgmCalibrationIssue.CONTROL_UNSUPPORTED), issues)
+    }
+
+    @Test
+    fun `x2 opens calibration for the pending real-device trial`() {
+        assertTrue(cgmCalibrationControlSupported(KnownDeviceModel.TSLIM_X2))
+    }
+
+    @Test
+    fun `mobi keeps calibration enabled`() {
+        assertTrue(cgmCalibrationControlSupported(KnownDeviceModel.MOBI))
+    }
+
+    @Test
+    fun `unknown pump blocks calibration`() {
+        assertFalse(cgmCalibrationControlSupported(null))
     }
 }
