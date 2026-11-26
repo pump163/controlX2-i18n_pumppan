@@ -212,6 +212,16 @@ class CommService : Service(), CommServiceCallbacks {
 
     override fun onCreate() {
         super.onCreate()
+
+        // startForegroundService() 的 5 秒计时从服务创建开始。安装后首次冷启动
+        // 会同时触发 CommService/PumpCommHandler 的类加载，如果先做 Timber、
+        // 消息总线、HTTP 调试服务和泵处理器初始化，容易在 startForeground()
+        // 之前超时，被系统按 ANR 杀死。先用最小通知进入前台，再继续初始化。
+        startForegroundWrapped(
+            NotificationRegistry.SERVICE_NOTIFICATION_ID,
+            createStartupNotification()
+        )
+
         // 大剂量会话的「输注中 / 已完成」副标题由进程内桥驱动常驻通知重建。
         BolusServiceNotice.onChange = { updateNotification(null) }
 
@@ -246,9 +256,11 @@ class CommService : Service(), CommServiceCallbacks {
 
         if (!Prefs(applicationContext).tosAccepted()) {
             Timber.w("commService is short-circuiting because first TOS not accepted")
+            stopSelf()
             return
         } else if (!Prefs(applicationContext).serviceEnabled()) {
             Timber.w("commService is short-circuiting because service not enabled")
+            stopSelf()
             return
         }
 
@@ -569,7 +581,7 @@ class CommService : Service(), CommServiceCallbacks {
                     sendWearCommMessage(MessagePaths.TO_CLIENT_BLOCKED_BOLUS_SIGNATURE,
                         "CommService".toByteArray()
                     )
-                    NotificationCompat.Builder(this)
+                    NotificationCompat.Builder(this, NotificationRegistry.SERVICE_CHANNEL_ID)
                         .setContentTitle(this.getString(R.string.comm_bolus_blocked))
                         .setContentText(this.getString(R.string.comm_bolus_mess_blocked_invalid))
                         .build()
@@ -1044,7 +1056,33 @@ class CommService : Service(), CommServiceCallbacks {
         Toast.makeText(this, this.getString(R.string.comm_ctrl_x2_service_destroyed), Toast.LENGTH_SHORT).show()
     }
 
-    private fun createNotification(): Notification {
+    /**
+     * 进入前台用的最小通知：只依赖字符串、图标和通知通道，不读泵型号、
+     * 不解析能力 JSON、不挂大剂量/临时基础率按钮，避免把启动前的工作拖长。
+     */
+    private fun createStartupNotification(): Notification {
+        val notificationChannelId = ensureServiceNotificationChannel()
+        val pendingIntent = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, notificationChannelId)
+            .setContentTitle(getString(R.string.notification_service_title))
+            .setContentText(getString(R.string.comm_ctrl_x2_service_starting))
+            .setContentIntent(pendingIntent)
+            .setSmallIcon(IconCompat.createWithResource(this, R.drawable.pump_notif_1d))
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setOngoing(true)
+            .setGroup(NotificationRegistry.SERVICE_NOTIFICATION_GROUP)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+    }
+
+    private fun ensureServiceNotificationChannel(): String {
         // New channel ID on purpose: Android channel importance cannot be changed
         // after creation. The legacy channel was surfaced as LOW by the system.
         val notificationChannelId = NotificationRegistry.SERVICE_CHANNEL_ID
@@ -1067,6 +1105,11 @@ class CommService : Service(), CommServiceCallbacks {
             enableVibration(false)
         }
         notificationManager.createNotificationChannel(channel)
+        return notificationChannelId
+    }
+
+    private fun createNotification(): Notification {
+        val notificationChannelId = ensureServiceNotificationChannel()
 
         val pendingIntent: PendingIntent =
             Intent(this, MainActivity::class.java).let { notificationIntent ->
