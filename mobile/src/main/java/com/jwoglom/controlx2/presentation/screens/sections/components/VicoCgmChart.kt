@@ -1806,13 +1806,6 @@ fun VicoCgmChart(
 
                             val highY = highAlertThreshold?.let { glucoseY(it) }
                             val lowY = lowAlertThreshold?.let { glucoseY(it) }
-                            if (highY != null && lowY != null && highY < lowY) {
-                                drawRect(
-                                    color = TargetRangeColor.copy(alpha = 0.10f),
-                                    topLeft = androidx.compose.ui.geometry.Offset(0f, highY),
-                                    size = androidx.compose.ui.geometry.Size(size.width, lowY - highY)
-                                )
-                            }
                             val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
                             highY?.let {
                                 drawLine(
