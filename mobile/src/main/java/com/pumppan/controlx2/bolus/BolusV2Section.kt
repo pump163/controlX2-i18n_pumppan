@@ -68,6 +68,7 @@ import com.pumppan.controlx2.bolus.state.PumpCapabilityProfile
 import com.pumppan.controlx2.bolus.state.PumpSafetyLimits
 import com.pumppan.controlx2.bolus.state.presentBolusStatus
 import com.pumppan.controlx2.bolus.wizard.BolusWizardRuntime
+import com.pumppan.controlx2.help.BolusHelpLauncher
 import com.pumppan.controlx2.query.QueryCoordinatorHolder
 import com.pumppan.controlx2.query.QueryDomainRequests
 import kotlinx.coroutines.delay
@@ -293,6 +294,7 @@ private fun BolusTabPage(
     sendMessage: (String, ByteArray) -> Unit,
     sendPumpCommands: (SendType, List<Message>) -> Unit,
 ) {
+    val context = LocalContext.current
     val draft = session.draft
     if (draft != null) {
         BolusFlowScreen(
@@ -338,6 +340,9 @@ private fun BolusTabPage(
         // 段一 · 提醒：一行灰字，任何状态下都在，与当前这一笔无关。
         LastBolusReminder(
             modifier = Modifier.padding(bottom = 8.dp),
+            onOpenHelp = {
+                BolusHelpLauncher.open(context, BolusHelpLauncher.SECTION_BOLUS)
+            },
         )
         // 段二 · 状态：标题固定「大剂量」+ 一句状态描述；状态变化只改这一句，不重排整页。
         Text(

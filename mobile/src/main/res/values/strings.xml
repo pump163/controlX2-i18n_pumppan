@@ -701,6 +701,11 @@
     <string name="bolus_v2_done">Done</string>
     <string name="bolus_v2_last_bolus">Last bolus %1$s U at %2$s</string>
     <string name="bolus_v2_last_bolus_unknown_time">Last bolus %1$s U at an unknown time</string>
+    <string name="help_bolus_title">Bolus guide</string>
+    <string name="help_open">Guide</string>
+    <string name="help_exit">Back</string>
+    <string name="help_zoom_out">Decrease text size</string>
+    <string name="help_zoom_in">Increase text size</string>
     <string name="bolus_v2_preset_added">Saved as preset</string>
     <string name="bolus_v2_preset_full">Preset limit reached (12)</string>
     <string name="bolus_v2_preset_add_hint">Enter a valid dose before saving as preset</string>

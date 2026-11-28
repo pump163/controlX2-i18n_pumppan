@@ -49,6 +49,7 @@ import com.pumppan.controlx2.bolus.state.BolusDeliveryState
 import com.pumppan.controlx2.bolus.send.BolusPrepareResult
 import com.pumppan.controlx2.bolus.send.BolusSendPlan
 import com.pumppan.controlx2.bolus.send.BolusSender
+import com.pumppan.controlx2.help.BolusHelpLauncher
 import com.pumppan.controlx2.bolus.state.BolusAdvance
 import com.pumppan.controlx2.bolus.state.BolusError
 import com.pumppan.controlx2.bolus.state.BolusFlowState
@@ -317,6 +318,9 @@ fun BolusFlowScreen(
             // 输入/确认/结局每一屏顶部都保留同一行提醒（确认页是最后一次拦人的位置）。
             LastBolusReminder(
                 modifier = Modifier.padding(bottom = 8.dp),
+                onOpenHelp = {
+                    BolusHelpLauncher.open(context, BolusHelpLauncher.SECTION_BOLUS)
+                },
             )
             Text(
                 text = stringResource(R.string.bolus_v2_step_of, state.step.ordinal + 1, BolusFlowStep.values().size),

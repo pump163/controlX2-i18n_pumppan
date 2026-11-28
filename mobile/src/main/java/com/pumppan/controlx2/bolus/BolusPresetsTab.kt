@@ -37,6 +37,7 @@ import com.pumppan.controlx2.bolus.preset.BolusPresetStore
 import com.pumppan.controlx2.bolus.preset.toggleSelection
 import com.pumppan.controlx2.bolus.state.BolusDoseCheck
 import com.pumppan.controlx2.bolus.state.BolusLimits
+import com.pumppan.controlx2.help.BolusHelpLauncher
 import com.pumppan.controlx2.bolus.state.canStartRemoteExtended
 import kotlinx.coroutines.launch
 
@@ -95,6 +96,9 @@ fun BolusPresetsTab(
             // 与「大剂量」标签一致：页面顶部始终能看到上次大剂量。
             LastBolusReminder(
                 modifier = Modifier.padding(bottom = 8.dp),
+                onOpenHelp = {
+                    BolusHelpLauncher.open(context, BolusHelpLauncher.SECTION_PRESETS)
+                },
             )
             BolusPresetSection(
                 presets = presets,

@@ -67,6 +67,7 @@ import com.jwoglom.controlx2.util.AppVersionInfo
 import com.jwoglom.controlx2.util.rescueResetThisDevice
 import com.jwoglom.controlx2.util.switchDeviceRole
 import com.pumppan.controlx2.PumppanPrefs
+import com.pumppan.controlx2.help.BolusHelpLauncher
 import com.pumppan.controlx2.scheduled.ScheduledBolusChain
 import com.pumppan.controlx2.scheduled.ScheduledBolusRuntime
 import com.pumppan.controlx2.ui.*
@@ -135,7 +136,12 @@ fun Settings(
             }
 
             item {
-                VersionInfo(context)
+                VersionInfo(
+                    context = context,
+                    onOpenHelp = {
+                        BolusHelpLauncher.open(context, BolusHelpLauncher.SECTION_SETTINGS)
+                    },
+                )
                 SettingsDivider()
             }
 
@@ -607,7 +613,8 @@ fun Settings(
                             if (scheduled) R.string.pumppan_toggle_on else R.string.pumppan_toggle_off
                         )
                     },
-                )                // 通知页大剂量流水开关：默认关闭、仅 X2 生效；副标题写明「重启后清空」。
+                )
+                // 通知页大剂量流水开关：默认关闭、仅 X2 生效；副标题写明「重启后清空」。
                 var ledgerCard by remember { mutableStateOf(PumppanPrefs.ledgerCard(context)) }
                 ActionRow(
                     title = context.getString(R.string.settings_pumppan_ledger),

@@ -79,6 +79,7 @@ import com.pumppan.controlx2.bolus.wizard.WizardPumpParams
 import com.pumppan.controlx2.bolus.wizard.WizardSnapshot
 import com.pumppan.controlx2.bolus.wizard.WizardSnapshots
 import com.pumppan.controlx2.bolus.wizard.WizardUnavailableReason
+import com.pumppan.controlx2.help.BolusHelpLauncher
 import java.time.Instant
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -299,7 +300,12 @@ fun BolusWizardTab(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        LastBolusReminder(modifier = Modifier.padding(bottom = 8.dp))
+        LastBolusReminder(
+            modifier = Modifier.padding(bottom = 8.dp),
+            onOpenHelp = {
+                BolusHelpLauncher.open(context, BolusHelpLauncher.SECTION_WIZARD)
+            },
+        )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
                 text = stringResource(R.string.bolus_v2_wizard_title),

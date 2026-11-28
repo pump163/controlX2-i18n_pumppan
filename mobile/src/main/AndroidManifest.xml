@@ -78,6 +78,13 @@
                 android:value="" />
         </activity>
 
+        <activity
+            android:name="com.pumppan.controlx2.help.BolusHelpActivity"
+            android:exported="false"
+            android:label="@string/help_bolus_title"
+            android:theme="@style/Theme.WearX2"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".CommService"
             android:exported="false"

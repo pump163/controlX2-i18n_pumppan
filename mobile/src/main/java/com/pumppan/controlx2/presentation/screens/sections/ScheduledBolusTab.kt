@@ -79,6 +79,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import com.pumppan.controlx2.bolus.LastBolusReminder
+import com.pumppan.controlx2.help.BolusHelpLauncher
 import com.jwoglom.pumpx2.pump.messages.Message
 
 /**
@@ -459,7 +460,12 @@ fun ScheduledBolusTab(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
         item {
-            LastBolusReminder(modifier = Modifier.padding(top = 8.dp))
+            LastBolusReminder(
+                modifier = Modifier.padding(top = 8.dp),
+                onOpenHelp = {
+                    BolusHelpLauncher.open(context, BolusHelpLauncher.SECTION_SCHEDULED)
+                },
+            )
         }
         item {
             Text(

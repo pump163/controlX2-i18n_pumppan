@@ -697,6 +697,11 @@
     <string name="bolus_v2_done">完成</string>
     <string name="bolus_v2_last_bolus">最后一次 %1$s U 大剂量于 %2$s</string>
     <string name="bolus_v2_last_bolus_unknown_time">最后一次 %1$s U 大剂量，时间未知</string>
+    <string name="help_bolus_title">大剂量说明</string>
+    <string name="help_open">使用说明</string>
+    <string name="help_exit">返回</string>
+    <string name="help_zoom_out">缩小字号</string>
+    <string name="help_zoom_in">放大字号</string>
     <string name="bolus_v2_preset_added">已存为预设</string>
     <string name="bolus_v2_preset_full">预设已满，最多 12 条</string>
     <string name="bolus_v2_preset_add_hint">输入有效后才能存为预设</string>

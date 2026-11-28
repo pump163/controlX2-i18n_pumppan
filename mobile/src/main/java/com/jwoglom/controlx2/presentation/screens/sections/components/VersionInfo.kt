@@ -3,14 +3,17 @@ package com.jwoglom.controlx2.presentation.screens.sections.components
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -26,15 +29,34 @@ import com.jwoglom.controlx2.R
 
 @Composable
 fun VersionInfo(
-    context: Context
+    context: Context,
+    onOpenHelp: (() -> Unit)? = null,
 ) {
     val ver = AppVersionInfo(context)
-    Text(buildAnnotatedString {
-        withStyle(style = SpanStyle(fontWeight = FontWeight.Bold, fontSize = 20.sp)) {
-            append("ControlX2 ")
-            append(ver.version)
+    Row(
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            buildAnnotatedString {
+                withStyle(style = SpanStyle(fontWeight = FontWeight.Bold, fontSize = 20.sp)) {
+                    append("ControlX2 ")
+                    append(ver.version)
+                }
+            },
+            modifier = Modifier.weight(1f),
+        )
+        onOpenHelp?.let { openHelp ->
+            Text(
+                text = stringResource(R.string.help_open),
+                style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .clickable { openHelp() },
+            )
         }
-    }, Modifier.padding(start = 16.dp, top = 16.dp))
+    }
     Text(buildAnnotatedString {
         append(context.getString(R.string.app_with_pump_x2))
         append(ver.pumpX2)
