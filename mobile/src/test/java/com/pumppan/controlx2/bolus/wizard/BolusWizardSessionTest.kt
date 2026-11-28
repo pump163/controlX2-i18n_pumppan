@@ -215,14 +215,19 @@ class BolusWizardSessionTest {
     fun clearedOnlyByExplicitClear() {
         BolusWizardRuntime.update { it.withCarbs("60") }
         BolusWizardRuntime.update { it.withBg("120", config) }
+        BolusWizardRuntime.update { it.withBgUnit(GlucoseUnit.MMOL_L, config) }
+        BolusWizardRuntime.update { it.withUnitLock(true) }
         assertEquals("60", BolusWizardRuntime.state.carbsText)
 
         // 切标签不调用 clear：状态仍在
-        assertEquals("120", BolusWizardRuntime.state.bgText)
+        assertEquals("6.7", BolusWizardRuntime.state.bgText)
 
         BolusWizardRuntime.clear()
         assertEquals("", BolusWizardRuntime.state.carbsText)
         assertEquals("", BolusWizardRuntime.state.bgText)
+        assertEquals(120, BolusWizardRuntime.state.bgMgdl)
+        assertEquals(GlucoseUnit.MMOL_L, BolusWizardRuntime.state.bgUnit)
+        assertTrue(BolusWizardRuntime.state.unitLocked)
         assertEquals(BolusWizardStep.INPUT, BolusWizardRuntime.state.step)
     }
 

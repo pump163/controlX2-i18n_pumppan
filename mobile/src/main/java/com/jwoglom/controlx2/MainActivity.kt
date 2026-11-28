@@ -74,6 +74,7 @@ import com.pumppan.controlx2.bolus.BolusEntryCoordinator
 import com.pumppan.controlx2.bolus.BolusRouter
 import com.pumppan.controlx2.bolus.BolusRuntime
 import com.pumppan.controlx2.ledger.BolusLedger
+import com.pumppan.controlx2.scheduled.ScheduledBolusNotifications
 import com.pumppan.controlx2.scheduled.ScheduledBolusRuntime
 import com.jwoglom.pumpx2.pump.PumpState
 import com.jwoglom.pumpx2.pump.bluetooth.PumpReadyState
@@ -243,6 +244,9 @@ class MainActivity : ComponentActivity() {
         if (intent?.action == ACTION_OPEN_NOTIFICATIONS) {
             landingSectionState.value = LandingSection.NOTIFICATIONS
         }
+        if (intent?.getBooleanExtra(ScheduledBolusNotifications.EXTRA_OPEN_SCHEDULED, false) == true) {
+            landingSectionState.value = LandingSection.SCHEDULED_BOLUS
+        }
         if (startDestination == Screen.Landing.route) {
             sheetLaunchRequestState.value = parseSheetLaunchRequest(intent, "onCreate")
         }
@@ -333,6 +337,10 @@ class MainActivity : ComponentActivity() {
 
         if (intent.action == ACTION_OPEN_NOTIFICATIONS) {
             landingSectionState.value = LandingSection.NOTIFICATIONS
+            return
+        }
+        if (intent.getBooleanExtra(ScheduledBolusNotifications.EXTRA_OPEN_SCHEDULED, false)) {
+            landingSectionState.value = LandingSection.SCHEDULED_BOLUS
             return
         }
 

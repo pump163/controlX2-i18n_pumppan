@@ -1557,6 +1557,13 @@
     <string name="scheduled_notif_sending_text">正在自动发送 %1$s U…</string>
     <string name="scheduled_notif_active_title">定时大剂量 · 第 %1$d 笔已开始</string>
     <string name="scheduled_notif_active_text">已开始输注 %1$s U；完成后继续下一笔。</string>
+    <string name="scheduled_notif_done_title">定时大剂量 · 全部完成</string>
+    <string name="scheduled_notif_done_text">完成于 %1$s</string>
+    <string name="scheduled_notif_aborted_title">定时大剂量 · 已取消</string>
+    <string name="scheduled_notif_aborted_text">原因：%1$s</string>
+    <string name="scheduled_bolus_action_confirm">第一次确认</string>
+    <string name="scheduled_bolus_action_second_confirm">再次确认</string>
+    <string name="scheduled_abort_unknown">未知原因</string>
     <string name="scheduled_bolus_aborted">预约已作废：%1$s</string>
     <string name="scheduled_bolus_abort_foreign">泵上已开始另一笔输注</string>
     <string name="scheduled_bolus_abort_timeout">未在时限内确认</string>
@@ -1682,6 +1689,7 @@
     <string name="scheduled_abort_preflight_failed">执行前检查未通过</string>
     <string name="scheduled_abort_preflight_timeout">等待链路超时，首笔未发出</string>
     <string name="scheduled_abort_interval_short">首笔开始较晚，与下一笔的间隔已不足下限，定时链已取消</string>
+    <string name="scheduled_abort_crosses_midnight">预约链会跨午夜，已取消</string>
     <string name="scheduled_waiting_link">等待链路就绪… 剩余 %1$d 秒</string>
     <string name="scheduled_row_waiting_first">等待链路，首笔未发出</string>
     <string name="notification_service_title">ControlX2 正在运行</string>

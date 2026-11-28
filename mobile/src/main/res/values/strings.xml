@@ -1561,6 +1561,13 @@
     <string name="scheduled_notif_sending_text">Sending %1$s U automatically…</string>
     <string name="scheduled_notif_active_title">Timed bolus · dose %1$d started</string>
     <string name="scheduled_notif_active_text">Delivering %1$s U; the next dose follows when this one completes.</string>
+    <string name="scheduled_notif_done_title">Timed bolus · all doses completed</string>
+    <string name="scheduled_notif_done_text">Completed at %1$s</string>
+    <string name="scheduled_notif_aborted_title">Timed bolus · cancelled</string>
+    <string name="scheduled_notif_aborted_text">Reason: %1$s</string>
+    <string name="scheduled_bolus_action_confirm">Confirm once</string>
+    <string name="scheduled_bolus_action_second_confirm">Confirm again</string>
+    <string name="scheduled_abort_unknown">Unknown reason</string>
     <string name="scheduled_bolus_aborted">Appointment cancelled: %1$s</string>
     <string name="scheduled_bolus_abort_foreign">another bolus started on the pump</string>
     <string name="scheduled_bolus_abort_timeout">not confirmed in time</string>

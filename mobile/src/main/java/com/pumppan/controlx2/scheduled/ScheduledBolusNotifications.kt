@@ -17,20 +17,21 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * 定时大剂量的**单条链级通知**（2026-11-20 简化口径）。
+ * 定时大剂量的**单条链级通知**。
  *
- * - 整条链只用一个固定 ID（[NOTIFICATION_ID]），状态变化时原地改文案，不再为每笔另发通知；
- * - 始终带「取消预约」动作，锁屏也能用；
- * - 点通知只回 App 的定时页，**不把点通知等同于确认**。
- *
- * 先做最小版本：文案随状态切换 + 直接取消；到点发声等后续再补。
+ * - 整条链只用一个固定 ID（[NOTIFICATION_ID]），状态变化时原地改文案；
+ * - 确认态在通知上提供第一次/第二次确认，点通知本身不等于确认；
+ * - 终态保留一条可查看的完成/中止提示，不再立即撤回。
  */
 object ScheduledBolusNotifications {
 
-    // 旧通道 `scheduled_bolus` 实测在部分 ROM 上不展示，改用登记过的定时进度通道。
-    // LOW：不响不震，但保留展开样式和动作按钮。整条链只用这一条独立通知，
-    // 状态变化时原地切换文案与可用动作；当前先做最小实现（文案 + 取消）。
-    const val CHANNEL_ID = NotificationRegistry.SCHEDULED_PROGRESS_CHANNEL_ID
+    private const val REQUEST_OPEN = 0
+    private const val REQUEST_CANCEL = 1
+    private const val REQUEST_CONFIRM = 2
+    private const val REQUEST_SECOND_CONFIRM = 3
+    private const val TERMINAL_TTL_MS = 600_000L
+
+    const val CHANNEL_ID = NotificationRegistry.SCHEDULED_ALERT_CHANNEL_ID
     const val NOTIFICATION_ID = NotificationRegistry.SCHEDULED_CHAIN_NOTIFICATION_ID
 
     /** 旧版每笔到点通知的 ID 基数；保留只用于清理升级前的残留通知。 */
@@ -45,22 +46,24 @@ object ScheduledBolusNotifications {
         val channel = NotificationChannel(
             CHANNEL_ID,
             context.getString(R.string.scheduled_bolus_channel_name),
-            NotificationManager.IMPORTANCE_LOW,
+            NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = context.getString(R.string.scheduled_bolus_channel_name)
             setShowBadge(true)
+            enableVibration(true)
+            enableLights(true)
         }
         manager.createNotificationChannel(channel)
     }
 
-    /**
-     * 按链快照渲染唯一一条通知。
-     *
-     * `IDLE`/终态不渲染：`IDLE` 还没发起，终态由 [cancel] 统一撤掉，避免留下过期文案。
-     */
+    /** 按链快照渲染唯一一条运行通知；`IDLE` 不渲染，终态走 [showTerminal]。 */
     fun showChain(context: Context, snapshot: ScheduledBolusChain.Snapshot) {
-        if (snapshot.state == ScheduledBolusChain.State.IDLE || snapshot.isTerminal) {
+        if (snapshot.state == ScheduledBolusChain.State.IDLE) {
             cancel(context)
+            return
+        }
+        if (snapshot.isTerminal) {
+            showTerminal(context, snapshot, snapshot.abortReason)
             return
         }
 
@@ -108,26 +111,66 @@ object ScheduledBolusNotifications {
             else -> return
         }
 
-        show(context, title, text)
+        showRunning(context, snapshot.state, title, text)
     }
 
-    private fun show(context: Context, title: String, text: String) {
+    /** 终态提示：完成保留「完成于 HH:mm」，中止保留原因；用户手动关闭或超时后清除。 */
+    fun showTerminal(
+        context: Context,
+        snapshot: ScheduledBolusChain.Snapshot,
+        reason: ScheduledBolusChain.AbortReason?,
+    ) {
         ensureChannel(context)
-        val open = PendingIntent.getActivity(
+        val open = openPendingIntent(context)
+        val (title, text) = if (snapshot.state == ScheduledBolusChain.State.DONE) {
+            val finishedAt = snapshot.runs.lastOrNull()
+                ?.let { it.startedAtMillis ?: it.sentAtMillis }
+                ?: System.currentTimeMillis()
+            context.getString(R.string.scheduled_notif_done_title) to
+                context.getString(R.string.scheduled_notif_done_text, clockText(finishedAt))
+        } else {
+            context.getString(R.string.scheduled_notif_aborted_title) to
+                context.getString(R.string.scheduled_notif_aborted_text, abortReasonText(context, reason))
+        }
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.bolus_icon)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setTimeoutAfter(TERMINAL_TTL_MS)
+
+        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build()) }
+    }
+
+    private fun showRunning(
+        context: Context,
+        state: ScheduledBolusChain.State,
+        title: String,
+        text: String,
+    ) {
+        ensureChannel(context)
+        val open = openPendingIntent(context)
+        val cancel = broadcastPendingIntent(
             context,
-            0,
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(EXTRA_OPEN_SCHEDULED, true)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            ScheduledBolusAlarms.ACTION_CANCEL,
+            REQUEST_CANCEL,
         )
-        val cancel = PendingIntent.getBroadcast(
+        val confirm = broadcastPendingIntent(
             context,
-            1,
-            Intent(context, ScheduledBolusReceiver::class.java)
-                .setAction(ScheduledBolusAlarms.ACTION_CANCEL),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            ScheduledBolusAlarms.ACTION_CONFIRM,
+            REQUEST_CONFIRM,
+        )
+        val secondConfirm = broadcastPendingIntent(
+            context,
+            ScheduledBolusAlarms.ACTION_SECOND_CONFIRM,
+            REQUEST_SECOND_CONFIRM,
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -138,13 +181,51 @@ object ScheduledBolusNotifications {
             .setContentIntent(open)
             .setOngoing(true)
             .setAutoCancel(false)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(state !in setOf(
+                ScheduledBolusChain.State.ALERTING,
+                ScheduledBolusChain.State.WARNING,
+            ))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .addAction(0, context.getString(R.string.scheduled_bolus_action_cancel), cancel)
+
+        when (state) {
+            ScheduledBolusChain.State.ALERTING -> builder.addAction(
+                0,
+                context.getString(R.string.scheduled_bolus_action_confirm),
+                confirm,
+            )
+            ScheduledBolusChain.State.WARNING -> builder.addAction(
+                0,
+                context.getString(R.string.scheduled_bolus_action_second_confirm),
+                secondConfirm,
+            )
+            else -> Unit
+        }
+        builder.addAction(0, context.getString(R.string.scheduled_bolus_action_cancel), cancel)
 
         runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build()) }
     }
+
+    private fun openPendingIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+        context,
+        REQUEST_OPEN,
+        Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_SCHEDULED, true)
+        },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun broadcastPendingIntent(
+        context: Context,
+        action: String,
+        requestCode: Int,
+    ): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        requestCode,
+        Intent(context, ScheduledBolusReceiver::class.java).setAction(action),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 
     fun cancel(context: Context) {
         runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
@@ -158,6 +239,27 @@ object ScheduledBolusNotifications {
                     .cancel(LEGACY_DUE_ALERT_ID_BASE + i)
             }
         }
+    }
+
+    private fun abortReasonText(
+        context: Context,
+        reason: ScheduledBolusChain.AbortReason?,
+    ): String = when (reason) {
+        ScheduledBolusChain.AbortReason.USER_CANCELLED -> context.getString(R.string.scheduled_abort_user_cancelled)
+        ScheduledBolusChain.AbortReason.CONFIRM_TIMEOUT -> context.getString(R.string.scheduled_abort_confirm_timeout)
+        ScheduledBolusChain.AbortReason.MISSED -> context.getString(R.string.scheduled_abort_missed)
+        ScheduledBolusChain.AbortReason.LINK_LOSS -> context.getString(R.string.scheduled_abort_link_loss)
+        ScheduledBolusChain.AbortReason.FOREIGN_BOLUS -> context.getString(R.string.scheduled_abort_foreign_bolus)
+        ScheduledBolusChain.AbortReason.PUMP_ABORTED -> context.getString(R.string.scheduled_abort_pump_aborted)
+        ScheduledBolusChain.AbortReason.SEND_FAILED -> context.getString(R.string.scheduled_abort_send_failed)
+        ScheduledBolusChain.AbortReason.SEND_UNKNOWN -> context.getString(R.string.scheduled_abort_send_unknown)
+        ScheduledBolusChain.AbortReason.GRACE_EXPIRED -> context.getString(R.string.scheduled_abort_grace_expired)
+        ScheduledBolusChain.AbortReason.FEATURE_DISABLED -> context.getString(R.string.scheduled_abort_feature_disabled)
+        ScheduledBolusChain.AbortReason.CROSSES_MIDNIGHT -> context.getString(R.string.scheduled_abort_crosses_midnight)
+        ScheduledBolusChain.AbortReason.PREFLIGHT_FAILED -> context.getString(R.string.scheduled_abort_preflight_failed)
+        ScheduledBolusChain.AbortReason.PREFLIGHT_TIMEOUT -> context.getString(R.string.scheduled_abort_preflight_timeout)
+        ScheduledBolusChain.AbortReason.INTERVAL_TOO_SHORT -> context.getString(R.string.scheduled_abort_interval_short)
+        null -> context.getString(R.string.scheduled_abort_unknown)
     }
 
     private fun clockText(atMillis: Long): String =

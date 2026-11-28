@@ -231,7 +231,6 @@ object ScheduledBolusRuntime {
             notifyAbort(context, aborted, reason)
         }
         ScheduledBolusStore.clear(context)
-        ScheduledBolusNotifications.cancel(context)
     }
 
     /** 第一次确认；只在该笔处于提醒态时有效。确认后刷新同一条通知。 */
@@ -924,9 +923,8 @@ object ScheduledBolusRuntime {
         snapshot: ScheduledBolusChain.Snapshot,
         reason: ScheduledBolusChain.AbortReason?,
     ) {
-        // 单条通知策略：链结束时只撤回那条「已发起」的常驻通知，
-        // 不再追加第二条（避免同 id 原地改字 + FLAG_ONLY_ALERT_ONCE 不弹的观感问题）。
-        ScheduledBolusNotifications.cancel(context)
+        // 终态保留一条完成/中止提示；旧的每笔到点通知仍清理。
+        ScheduledBolusNotifications.showTerminal(context, snapshot, reason)
         ScheduledBolusNotifications.cancelLegacyDue(context)
     }
 

@@ -77,7 +77,11 @@ data class BolusWizardState(
         val canonical = bgMgdl
         return copy(
             bgUnit = unit,
-            bgText = canonical?.let { BolusWizardGlucose.format(it, unit) } ?: bgText,
+            bgText = when {
+                bgText.isBlank() -> bgText
+                canonical != null -> BolusWizardGlucose.format(canonical, unit)
+                else -> bgText
+            },
         )
     }
 
@@ -162,7 +166,8 @@ data class BolusWizardState(
  *
  * 「血糖单位 + 是否锁定」是跨次进入的长期偏好，因此落在 SharedPreferences：
  * 进程重启、按 X 清空、完成一笔后重进向导，都要保持上次的选择。
- * 其余字段（碳水 / 血糖文本 / 结果 / 改写剂量）仍是本轮的临时输入，随 [clear] 清空。
+ * 碳水 / 血糖文本、结果与改写剂量是本轮临时输入，随 [clear] 清空；
+ * canonical BG 值按当前口径保留，避免下一轮又重新输入同一台血糖仪的读数。
  */
 object BolusWizardRuntime {
 
@@ -198,8 +203,9 @@ object BolusWizardRuntime {
 
     /** 仅在按 X / 流程完成 / 成功发送时调用。切标签**不得**调用。 */
     fun clear() {
-        // 清输入与结果，但保留单位与锁定：锁定是长期设定，不是本轮输入。
+        // 清碳水 / 血糖文本与结果；保留 canonical BG、单位与锁定。
         state = BolusWizardState(
+            bgMgdl = state.bgMgdl,
             bgUnit = state.bgUnit,
             unitLocked = state.unitLocked,
         )

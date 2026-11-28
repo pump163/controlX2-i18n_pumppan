@@ -32,7 +32,7 @@ object NotificationRegistry {
     const val LEGACY_BACKGROUND_CHANNEL_ID = "ControlX2 Background Notification"
     const val BOLUS_LEGACY_CHANNEL_ID = "Confirm Bolus"
     const val BOLUS_PROGRESS_CHANNEL_ID = "pumppan_bolus_v2"
-    /** 旧定时链通道：实测没有起到通知作用，已无创建点；启动时删除，新链用 SCHEDULED_PROGRESS_CHANNEL_ID。 */
+    /** 旧定时链通道：实测没有起到通知作用，已无创建点；启动时删除。 */
     const val LEGACY_SCHEDULED_BOLUS_CHANNEL_ID = "scheduled_bolus"
     const val APP_UPDATE_CHANNEL_ID = "ControlX2 App Updates"
 
@@ -41,7 +41,10 @@ object NotificationRegistry {
     const val CLINICAL_ALERT_CHANNEL_ID = "controlx2.clinical.v1"
     /** 临床 Warning：LOW、静默；用于 UNKNOWN 满 60s 等「需要核对但不必打断」的状态。 */
     const val CLINICAL_WARNING_CHANNEL_ID = "controlx2.clinical.warning.v1"
-    const val SCHEDULED_PROGRESS_CHANNEL_ID = "controlx2.scheduled.progress.v1"
+    /** 旧定时进度通道：LOW 重要性无法在确认窗 heads-up，启动时清理。 */
+    const val LEGACY_SCHEDULED_PROGRESS_CHANNEL_ID = "controlx2.scheduled.progress.v1"
+    /** 定时大剂量提醒通道：HIGH，用于 T−N 提醒、两次确认和到点打断。 */
+    const val SCHEDULED_ALERT_CHANNEL_ID = "controlx2.scheduled.alert.v1"
 
     // ---- 现有通知 ID ----
     const val SERVICE_NOTIFICATION_ID = 1

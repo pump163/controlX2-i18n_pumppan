@@ -20,6 +20,8 @@ object ScheduledBolusAlarms {
 
     const val ACTION_TICK = "com.pumppan.controlx2.scheduled.action.TICK"
     const val ACTION_CANCEL = "com.pumppan.controlx2.scheduled.action.CANCEL"
+    const val ACTION_CONFIRM = "com.pumppan.controlx2.scheduled.action.CONFIRM"
+    const val ACTION_SECOND_CONFIRM = "com.pumppan.controlx2.scheduled.action.SECOND_CONFIRM"
 
     private const val REQUEST_TICK = 4101
 
