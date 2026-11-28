@@ -48,8 +48,6 @@ data class BolusWizardState(
     val result: WizardCalcResult? = null,
     val resultCarbsGrams: Int = 0,
     val resultBgMgdl: Int? = null,
-    val resultBgFromCgm: Boolean = false,
-    val resultBgAtMillis: Long? = null,
     val resultParams: WizardPumpParams? = null,
     val resultAtMillis: Long = 0L,
     /** 用户改写的「实际剂量」文本；空 = 沿用建议值。 */
@@ -122,8 +120,6 @@ data class BolusWizardState(
     fun showResult(
         result: WizardCalcResult,
         bgMgdl: Int?,
-        bgFromCgm: Boolean,
-        bgAtMillis: Long?,
         params: WizardPumpParams,
         atMillis: Long,
     ): BolusWizardState = copy(
@@ -131,8 +127,6 @@ data class BolusWizardState(
         result = result,
         resultCarbsGrams = result.carbsGrams ?: 0,
         resultBgMgdl = bgMgdl,
-        resultBgFromCgm = bgFromCgm,
-        resultBgAtMillis = bgAtMillis,
         resultParams = params,
         resultAtMillis = atMillis,
         // 新一轮计算重置上一次的改动，避免把旧建议值上的改写带进新结果。
@@ -166,8 +160,8 @@ data class BolusWizardState(
  *
  * 「血糖单位 + 是否锁定」是跨次进入的长期偏好，因此落在 SharedPreferences：
  * 进程重启、按 X 清空、完成一笔后重进向导，都要保持上次的选择。
- * 碳水 / 血糖文本、结果与改写剂量是本轮临时输入，随 [clear] 清空；
- * canonical BG 值按当前口径保留，避免下一轮又重新输入同一台血糖仪的读数。
+ * 碳水 / 血糖文本、结果、改写剂量以及 BG 来源 / 时间戳是本轮临时输入，随 [clear] 清空；
+ * canonical BG 值、单位与锁定按当前口径保留。
  */
 object BolusWizardRuntime {
 
@@ -203,7 +197,7 @@ object BolusWizardRuntime {
 
     /** 仅在按 X / 流程完成 / 成功发送时调用。切标签**不得**调用。 */
     fun clear() {
-        // 清碳水 / 血糖文本与结果；保留 canonical BG、单位与锁定。
+        // 清碳水 / 血糖文本、结果、来源与时间戳；保留 canonical BG、单位与锁定。
         state = BolusWizardState(
             bgMgdl = state.bgMgdl,
             bgUnit = state.bgUnit,

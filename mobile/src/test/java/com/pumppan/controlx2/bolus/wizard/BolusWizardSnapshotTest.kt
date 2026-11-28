@@ -56,6 +56,25 @@ class BolusWizardSnapshotTest {
     }
 
     @Test
+    fun manualBgWinsOverAvailableSgv() {
+        val sgv = WizardGlucose(150, now, stale = false)
+        assertEquals(120, WizardSnapshots.resolveGlucoseMgdl(120, sgv))
+    }
+
+    @Test
+    fun emptyManualBgFallsBackToAvailableSgv() {
+        val sgv = WizardGlucose(150, now, stale = false)
+        assertEquals(150, WizardSnapshots.resolveGlucoseMgdl(null, sgv))
+    }
+
+    @Test
+    fun noManualAndNoUsableSgvReturnsNull() {
+        assertNull(WizardSnapshots.resolveGlucoseMgdl(null, WizardGlucose.Unavailable))
+        val stale = WizardGlucose(150, now, stale = true)
+        assertNull(WizardSnapshots.resolveGlucoseMgdl(null, stale))
+    }
+
+    @Test
     fun noPumpParams_blocksCalculation() {
         val snapshot = WizardSnapshots.build(150, now - 1_000, null, now, config)
         assertFalse(snapshot.ready)

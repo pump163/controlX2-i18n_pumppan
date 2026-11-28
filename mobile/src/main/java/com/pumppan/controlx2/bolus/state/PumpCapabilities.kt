@@ -420,10 +420,6 @@ object PumpCapabilities {
                 "maxTrendRateMgdlPerMin",
                 base.maxTrendRateMgdlPerMin,
             ),
-            requireRecentBgConfirmation = obj.optBoolean(
-                "requireRecentBgConfirmation",
-                base.requireRecentBgConfirmation,
-            ),
             requestTimeoutMillis = obj.optLong(
                 "requestTimeoutMillis",
                 base.requestTimeoutMillis,

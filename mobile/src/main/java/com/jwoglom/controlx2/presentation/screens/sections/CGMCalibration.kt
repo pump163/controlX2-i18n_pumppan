@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -156,7 +155,6 @@ fun CGMCalibration(
     }
     var unitLocked by remember { mutableStateOf(Prefs(context).glucoseUnitLocked()) }
     var bgText by remember { mutableStateOf("") }
-    var bgConfirmed by remember { mutableStateOf(false) }
 
     var pendingBgMgdl by remember { mutableStateOf<Int?>(null) }
     var pumpTimeWaitStartedAt by remember { mutableStateOf<Long?>(null) }
@@ -197,7 +195,6 @@ fun CGMCalibration(
         trendRateMgdlPerMin = trendRate.value,
         bgText = bgText,
         bgUnit = bgUnit,
-        bgConfirmed = bgConfirmed,
         nowMillis = nowMillis,
         serviceEnabled = serviceEnabled,
         controlSupported = controlSupported,
@@ -254,7 +251,6 @@ fun CGMCalibration(
             CalibrationOutcome.Rejected(response.status)
         }
         if (response.isSuccess) {
-            bgConfirmed = false
             calibrationQueries(SendType.BUST_CACHE)
         }
     }
@@ -425,25 +421,6 @@ fun CGMCalibration(
                     ),
                 )
 
-                if (config.requireRecentBgConfirmation) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = activeCgm) { bgConfirmed = !bgConfirmed },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = bgConfirmed,
-                            enabled = activeCgm,
-                            onCheckedChange = { bgConfirmed = it },
-                        )
-                        Text(
-                            text = stringResource(R.string.cgm_calibration_bg_confirm),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-
                 val displayIssues = if (activeCgm) visibleCalibrationIssues(issues) else emptyList()
                 if (displayIssues.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -467,7 +444,6 @@ fun CGMCalibration(
                         val bg = bgMgdl
                         if (bg != null) {
                             outcome = CalibrationOutcome.WaitingPumpTime
-                            bgConfirmed = false
                             pendingBgMgdl = bg
                             pumpTimeWaitStartedAt = System.currentTimeMillis()
                             sendPumpCommands(
@@ -706,8 +682,6 @@ private fun calibrationIssueText(
             GlucoseConverter.format(config.bgMaxMgdl, unit),
             unit.abbreviation,
         )
-    CgmCalibrationIssue.BG_NOT_CONFIRMED ->
-        stringResource(R.string.cgm_calibration_bg_confirm)
 }
 
 /**
@@ -721,7 +695,6 @@ private fun visibleCalibrationIssues(issues: List<CgmCalibrationIssue>): List<Cg
     hidden += CgmCalibrationIssue.BG_EMPTY
     hidden += CgmCalibrationIssue.BG_INVALID
     hidden += CgmCalibrationIssue.BG_OUT_OF_RANGE
-    hidden += CgmCalibrationIssue.BG_NOT_CONFIRMED
     return issues.filterNot { it in hidden }.distinct()
 }
 

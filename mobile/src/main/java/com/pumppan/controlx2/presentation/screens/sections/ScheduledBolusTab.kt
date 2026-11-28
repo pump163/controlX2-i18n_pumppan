@@ -3,8 +3,6 @@
 package com.pumppan.controlx2.presentation.screens.sections
 
 import android.widget.Toast
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,8 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Divider
@@ -82,6 +78,12 @@ import com.pumppan.controlx2.bolus.LastBolusReminder
 import com.pumppan.controlx2.help.BolusHelpLauncher
 import com.jwoglom.pumpx2.pump.messages.Message
 
+/** 预设页跳转过来的定时槽位操作：套用槽位或打开管理弹层。 */
+data class ScheduledPresetRequest(
+    val applyIndex: Int? = null,
+    val manageIndex: Int? = null,
+)
+
 /**
  * 「定时」标签页（用户 2026-11-12 拍板的最终形态）。
  *
@@ -94,6 +96,8 @@ fun ScheduledBolusTab(
     limits: BolusLimits,
     sendMessage: (String, ByteArray) -> Unit,
     sendPumpCommands: (SendType, List<Message>) -> Unit,
+    pendingRequest: ScheduledPresetRequest? = null,
+    onPendingRequestConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val dataStore = LocalDataStore.current
@@ -146,6 +150,21 @@ fun ScheduledBolusTab(
             preset.intervalAfterPreviousMs / 60_000L,
             uText(preset.doseMilliunits),
         )
+    }
+
+    // 预设页只负责跳转；槽位套用/管理仍由本页消费，避免在两个标签里复制表单状态。
+    LaunchedEffect(pendingRequest, presets) {
+        val request = pendingRequest ?: return@LaunchedEffect
+        request.manageIndex?.let { sheetSlot = it }
+        request.applyIndex?.let { index ->
+            if (intervals[0].isNotBlank() || intervals[1].isNotBlank() || doses.any { it.isNotBlank() }) {
+                fatalText = context.getString(R.string.scheduled_preset_overwrite_confirm)
+                pendingApply = index
+            } else {
+                applyPreset(index)
+            }
+        }
+        onPendingRequestConsumed()
     }
 
     /** 用当前表单（优先第 2 行，其次第 3 行）生成一个模板。 */
@@ -474,30 +493,6 @@ fun ScheduledBolusTab(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
             )
-        }
-
-        // ---- 预约槽（短按套用，长按/管理进弹层）；执行中隐藏，避免改了表单却不影响已 arm 的链 ----
-        // 没有预设时整块不渲染：新增入口已移到下方操作栏中间的「＋」，这里只展示已有预设。
-        if (snapshot == null && presets.isNotEmpty()) item {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                presets.forEachIndexed { index, preset ->
-                    SlotChip(
-                        label = "${index + 1} · +${preset.intervalAfterPreviousMs / 60_000L}m · ${uText(preset.doseMilliunits)}U",
-                        onClick = {
-                            if (intervals[0].isNotBlank() || intervals[1].isNotBlank() || doses.any { it.isNotBlank() }) {
-                                fatalText = context.getString(R.string.scheduled_preset_overwrite_confirm)
-                                pendingApply = index
-                            } else {
-                                applyPreset(index)
-                            }
-                        },
-                        onLongClick = { sheetSlot = index },
-                    )
-                }
-            }
         }
 
         // ---- 模式互锁（执行中锁死，避免表单语义与已 arm 的链分叉） ----
@@ -1129,6 +1124,15 @@ private fun PointRow(
         }
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = dose,
+                onValueChange = { onDose(it.filter { c -> c.isDigit() || c == '.' }.take(6)) },
+                label = { Text(stringResource(R.string.scheduled_ui_dose_u)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                enabled = enabled,
+                modifier = Modifier.weight(1f),
+            )
             if (interval != null && onInterval != null) {
                 OutlinedTextField(
                     value = interval,
@@ -1151,31 +1155,8 @@ private fun PointRow(
                     modifier = Modifier.weight(1.6f),
                 )
             }
-            OutlinedTextField(
-                value = dose,
-                onValueChange = { onDose(it.filter { c -> c.isDigit() || c == '.' }.take(6)) },
-                label = { Text(stringResource(R.string.scheduled_ui_dose_u)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                enabled = enabled,
-                modifier = Modifier.weight(1f),
-            )
         }
     }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SlotChip(label: String, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
-    // 之前只有 onLongClick != null 时才挂点击事件，「+ 存为新预设」传 null 就整块点不动。
-    val modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
-    Text(
-        text = label,
-        fontSize = 12.sp,
-        modifier = modifier
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        color = MaterialTheme.colorScheme.primary,
-    )
 }
 
 private fun uPlain(milliunits: Long): String =

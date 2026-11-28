@@ -218,9 +218,10 @@ fun BolusWizardTab(
                 !activityTrusted -> WizardIobUnavailableReason.EXPIRED_CACHE
                 else -> snap.iobUnavailable
             }
+            val resolvedBgMgdl = WizardSnapshots.resolveGlucoseMgdl(pending.bgMgdl, snap.glucose)
             val result = BolusWizardCalculator.calculate(
                 carbsGrams = pending.carbsGrams?.toDouble(),
-                glucoseMgdl = pending.bgMgdl?.toDouble(),
+                glucoseMgdl = resolvedBgMgdl?.toDouble(),
                 params = params,
                 iob = iobForCalc,
                 iobUnavailable = iobReason,
@@ -229,9 +230,7 @@ fun BolusWizardTab(
             BolusWizardRuntime.update {
                 it.showResult(
                     result = result,
-                    bgMgdl = pending.bgMgdl,
-                    bgFromCgm = pending.bgFromCgm,
-                    bgAtMillis = pending.bgAtMillis,
+                    bgMgdl = resolvedBgMgdl,
                     params = params,
                     atMillis = System.currentTimeMillis(),
                 )
@@ -375,8 +374,6 @@ fun BolusWizardTab(
                     val pending = PendingCalc(
                         carbsGrams = carbsGrams,
                         bgMgdl = bgMgdl,
-                        bgFromCgm = wizard.bgFromCgm,
-                        bgAtMillis = wizard.bgCgmAtMillis,
                     )
                     // 已经是本次查询、且泵参数仍在短时效内：直接算；否则先真发一次查询再算。
                     if (snapshot.ready && snapshot.iob?.source == WizardIobSource.CURRENT_QUERY) {
@@ -397,8 +394,6 @@ fun BolusWizardTab(
                     result = result,
                     params = params,
                     bgMgdl = wizard.resultBgMgdl,
-                    bgFromCgm = wizard.resultBgFromCgm,
-                    bgAtMillis = wizard.resultBgAtMillis,
                     bgUnit = wizard.bgUnit,
                     limits = limits,
                     config = config,
@@ -647,8 +642,6 @@ private fun WizardResultPage(
     result: WizardCalcResult,
     params: WizardPumpParams,
     bgMgdl: Int?,
-    bgFromCgm: Boolean,
-    bgAtMillis: Long?,
     bgUnit: GlucoseUnit,
     limits: BolusLimits,
     config: WizardConfig,
@@ -718,7 +711,7 @@ private fun WizardResultPage(
 
     if (bgMgdl != null) {
         Text(
-            text = bgTextOf(bgMgdl, bgFromCgm, bgAtMillis, bgUnit),
+            text = bgTextOf(bgMgdl, bgUnit),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1090,15 +1083,9 @@ private fun bgMaxText(unit: GlucoseUnit, config: WizardConfig): String = when (u
 }
 
 @Composable
-private fun bgTextOf(mgdl: Int?, fromCgm: Boolean, atMillis: Long?, unit: GlucoseUnit): String {
+private fun bgTextOf(mgdl: Int?, unit: GlucoseUnit): String {
     if (mgdl == null) return stringResource(R.string.bolus_v2_wizard_bg_none)
-    val value = BolusWizardGlucose.format(mgdl, unit)
-    val source = if (fromCgm) {
-        stringResource(R.string.bolus_v2_wizard_bg_cgm_at, timeText(atMillis))
-    } else {
-        stringResource(R.string.bolus_v2_wizard_bg_manual)
-    }
-    return stringResource(R.string.bolus_v2_wizard_bg_with_source, value, source)
+    return BolusWizardGlucose.format(mgdl, unit)
 }
 
 /** 只保留数字与最多一个小数点；不静默改写用户意图（mg/dL 的小数点会留到校验阶段报错）。 */
@@ -1190,6 +1177,4 @@ private fun signedDose(milliunits: Int, increment: Int): String {
 private data class PendingCalc(
     val carbsGrams: Int?,
     val bgMgdl: Int?,
-    val bgFromCgm: Boolean,
-    val bgAtMillis: Long?,
 )

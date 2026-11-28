@@ -35,7 +35,6 @@ data class CgmCalibrationConfig(
     val sgvMaxMgdl: Int = 400,
     val sgvMaxAgeMillis: Long = 300_000L,
     val maxTrendRateMgdlPerMin: Double = 2.0,
-    val requireRecentBgConfirmation: Boolean = true,
     val requestTimeoutMillis: Long = 15_000L,
 )
 

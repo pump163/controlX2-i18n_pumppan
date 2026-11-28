@@ -24,7 +24,7 @@ import com.pumppan.controlx2.bolus.state.WizardConfig
  *   「本次查询 / 缓存 · N 分钟前」，不得断言泵内部行为。
  * - `BolusCalcDataSnapshotResponse` 报文不带时间戳（已核实 1.9.0 报文成员），
  *   因此 `atMillis` 只能取本地收到时间。
- * - 血糖字段常驻：CGM 有实时值就预填（可改），没有就留空等用户输指血；不做 LastBG 回落，空 ≠ 0。
+ * - 血糖字段常驻：CGM 有实时值就预填（可改），没有就留空；计算时显式 BG 优先，BG 为空再回退可用 SGV，不做 LastBG 回落，空 ≠ 0。
  * - 所有阈值来自 [WizardConfig]（`pump-capabilities.json`），本文件不写死。
  */
 data class WizardGlucose(
@@ -121,6 +121,13 @@ data class WizardSnapshot(
 }
 
 object WizardSnapshots {
+
+    /**
+     * 计算前血糖取值次序：显式 BG 优先；BG 为空才用本次快照中可用的 SGV；
+     * 两者都不可用时返回 null，校正段按无血糖处理。
+     */
+    fun resolveGlucoseMgdl(manualMgdl: Int?, glucose: WizardGlucose): Int? =
+        manualMgdl ?: glucose.mgdl?.takeIf { glucose.available }
 
     /** 报文里的 `carbRatio` 是「每单位多少克」的千倍值（1U:6g → 6000）。 */
     fun readingFromPump(

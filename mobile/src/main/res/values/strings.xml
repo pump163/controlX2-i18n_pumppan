@@ -205,7 +205,6 @@
     <string name="cgm_calibration_bg_invalid">Enter a valid number.</string>
     <string name="cgm_calibration_bg_range">BG must be %1$s–%2$s %3$s.</string>
     <string name="cgm_calibration_bg_hint">Use the exact value shown on your meter.</string>
-    <string name="cgm_calibration_bg_confirm">This BG was taken from a fingerstick within the last 5 minutes.</string>
     <string name="cgm_calibration_waiting_pump_time">Reading pump time…</string>
     <string name="cgm_calibration_sending">Sending calibration…</string>
     <string name="cgm_calibration_execute">Calibrate CGM</string>
@@ -709,6 +708,7 @@
     <string name="bolus_v2_preset_added">Saved as preset</string>
     <string name="bolus_v2_preset_full">Preset limit reached (12)</string>
     <string name="bolus_v2_preset_add_hint">Enter a valid dose before saving as preset</string>
+    <string name="bolus_v2_preset_scheduled">Scheduled presets</string>
     <string name="bolus_v2_preset_edit">Edit</string>
     <string name="bolus_v2_preset_delete">Delete</string>
     <string name="bolus_v2_preset_new">New</string>
@@ -1425,8 +1425,6 @@
     <string name="bolus_v2_wizard_bg_prefill">Prefilled from CGM at %1$s; editable</string>
     <string name="bolus_v2_wizard_bg_manual">Manual entry</string>
     <string name="bolus_v2_wizard_bg_none">Not entered (carbs only)</string>
-    <string name="bolus_v2_wizard_bg_with_source">%1$s (%2$s)</string>
-    <string name="bolus_v2_wizard_bg_cgm_at">CGM %1$s</string>
     <string name="bolus_v2_wizard_bg_range">Range %1$s–%2$s</string>
     <string name="bolus_v2_wizard_params">Pump settings</string>
     <string name="bolus_v2_wizard_icr">Carb ratio (g/U)</string>

@@ -193,8 +193,6 @@ class BolusWizardSessionTest {
             .showResult(
                 result = result,
                 bgMgdl = 120,
-                bgFromCgm = false,
-                bgAtMillis = null,
                 params = params,
                 atMillis = now,
             )
@@ -217,6 +215,7 @@ class BolusWizardSessionTest {
         BolusWizardRuntime.update { it.withBg("120", config) }
         BolusWizardRuntime.update { it.withBgUnit(GlucoseUnit.MMOL_L, config) }
         BolusWizardRuntime.update { it.withUnitLock(true) }
+        BolusWizardRuntime.update { it.copy(bgFromCgm = true, bgCgmAtMillis = now) }
         assertEquals("60", BolusWizardRuntime.state.carbsText)
 
         // 切标签不调用 clear：状态仍在
@@ -228,6 +227,8 @@ class BolusWizardSessionTest {
         assertEquals(120, BolusWizardRuntime.state.bgMgdl)
         assertEquals(GlucoseUnit.MMOL_L, BolusWizardRuntime.state.bgUnit)
         assertTrue(BolusWizardRuntime.state.unitLocked)
+        assertFalse(BolusWizardRuntime.state.bgFromCgm)
+        assertNull(BolusWizardRuntime.state.bgCgmAtMillis)
         assertEquals(BolusWizardStep.INPUT, BolusWizardRuntime.state.step)
     }
 
@@ -243,7 +244,7 @@ class BolusWizardSessionTest {
             carbsGrams = 60,
         )
         val payload = BolusWizardState()
-            .showResult(result, 60, false, null, params, now)
+            .showResult(result, 60, params, now)
             .calcPayload
         assertEquals(10_000, payload?.foodMilliunits)
         assertEquals(-1_200, payload?.correctionMilliunits)
@@ -267,7 +268,7 @@ class BolusWizardSessionTest {
             clampedToZero = false,
         )
         val state = BolusWizardState()
-            .showResult(result, null, false, null, params, now)
+            .showResult(result, null, params, now)
             .withEditedTotal("4.00", limits)
 
         assertEquals(4_000, state.actualTotalMilliunits)
@@ -286,7 +287,7 @@ class BolusWizardSessionTest {
             clampedToZero = false,
         )
         val state = BolusWizardState()
-            .showResult(result, null, false, null, params, now)
+            .showResult(result, null, params, now)
             .withEditedTotal("", limits)
 
         assertEquals(3_600, state.actualTotalMilliunits)
@@ -304,7 +305,7 @@ class BolusWizardSessionTest {
             clampedToZero = false,
         )
         val state = BolusWizardState()
-            .showResult(result, null, false, null, params, now)
+            .showResult(result, null, params, now)
             .withEditedTotal("4.03", limits)
 
         // 非法输入不推进：实际值仍是建议值，界面靠三态拦住确认
@@ -323,9 +324,9 @@ class BolusWizardSessionTest {
             clampedToZero = false,
         )
         val state = BolusWizardState()
-            .showResult(first, null, false, null, params, now)
+            .showResult(first, null, params, now)
             .withEditedTotal("4.00", limits)
-            .showResult(first, null, false, null, params, now)
+            .showResult(first, null, params, now)
 
         assertEquals("", state.editedTotalText)
         assertNull(state.editedTotalMilliunits)

@@ -126,7 +126,6 @@ enum class CgmCalibrationIssue {
     BG_EMPTY,
     BG_INVALID,
     BG_OUT_OF_RANGE,
-    BG_NOT_CONFIRMED,
 }
 
 /**
@@ -142,7 +141,6 @@ fun cgmCalibrationIssues(
     trendRateMgdlPerMin: Int?,
     bgText: String,
     bgUnit: GlucoseUnit,
-    bgConfirmed: Boolean,
     nowMillis: Long,
     serviceEnabled: Boolean,
     controlSupported: Boolean,
@@ -193,10 +191,6 @@ fun cgmCalibrationIssues(
         issues += CgmCalibrationIssue.BG_INVALID
     } else if (parsedBg !in config.bgMinMgdl..config.bgMaxMgdl) {
         issues += CgmCalibrationIssue.BG_OUT_OF_RANGE
-    }
-
-    if (config.requireRecentBgConfirmation && !bgConfirmed) {
-        issues += CgmCalibrationIssue.BG_NOT_CONFIRMED
     }
 
     return issues

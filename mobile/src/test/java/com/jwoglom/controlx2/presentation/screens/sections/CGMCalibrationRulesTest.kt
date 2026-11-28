@@ -92,7 +92,6 @@ class CGMCalibrationRulesTest {
             trendRateMgdlPerMin = 0,
             bgText = "120",
             bgUnit = GlucoseUnit.MGDL,
-            bgConfirmed = true,
             nowMillis = now,
             serviceEnabled = true,
             controlSupported = true,
@@ -113,7 +112,6 @@ class CGMCalibrationRulesTest {
             trendRateMgdlPerMin = 0,
             bgText = "120",
             bgUnit = GlucoseUnit.MGDL,
-            bgConfirmed = true,
             nowMillis = 1_000_000L,
             serviceEnabled = true,
             controlSupported = true,
@@ -134,7 +132,6 @@ class CGMCalibrationRulesTest {
             trendRateMgdlPerMin = 0,
             bgText = "120",
             bgUnit = GlucoseUnit.MGDL,
-            bgConfirmed = true,
             nowMillis = 1_000_000L,
             serviceEnabled = true,
             controlSupported = true,
@@ -155,7 +152,6 @@ class CGMCalibrationRulesTest {
             trendRateMgdlPerMin = 0,
             bgText = "401",
             bgUnit = GlucoseUnit.MGDL,
-            bgConfirmed = true,
             nowMillis = 1_000_000L,
             serviceEnabled = true,
             controlSupported = true,
@@ -183,7 +179,6 @@ class CGMCalibrationRulesTest {
             trendRateMgdlPerMin = 0,
             bgText = "120",
             bgUnit = GlucoseUnit.MGDL,
-            bgConfirmed = true,
             nowMillis = 1_000_000L,
             serviceEnabled = true,
             controlSupported = true,
@@ -191,27 +186,6 @@ class CGMCalibrationRulesTest {
         )
 
         assertTrue(CgmCalibrationIssue.SENSOR_UNSUPPORTED in issues)
-    }
-
-    @Test
-    fun `unconfirmed bg blocks calibration`() {
-        val issues = cgmCalibrationIssues(
-            sessionState = CGMSessionState.ACTIVE,
-            sensor = CgmCalibrationSensor.DEXCOM_G6,
-            sgvMgdl = 150,
-            sgvAtMillis = 999_000L,
-            trendArrowText = "▶",
-            trendRateMgdlPerMin = 0,
-            bgText = "120",
-            bgUnit = GlucoseUnit.MGDL,
-            bgConfirmed = false,
-            nowMillis = 1_000_000L,
-            serviceEnabled = true,
-            controlSupported = true,
-            config = config,
-        )
-
-        assertEquals(listOf(CgmCalibrationIssue.BG_NOT_CONFIRMED), issues)
     }
 
     @Test
@@ -225,7 +199,6 @@ class CGMCalibrationRulesTest {
             trendRateMgdlPerMin = 0,
             bgText = "120",
             bgUnit = GlucoseUnit.MGDL,
-            bgConfirmed = true,
             nowMillis = 1_000_000L,
             serviceEnabled = true,
             controlSupported = false,

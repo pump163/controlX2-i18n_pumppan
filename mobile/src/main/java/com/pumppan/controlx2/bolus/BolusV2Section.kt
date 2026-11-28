@@ -63,6 +63,7 @@ import com.pumppan.controlx2.PumppanPrefs
 import com.pumppan.controlx2.bolus.state.BolusTab
 import com.pumppan.controlx2.bolus.state.BolusTabSession
 import com.pumppan.controlx2.presentation.screens.sections.ScheduledBolusTab
+import com.pumppan.controlx2.presentation.screens.sections.ScheduledPresetRequest
 import com.pumppan.controlx2.bolus.state.PumpCapabilities
 import com.pumppan.controlx2.bolus.state.PumpCapabilityProfile
 import com.pumppan.controlx2.bolus.state.PumpSafetyLimits
@@ -91,6 +92,8 @@ fun BolusV2Section(
     val context = LocalContext.current
     val prefs = remember(context) { Prefs(context) }
     var session by rememberSaveable(stateSaver = BolusTabSession.Saver) { mutableStateOf(BolusTabSession()) }
+    // 预设页只跳转到定时标签；具体套用/管理动作由定时页消费。
+    var scheduledPresetRequest by remember { mutableStateOf<ScheduledPresetRequest?>(null) }
     // 每个标签各自的 rememberSaveable 状态（选中项、编辑中的条目、滚动位置）在切走后保留。
     val tabStateHolder = rememberSaveableStateHolder()
     // 首次进入默认全屏；之后沿用上次档位（持久化在既有 prefs 里）。
@@ -262,6 +265,15 @@ fun BolusV2Section(
                         BolusPresetsTab(
                             limits = limits,
                             onApply = { preset -> session = session.applyPreset(preset.appliedState(limits)) },
+                            scheduledPresetsEnabled = scheduledVisible,
+                            onOpenScheduledPreset = { index ->
+                                scheduledPresetRequest = ScheduledPresetRequest(applyIndex = index)
+                                session = session.select(BolusTab.SCHEDULED)
+                            },
+                            onManageScheduledPreset = { index ->
+                                scheduledPresetRequest = ScheduledPresetRequest(manageIndex = index)
+                                session = session.select(BolusTab.SCHEDULED)
+                            },
                         )
                     }
 
@@ -270,6 +282,8 @@ fun BolusV2Section(
                             limits = limits,
                             sendMessage = sendMessage,
                             sendPumpCommands = sendPumpCommands,
+                            pendingRequest = scheduledPresetRequest,
+                            onPendingRequestConsumed = { scheduledPresetRequest = null },
                         )
                     }
                 }

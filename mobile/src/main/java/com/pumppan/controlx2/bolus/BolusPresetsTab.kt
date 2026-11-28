@@ -1,6 +1,9 @@
 package com.pumppan.controlx2.bolus
 
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -28,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.jwoglom.controlx2.R
 import com.pumppan.controlx2.bolus.preset.BolusPreset
 import com.pumppan.controlx2.bolus.preset.BolusPresetDatabase
@@ -38,6 +43,9 @@ import com.pumppan.controlx2.bolus.preset.toggleSelection
 import com.pumppan.controlx2.bolus.state.BolusDoseCheck
 import com.pumppan.controlx2.bolus.state.BolusLimits
 import com.pumppan.controlx2.help.BolusHelpLauncher
+import com.pumppan.controlx2.scheduled.ScheduledBolusRuntime
+import com.pumppan.controlx2.scheduled.ScheduledPreset
+import com.pumppan.controlx2.scheduled.ScheduledPresetsStore
 import com.pumppan.controlx2.bolus.state.canStartRemoteExtended
 import kotlinx.coroutines.launch
 
@@ -52,6 +60,9 @@ import kotlinx.coroutines.launch
 fun BolusPresetsTab(
     limits: BolusLimits,
     onApply: (BolusPreset) -> Unit,
+    scheduledPresetsEnabled: Boolean = false,
+    onOpenScheduledPreset: (Int) -> Unit = {},
+    onManageScheduledPreset: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     // 纯本地 Room 库（独立文件），不读写任何泵数据。
@@ -73,6 +84,14 @@ fun BolusPresetsTab(
     // 旧数据 / 向导回存的预设可能带非网格剂量；应用前先拦，避免直接落到确认页。
     var blockedDosePreset by remember { mutableStateOf<Pair<BolusPreset, BolusDoseCheck>?>(null) }
     LaunchedEffect(store) { presets = store.list() }
+
+    val scheduledPresets = remember { mutableStateListOf<ScheduledPreset>() }
+    LaunchedEffect(context, scheduledPresetsEnabled) {
+        scheduledPresets.clear()
+        if (scheduledPresetsEnabled) {
+            scheduledPresets += ScheduledPresetsStore.load(context)
+        }
+    }
 
     val presetErrorText: String? = when (presetError) {
         null -> null
@@ -114,6 +133,30 @@ fun BolusPresetsTab(
                 },
                 showHeader = false,
             )
+
+            if (scheduledPresetsEnabled && scheduledPresets.isNotEmpty() &&
+                ScheduledBolusRuntime.currentSnapshot() == null
+            ) {
+                Text(
+                    text = stringResource(R.string.bolus_v2_preset_scheduled),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    scheduledPresets.forEachIndexed { index, preset ->
+                        ScheduledPresetChip(
+                            label = "${index + 1} · +${preset.intervalAfterPreviousMs / 60_000L}m · " +
+                                "${scheduledDoseText(preset.doseMilliunits)}U",
+                            onClick = { onOpenScheduledPreset(index) },
+                            onLongClick = { onManageScheduledPreset(index) },
+                        )
+                    }
+                }
+            }
         }
 
         BolusBottomBar {
@@ -327,3 +370,23 @@ fun BolusPresetsTab(
         )
     }
 }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ScheduledPresetChip(
+    label: String,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    Text(
+        text = label,
+        fontSize = 12.sp,
+        modifier = Modifier
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+private fun scheduledDoseText(milliunits: Long): String =
+    String.format(java.util.Locale.US, "%.2f", milliunits / 1000.0)

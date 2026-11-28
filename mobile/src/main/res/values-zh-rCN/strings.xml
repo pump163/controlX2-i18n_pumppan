@@ -199,7 +199,6 @@
     <string name="cgm_calibration_bg_invalid">请输入有效数字。</string>
     <string name="cgm_calibration_bg_range">BG 需在 %1$s–%2$s %3$s。</string>
     <string name="cgm_calibration_bg_hint">请输入血糖仪显示的精确值。</string>
-    <string name="cgm_calibration_bg_confirm">该 BG 为 5 分钟内采集的指尖血。</string>
     <string name="cgm_calibration_waiting_pump_time">正在读取泵时间…</string>
     <string name="cgm_calibration_sending">正在发送校准…</string>
     <string name="cgm_calibration_execute">执行校准</string>
@@ -705,6 +704,7 @@
     <string name="bolus_v2_preset_added">已存为预设</string>
     <string name="bolus_v2_preset_full">预设已满，最多 12 条</string>
     <string name="bolus_v2_preset_add_hint">输入有效后才能存为预设</string>
+    <string name="bolus_v2_preset_scheduled">定时预设</string>
     <string name="bolus_v2_preset_edit">编辑</string>
     <string name="bolus_v2_preset_delete">删除</string>
     <string name="bolus_v2_preset_new">新建</string>
@@ -1421,8 +1421,6 @@
     <string name="bolus_v2_wizard_bg_prefill">已用 %1$s 的 CGM 值预填，可修改</string>
     <string name="bolus_v2_wizard_bg_manual">手工输入</string>
     <string name="bolus_v2_wizard_bg_none">未填（仅按碳水计算）</string>
-    <string name="bolus_v2_wizard_bg_with_source">%1$s（%2$s）</string>
-    <string name="bolus_v2_wizard_bg_cgm_at">CGM %1$s</string>
     <string name="bolus_v2_wizard_bg_range">范围 %1$s–%2$s</string>
     <string name="bolus_v2_wizard_params">泵内参数</string>
     <string name="bolus_v2_wizard_icr">碳水系数（g/U）</string>
