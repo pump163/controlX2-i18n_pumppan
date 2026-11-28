@@ -408,13 +408,13 @@ pumppan 分支已完成「只读表达改造 + 设置页/Debug 页重排 + 暗�
 
 ## 1. 约定（基线）
 
-> **目录分工的唯一权威是 `D:\Programming\controlX2-i18n-lab\i18n\HANDOFF.md` §二（2026-11-04 用户定稿）**。本表只列代码树，不复制全量约定，避免两处漂移。
+> **本项目代码树、分支、远端与产物命名以本表为准**；只读上游镜像与汉化工具目录的全量分工仍见 lab `HANDOFF.md` §二。
 
 | 树 | 路径 | 分支 | 定位 |
 |----|------|------|------|
 | i18n main | `D:\Programming\controlX2-i18n` | main | **i18n main 分支**：紧跟英文 `main`，基本不做改动（发行版）。超出汉化的改动必须先报备获准 |
 | i18n dev | `D:\Programming\controlX2-i18n-dev` | dev | **i18n dev 分支**：紧跟上游 `dev` 做汉化版，**基本不提新功能**；上游 bug 只记录、不在这条线提 PR |
-| pumppan | `D:\Programming\controlX2-i18n_pumppan` | pumppan | **个人订制版**：在 i18n-dev 基础上做优化，**主战场**（查 bug、改 UI、定制功能）；不合入上游，只推 `i18n-origin/pumppan` |
+| pumppan | `D:\Programming\controlX2-i18n_pumppan` | pumppan | **个人订制版 / 主战场**：查 bug、改 UI、定制功能；不合入上游、不提上游 PR，只推 `i18n-origin/pumppan` |
 | lab assets | `D:\Programming\controlX2-i18n-lab` | assets | **汉化工具与产物**：TM、rules、tools、WORKLOG、HANDOFF，不含产品代码 |
 
 其余目录（只读/产物，全量见 lab HANDOFF §二）：`controlX2-main_dev` = 英文上游 main+dev 镜像；`controlX2-main-zh` = 硬替换老版本，已冻结；`pumpx2-main-dev` = 底层库镜像（main+dev）；`apk` = 唯一产物目录（`_dev` / `_pumppan` 后缀）。
@@ -438,9 +438,9 @@ pumppan 分支已完成「只读表达改造 + 设置页/Debug 页重排 + 暗�
    |------|--------|------|
    | main | `mobile-release.apk`（**不带后缀**） | `wear-release.apk`（不带后缀） |
    | dev | `mobile-release_dev.apk`（`_dev`） | `wear-release_dev.apk`（`_dev`） |
-   | pumppan | `mobile-release_pumppan.apk`（`_pumppan`） | （暂无） |
+   | pumppan | `mobile-release_pumppan.apk`（`_pumppan`） | `wear-release_pumppan.apk`（`_pumppan`） |
 
-   `controlX2_mobile-release_约旦大兵汉化.apk` / `controlX2_wear-release_约旦大兵汉化.apk` 属旧 main-zh 遗留产物，**不再产出、不要覆盖**（仅作存档）。
+   当前 pumppan 出包固定覆盖上述两个 `_pumppan` 文件名；不要使用 `controlX2-mobile-release.apk` / `controlX2-wear-release.apk` 这类临时命名。`controlX2_mobile-release_约旦大兵汉化.apk` / `controlX2_wear-release_约旦大兵汉化.apk` 属旧 main-zh 遗留产物，**不再产出、不要覆盖**（仅作存档）。
 4. **覆盖签名途径**：只能通过 JVM 系统属性 `-DRELEASE_STORE_FILE=… -DRELEASE_STORE_PASSWORD=… -DRELEASE_KEY_ALIAS=… -DRELEASE_KEY_PASSWORD=…`（`build.gradle` 读的是 `System.properties`）；写进 `gradle.properties` 无效。
 5. **注意**：debug 与 release 证书不同（`6d5cd025…` vs `1289b7a3…`），同一 `applicationId` 不能互相覆盖安装，切换前先卸载。
 
