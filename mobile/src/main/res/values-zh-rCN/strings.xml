@@ -1527,7 +1527,7 @@
     <string name="ledger_bolus_term_wireless">已中止（无线）</string>
     <string name="ledger_bolus_term_rejected">已拒绝（无线）</string>
     <string name="ledger_bolus_term_plgs">已终止（PLGS）</string>
-    <!-- 定时大剂量（实验，默认关闭） -->
+    <!-- 定时大剂量 -->
     <string name="scheduled_bolus_channel_name">定时大剂量预约</string>
     <string name="scheduled_reminder_channel_name">提醒</string>
     <string name="scheduled_reminder_title">提醒</string>
@@ -1540,7 +1540,6 @@
     <string name="scheduled_bolus_auto_advance_text">从现在起不能再改剂量。保持连接正常，到点自动发送。</string>
     <string name="scheduled_bolus_confirm_advance_title">第 %1$d 笔还有 %2$d 分钟到点：%3$s U，到点前需两次确认</string>
     <string name="scheduled_bolus_confirm_advance_text">打开 App 完成两次确认；到点仍未确认，本次定时大剂量将取消。</string>
-    <string name="scheduled_bolus_first_reminder">该输注第一笔：%1$s U</string>
     <string name="scheduled_bolus_started_title">定时大剂量已启动</string>
     <string name="scheduled_bolus_started_text">您有一次定时大剂量已启动，详情请在 App 内查看。</string>
     <!-- 单条链级通知：随状态切换文案 -->
@@ -1574,13 +1573,11 @@
     <string name="scheduled_bolus_action_cancel">取消预约</string>
 
     <!-- 定时大剂量：编辑页（Debug 危险指令组） -->
-    <string name="settings_scheduled_bolus">定时大剂量（实验）</string>
     <string name="settings_scheduled_visible">显示定时大剂量</string>
     <string name="settings_scheduled_visible_sub">在大剂量 V2 里显示 [定时] 标签；关闭会立即作废正在执行的链。</string>
     <string name="settings_scheduled_autosend">不确认即输注</string>
-    <string name="settings_scheduled_autosend_sub">定时大剂量到点自动输注（仅倒数后执行，失败即整链作废）。关闭后改为到点前需两次确认；危险功能，本实验链默认开启。</string>
+    <string name="settings_scheduled_autosend_sub">定时大剂量到点自动输注（仅倒数后执行，失败即整链作废）。关闭后改为到点前需两次确认；危险功能，默认开启。</string>
     <string name="settings_scheduled_autosend_warn">开启后，定时大剂量到点将不再等待两次确认，直接输注。仅在链路正常时执行；连不上即作废整链。确定开启？</string>
-    <string name="settings_scheduled_bolus_sub">仅 Debug 提供。首笔手动触发，最多连续 3 笔，之后每笔都需二次确认。</string>
     <string name="scheduled_ui_hint">第一笔由你手动打；之后每笔的倒计时从「泵确认上一笔已开始」算起。保存只是挂上一个提醒，未在 App 内确认不会发出任何剂量。</string>
     <string name="scheduled_ui_first_point">第一笔（绝对时刻 + 剂量）</string>
     <string name="scheduled_ui_time">时刻（HH:mm）</string>

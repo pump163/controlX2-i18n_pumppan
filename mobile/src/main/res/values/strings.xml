@@ -1531,7 +1531,7 @@
     <string name="ledger_bolus_term_wireless">Stopped (wireless)</string>
     <string name="ledger_bolus_term_rejected">Rejected (wireless)</string>
     <string name="ledger_bolus_term_plgs">Terminated (PLGS)</string>
-    <!-- 定时大剂量（实验，默认关闭） -->
+    <!-- Scheduled bolus -->
     <string name="scheduled_bolus_channel_name">Scheduled bolus</string>
     <string name="scheduled_reminder_channel_name">Reminder</string>
     <string name="scheduled_reminder_title">Reminder</string>
@@ -1544,7 +1544,6 @@
     <string name="scheduled_bolus_auto_advance_text">Edits are locked from now on. Keep the link healthy; the dose is sent at the scheduled time.</string>
     <string name="scheduled_bolus_confirm_advance_title">Bolus %1$d in %2$d min: %3$s U — confirm twice before it is due</string>
     <string name="scheduled_bolus_confirm_advance_text">Open the app and confirm twice. If it is not confirmed by the scheduled time, the chain is cancelled.</string>
-    <string name="scheduled_bolus_first_reminder">Time to deliver the first bolus: %1$s U</string>
     <string name="scheduled_bolus_started_title">Timed bolus started</string>
     <string name="scheduled_bolus_started_text">A timed bolus has started. Open the app for details.</string>
     <!-- Single chain notification: text follows the chain state -->
@@ -1580,13 +1579,11 @@
     <string name="scheduled_bolus_action_cancel">Cancel appointment</string>
 
     <!-- 定时大剂量：编辑页（Debug 危险指令组） -->
-    <string name="settings_scheduled_bolus">Scheduled bolus (experimental)</string>
     <string name="settings_scheduled_visible">Show scheduled bolus</string>
     <string name="settings_scheduled_visible_sub">Show the Scheduled tab inside Bolus V2. Turning it off aborts any running chain immediately.</string>
     <string name="settings_scheduled_autosend">Deliver without confirmation</string>
-    <string name="settings_scheduled_autosend_sub">At the scheduled time, deliver automatically after the countdown. Turn it off to require two confirmations before the due time. Any failure aborts the whole chain. Dangerous; on by default for this experimental chain.</string>
+    <string name="settings_scheduled_autosend_sub">At the scheduled time, deliver automatically after the countdown. Turn it off to require two confirmations before the due time. Any failure aborts the whole chain. Dangerous; on by default.</string>
     <string name="settings_scheduled_autosend_warn">When enabled, scheduled boluses are delivered without the two confirmations. It only runs with a healthy link; if the pump cannot be reached the chain is aborted. Enable?</string>
-    <string name="settings_scheduled_bolus_sub">Debug only. The first bolus is manual, chain max 3; every later one must be confirmed.</string>
     <string name="scheduled_ui_hint">The first bolus is delivered by you. Later boluses are counted from the pump confirming that the previous one started. Saving only arms a reminder — nothing is sent without confirmation in the app.</string>
     <string name="scheduled_ui_first_point">First bolus (absolute time + dose)</string>
     <string name="scheduled_ui_time">Time (HH:mm)</string>
