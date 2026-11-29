@@ -1612,6 +1612,7 @@
     <string name="scheduled_ui_aborted">Ended: %1$s</string>
     <string name="scheduled_issue_too_many">More than %1$d boluses allowed</string>
     <string name="scheduled_issue_dose_range">Bolus %1$d dose is outside the pump limit</string>
+    <string name="scheduled_issue_dose_below_min">Bolus %1$d dose is below the minimum dose</string>
     <string name="scheduled_issue_dose_step">Bolus %1$d dose is not a multiple of %2$s U</string>
     <string name="scheduled_issue_interval_short">Bolus %1$d is less than %2$d min after the previous one</string>
     <string name="scheduled_issue_interval_long">Bolus %1$d is more than %2$d min after the previous one</string>

@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -55,6 +56,9 @@ import com.jwoglom.controlx2.shared.util.GlucoseConverter
 import com.pumppan.controlx2.bolus.BolusBottomBar
 import com.pumppan.controlx2.bolus.BolusDeliveryEvidence
 import com.pumppan.controlx2.bolus.bolusDeliveryEvidence
+import com.pumppan.controlx2.bolus.state.BolusDoseIssue
+import com.pumppan.controlx2.bolus.state.BolusDoseRules
+import com.pumppan.controlx2.bolus.state.BolusDoseSegment
 import com.pumppan.controlx2.bolus.state.BolusLimits
 import com.pumppan.controlx2.ledger.BolusLedger
 import com.pumppan.controlx2.ledger.deliveryEvidence
@@ -113,8 +117,9 @@ fun ScheduledBolusTab(
     val intervals = remember { mutableStateListOf("", "") }
     val times = remember { mutableStateListOf("", "") }
     val reminderDefaultMinutes = remember { config.reminderDefaultOffsetMs / 60_000L }
-    val reminderMinutes = remember { mutableStateListOf(reminderDefaultMinutes.toString(), reminderDefaultMinutes.toString()) }
+    val reminderMinutes = remember { mutableStateListOf("", "") }
     val reminderTimes = remember { mutableStateListOf("", "") }
+    val reminderEnabled = remember { mutableStateListOf(false, false) }
     var absoluteMode by rememberSaveable { mutableStateOf(false) }
 
     var confirming by remember { mutableStateOf(false) }
@@ -147,8 +152,10 @@ fun ScheduledBolusTab(
         doses[2] = ""
         intervals[0] = (preset.intervalAfterPreviousMs / 60_000L).toString()
         intervals[1] = ""
-        reminderMinutes[0] = reminderDefaultMinutes.toString()
-        reminderMinutes[1] = reminderDefaultMinutes.toString()
+        reminderEnabled[0] = false
+        reminderEnabled[1] = false
+        reminderMinutes[0] = ""
+        reminderMinutes[1] = ""
         reminderTimes[0] = ""
         reminderTimes[1] = ""
         toastText = context.getString(
@@ -157,6 +164,27 @@ fun ScheduledBolusTab(
             preset.intervalAfterPreviousMs / 60_000L,
             uText(preset.doseMilliunits),
         )
+    }
+
+    fun setReminderEnabled(index: Int, enabled: Boolean) {
+        reminderEnabled[index] = enabled
+        if (!enabled) {
+            reminderMinutes[index] = ""
+            reminderTimes[index] = ""
+        } else if (!absoluteMode && reminderMinutes[index].isBlank()) {
+            reminderMinutes[index] = reminderDefaultMinutes.toString()
+        }
+        issues = emptyList()
+    }
+
+    fun switchMode(absolute: Boolean) {
+        absoluteMode = absolute
+        reminderEnabled.indices.forEach { index ->
+            if (!absolute && reminderEnabled[index] && reminderMinutes[index].isBlank()) {
+                reminderMinutes[index] = reminderDefaultMinutes.toString()
+            }
+        }
+        issues = emptyList()
     }
 
     // 预设页只负责跳转；槽位套用/管理仍由本页消费，避免在两个标签里复制表单状态。
@@ -204,6 +232,11 @@ fun ScheduledBolusTab(
         plan.resolvedLinks().take(2).forEachIndexed { i, link ->
             doses[i + 1] = uPlain(link.doseMilliunits)
             intervals[i] = (link.delayAfterPreviousMs / 60_000L).toString()
+            reminderEnabled[i] = link.reminder != null
+            if (link.reminder == null) {
+                reminderMinutes[i] = ""
+                reminderTimes[i] = ""
+            }
             link.reminder?.offsetAfterStartMs?.let { reminderMinutes[i] = (it / 60_000L).toString() }
             link.reminder?.absoluteAtMillis?.let { reminderTimes[i] = clock.format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())) }
         }
@@ -228,16 +261,18 @@ fun ScheduledBolusTab(
                 if (i == 0 && doses[2].isNotBlank()) return null // 中间空、第三行有值 → 不合法
                 continue
             }
-            val reminder = if (absoluteMode) {
+            val reminder = if (!reminderEnabled[i]) {
+                null
+            } else if (absoluteMode) {
                 val raw = reminderTimes[i].trim()
-                if (raw.isBlank()) null
+                if (raw.isBlank()) return null
                 else {
                     val at = parseClock(raw, now) ?: return null
                     ScheduledBolusChain.Reminder(absoluteAtMillis = at)
                 }
             } else {
                 val raw = reminderMinutes[i].trim()
-                if (raw.isBlank()) null
+                if (raw.isBlank()) return null
                 else {
                     val minutes = raw.toLongOrNull() ?: return null
                     ScheduledBolusChain.Reminder(offsetAfterStartMs = minutes * 60_000L)
@@ -444,7 +479,8 @@ fun ScheduledBolusTab(
         for (i in doses.indices) doses[i] = ""
         for (i in intervals.indices) intervals[i] = ""
         for (i in times.indices) times[i] = ""
-        for (i in reminderMinutes.indices) reminderMinutes[i] = reminderDefaultMinutes.toString()
+        for (i in reminderEnabled.indices) reminderEnabled[i] = false
+        for (i in reminderMinutes.indices) reminderMinutes[i] = ""
         for (i in reminderTimes.indices) reminderTimes[i] = ""
         confirming = false
         confirmPlan = null
@@ -528,13 +564,13 @@ fun ScheduledBolusTab(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = !absoluteMode,
-                    onClick = { absoluteMode = false },
+                    onClick = { switchMode(false) },
                     enabled = snapshot == null,
                     label = { Text(stringResource(R.string.scheduled_mode_relative)) },
                 )
                 FilterChip(
                     selected = absoluteMode,
-                    onClick = { absoluteMode = true },
+                    onClick = { switchMode(true) },
                     enabled = snapshot == null,
                     label = { Text(stringResource(R.string.scheduled_mode_absolute)) },
                 )
@@ -603,6 +639,7 @@ fun ScheduledBolusTab(
                     index = 0,
                     dose = doses[0],
                     onDose = { doses[0] = it },
+                    doseError = scheduledDoseError(doses[0], 1, limits),
                     timeLabel = null,
                     hint = firstHint,
                     enabled = !firstLocked,
@@ -617,6 +654,7 @@ fun ScheduledBolusTab(
                         doses[1] = it
                         issues = emptyList()
                     },
+                    doseError = scheduledDoseError(doses[1], 2, limits),
                     interval = if (absoluteMode) null else intervals[0],
                     onInterval = {
                         intervals[0] = it
@@ -627,6 +665,8 @@ fun ScheduledBolusTab(
                         times[0] = it
                         issues = emptyList()
                     },
+                    reminderEnabled = reminderEnabled[0],
+                    onReminderEnabledChange = { setReminderEnabled(0, it) },
                     reminderInterval = if (!absoluteMode) reminderMinutes[0] else null,
                     onReminderInterval = {
                         reminderMinutes[0] = it
@@ -650,6 +690,7 @@ fun ScheduledBolusTab(
                         doses[2] = it
                         issues = emptyList()
                     },
+                    doseError = scheduledDoseError(doses[2], 3, limits),
                     interval = if (absoluteMode) null else intervals[1],
                     onInterval = {
                         intervals[1] = it
@@ -660,6 +701,8 @@ fun ScheduledBolusTab(
                         times[1] = it
                         issues = emptyList()
                     },
+                    reminderEnabled = reminderEnabled[1],
+                    onReminderEnabledChange = { setReminderEnabled(1, it) },
                     reminderInterval = if (!absoluteMode) reminderMinutes[1] else null,
                     onReminderInterval = {
                         reminderMinutes[1] = it
@@ -1147,10 +1190,13 @@ private fun PointRow(
     index: Int,
     dose: String,
     onDose: (String) -> Unit,
+    doseError: String? = null,
     interval: String? = null,
     onInterval: ((String) -> Unit)? = null,
     time: String? = null,
     onTime: ((String) -> Unit)? = null,
+    reminderEnabled: Boolean = false,
+    onReminderEnabledChange: ((Boolean) -> Unit)? = null,
     reminderInterval: String? = null,
     onReminderInterval: ((String) -> Unit)? = null,
     reminderTime: String? = null,
@@ -1176,6 +1222,14 @@ private fun PointRow(
                 )
             }
         }
+        doseError?.let {
+            Text(
+                text = it,
+                color = MaterialTheme.colorScheme.error,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
@@ -1185,6 +1239,7 @@ private fun PointRow(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 enabled = enabled,
+                isError = doseError != null,
                 modifier = Modifier.weight(1f),
             )
             if (interval != null && onInterval != null) {
@@ -1215,28 +1270,42 @@ private fun PointRow(
             (reminderTime != null && onReminderTime != null)
         ) {
             Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (reminderInterval != null && onReminderInterval != null) {
-                    OutlinedTextField(
-                        value = reminderInterval,
-                        onValueChange = { onReminderInterval(it.filter { c -> c.isDigit() }.take(3)) },
-                        label = { Text(stringResource(R.string.scheduled_field_reminder_interval)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        enabled = enabled,
-                        modifier = Modifier.weight(1.6f),
-                    )
-                }
-                if (reminderTime != null && onReminderTime != null) {
-                    OutlinedTextField(
-                        value = reminderTime,
-                        onValueChange = { onReminderTime(normalizeClockInput(it)) },
-                        label = { Text(stringResource(R.string.scheduled_field_reminder_time)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        enabled = enabled,
-                        modifier = Modifier.weight(1.6f),
-                    )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = reminderEnabled,
+                    onCheckedChange = onReminderEnabledChange,
+                    enabled = enabled,
+                )
+                Text(
+                    text = stringResource(R.string.scheduled_reminder_title),
+                    fontSize = 12.sp,
+                )
+                if (reminderEnabled) {
+                    if (reminderInterval != null && onReminderInterval != null) {
+                        OutlinedTextField(
+                            value = reminderInterval,
+                            onValueChange = { onReminderInterval(it.filter { c -> c.isDigit() }.take(3)) },
+                            label = { Text(stringResource(R.string.scheduled_field_reminder_interval)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            enabled = enabled,
+                            modifier = Modifier.weight(1.6f),
+                        )
+                    }
+                    if (reminderTime != null && onReminderTime != null) {
+                        OutlinedTextField(
+                            value = reminderTime,
+                            onValueChange = { onReminderTime(normalizeClockInput(it)) },
+                            label = { Text(stringResource(R.string.scheduled_field_reminder_time)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            enabled = enabled,
+                            modifier = Modifier.weight(1.6f),
+                        )
+                    }
                 }
             }
         }
@@ -1271,6 +1340,25 @@ private fun reloadPresets(
 
 private fun parseDose(text: String): Long? =
     text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }?.let { (it * 1000).toLong() }
+
+@Composable
+private fun scheduledDoseError(text: String, step: Int, limits: BolusLimits): String? {
+    val milliunits = parseDose(text) ?: return null
+    if (milliunits > Int.MAX_VALUE.toLong()) {
+        return stringResource(R.string.scheduled_issue_dose_range, step)
+    }
+    val check = BolusDoseRules.check(milliunits.toInt(), BolusDoseSegment.TOTAL, limits)
+    if (check.isValid) return null
+    return when (check.issue) {
+        BolusDoseIssue.BELOW_MINIMUM, BolusDoseIssue.NEGATIVE ->
+            stringResource(R.string.scheduled_issue_dose_below_min, step)
+        BolusDoseIssue.ABOVE_MAXIMUM ->
+            stringResource(R.string.scheduled_issue_dose_range, step)
+        BolusDoseIssue.NOT_ALIGNED ->
+            stringResource(R.string.scheduled_issue_dose_step, step, uText(limits.bolusIncrementMilliunits.toLong()))
+        null -> null
+    }
+}
 
 /** 把 4 位 `hhmm` 或 `HH:mm` 落到「今天」；不跨天，所以不加日期修正。 */
 private fun parseClock(text: String, now: Long): Long? {

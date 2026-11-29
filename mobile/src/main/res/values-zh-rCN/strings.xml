@@ -1606,6 +1606,7 @@
     <string name="scheduled_ui_aborted">已结束：%1$s</string>
     <string name="scheduled_issue_too_many">笔数超过上限 %1$d 笔</string>
     <string name="scheduled_issue_dose_range">第 %1$d 笔剂量超出泵的上限</string>
+    <string name="scheduled_issue_dose_below_min">第 %1$d 笔剂量低于最小剂量</string>
     <string name="scheduled_issue_dose_step">第 %1$d 笔剂量不是 %2$s U 的整数倍</string>
     <string name="scheduled_issue_interval_short">第 %1$d 笔距上一笔少于 %2$d 分钟</string>
     <string name="scheduled_issue_interval_long">第 %1$d 笔距上一笔多于 %2$d 分钟</string>
