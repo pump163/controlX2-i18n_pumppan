@@ -1,8 +1,8 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-29**（定时链纯内存收口、独立提醒、新定时页深链）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-29**（定时页剂量即时校验、提醒默认不勾选；定时链纯内存收口、独立提醒、新定时页深链）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
-> 当前代码 HEAD：`9e2e9663`（定时提醒文案收口与残留实验标注清理）；前序 `5e1c654a` 为定时链纯内存收口交接记录，`6cd4f89d` 为纯内存链、独立提醒与新定时页深链代码提交。工作树个人草稿未入库。
+> 当前代码 HEAD：`89b78900`（定时剂量即时校验、提醒默认不勾选）；前序 `c95f2bf1` 为提醒文案收口交接记录，`9e2e9663` 为定时提醒文案与残留实验标注清理，`5e1c654a` 为定时链纯内存收口交接记录，`6cd4f89d` 为纯内存链、独立提醒与新定时页深链代码提交。工作树个人草稿未入库。
 > **提交范围（2026-11-12 历史快照）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。**当前口径以顶部 2026-11-29 节为准。**
 > 本文档自包含，可脱离对话记录直接接手。
 >
@@ -14,17 +14,18 @@
 
 **已落地**
 - **活跃链纯内存**：App 崩溃、被杀、系统冻结或重启后不恢复、不补发、不续跑后续笔；启动只清理升级前遗留的链 JSON、诊断 prefs、闹钟、链通知与提醒通知。旧 `ScheduledBolusStore` 与 `ScheduledBolusStoreTest` 已删除。
-- **独立提醒**：只挂第 2/3 笔；提醒是独立非胰岛素通知，不接确认、不发 `-98`、不计入 3 笔胰岛素链、不进预设。相对提醒从对应笔开始证据顺延，默认 +5 分钟、下限 +1 分钟、上限 120 分钟；绝对提醒填当天钟点且不得早于对应胰岛素笔；提醒通知响过后按 5 分钟 TTL 自动清除。
+- **独立提醒**：只挂第 2/3 笔；提醒是独立非胰岛素通知，不接确认、不发 `-98`、不计入 3 笔胰岛素链、不进预设。提醒复选框默认不勾选，未勾选时不显示提醒输入框；勾选相对提醒后才回填默认 +5 分钟，下限 +1 分钟、上限 120 分钟；勾选绝对提醒时时刻留空，填当天钟点且不得早于对应胰岛素笔；提醒通知响过后按 5 分钟 TTL 自动清除。
 - **文案口径**：UI、渠道、通知标题与字段统一叫「提醒」/`Reminder`；不再使用「进食提醒」「用餐提醒」等用途名；残留的「实验/Experimental」定时链标注和未引用旧字符串已清理。
-- **表单与深链**：绝对模式收 4 位 `hhmm`，凑满显示 `HH:mm`；绝对模式隐藏底栏 `+` 存预设；旧 `ScheduledBolusEditor.kt` 删除，通知点击进入 `BolusV2Section` 的 `BolusTab.SCHEDULED`。
+- **表单与深链**：剂量输入即时复用公共大剂量判定层，低于最小剂量、超上限、非步进整数倍时红框并在输入框上方显示错误；绝对模式收 4 位 `hhmm`，凑满显示 `HH:mm`；绝对模式隐藏底栏 `+` 存预设；旧 `ScheduledBolusEditor.kt` 删除，通知点击进入 `BolusV2Section` 的 `BolusTab.SCHEDULED`。
 - **配置与清理**：提醒默认/下限/上限/TTL 已进 `pump-capabilities.json`、`PumppanPrefs` 与 `ScheduledBolusConfig`；Manifest 移除未配合 boot 接收器使用的 `RECEIVE_BOOT_COMPLETED`，`ScheduledBolusReceiver` 仍注册。
 
 **验证**
-- `:mobile:testReleaseUnitTest`：**532 tests，0 failures，0 errors，0 skipped**；`:wear:testReleaseUnitTest`：**7 tests，0 failures，0 errors，0 skipped**。
-- `:mobile:assembleRelease :wear:assembleRelease`：`BUILD SUCCESSFUL`，2m50s，257 actionable tasks。
+- `:mobile:testDebugUnitTest :wear:testDebugUnitTest`：mobile **532 tests，0 failures，0 errors，0 skipped**；wear **7 tests，0 failures，0 errors，0 skipped**。
+- `:mobile:assembleRelease :wear:assembleRelease`：`BUILD SUCCESSFUL`，257 actionable tasks。
+- 真机（设备 `4c49b224`，22101320C）复验：`0.01` U 触发红框且错误文案位于输入框上方；两条后续笔提醒默认未勾选且不显示输入框；勾选相对提醒后出现分钟框并填入 `5`，取消勾选后清空；绝对模式勾选提醒后时刻框为空；切回相对模式时已勾选提醒回填默认 `5` 分钟。
 - APK 已覆盖 `D:\Programming\apk`：
-  - `mobile-release_pumppan.apk`：23,735,731 B，SHA-256 `19EE6567C6AC80A1E9394C5FDD8900A1927B06115BB9B8638A9E53C17759A8AB`。
-  - `wear-release_pumppan.apk`：23,675,731 B，SHA-256 `1B70135E05CC1EC868D0D5967B0CB3E411C39658380791AEC54A58333A108BF4`。
+  - `mobile-release_pumppan.apk`：23,736,243 B，SHA-256 `3CB8CE8E57B6D7DAB21A8C6612F0CB99C1167F73B8F0EED1AF6235B41A1444EA`。
+  - `wear-release_pumppan.apk`：23,675,731 B，SHA-256 `3CA9EA4C82B65B100C2535E0D3BAC0E3EF34A4FB0E5021B5D6427BB43BA0D4A5`。
   - wear APK 不能直装手机；`INSTALL_FAILED_MISSING_SHARED_LIBRARY: com.google.android.wearable` 为预期，需连手表安装。
 
 **未做 / 待验**
