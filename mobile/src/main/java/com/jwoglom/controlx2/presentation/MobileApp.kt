@@ -36,6 +36,7 @@ fun MobileApp(
     sendServiceBolusCancel: () -> Unit,
     historyLogViewModel: HistoryLogViewModel? = null,
     landingSection: LandingSection = LandingSection.DASHBOARD,
+    openScheduledTab: Boolean = false,
     sheetLaunchRequest: SheetLaunchRequest? = null,
     onSheetLaunchHandled: (Long) -> Unit = {},
 ) {
@@ -80,6 +81,7 @@ fun MobileApp(
                     sendServiceBolusCancel = sendServiceBolusCancel,
                     historyLogViewModel = historyLogViewModel,
                     sectionState = landingSection,
+                    openScheduledTab = openScheduledTab,
                     sheetLaunchRequest = sheetLaunchRequest,
                     onSheetLaunchHandled = onSheetLaunchHandled,
                 )

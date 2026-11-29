@@ -86,7 +86,6 @@ import com.jwoglom.controlx2.presentation.screens.sections.FeatureFlags
 import com.jwoglom.controlx2.presentation.screens.sections.Dashboard
 import com.jwoglom.controlx2.presentation.screens.sections.Debug
 import com.jwoglom.controlx2.presentation.screens.sections.DangerousCommands
-import com.pumppan.controlx2.presentation.screens.sections.ScheduledBolusEditor
 import com.jwoglom.controlx2.presentation.screens.sections.Notifications
 import com.jwoglom.controlx2.presentation.screens.sections.ProfileActions
 import com.jwoglom.controlx2.presentation.screens.sections.QuickBolusSettingsActions
@@ -126,6 +125,7 @@ fun Landing(
     sendServiceBolusRequest: (Int, BolusParameters, BolusCalcUnits, BolusCalcDataSnapshotResponse, TimeSinceResetResponse) -> Unit,
     sendServiceBolusCancel: () -> Unit,
     sectionState: LandingSection = LandingSection.DASHBOARD,
+    openScheduledTab: Boolean = false,
     bottomScaffoldDisplayState: BottomSheetValue = BottomSheetValue.Collapsed,
     _bottomScaffoldState: BottomScaffoldState = BottomScaffoldState.NONE,
     historyLogViewModel: HistoryLogViewModel? = null,
@@ -384,6 +384,7 @@ fun Landing(
                                 onBack = { selectedItem = LandingSection.DASHBOARD },
                                 sendMessage = sendMessage,
                                 sendPumpCommands = sendPumpCommands,
+                                openScheduledTab = openScheduledTab,
                             )
                         }
 
@@ -529,9 +530,12 @@ fun Landing(
                             )
                         }
                         LandingSection.SCHEDULED_BOLUS -> {
-                            ScheduledBolusEditor(
+                            BolusV2Section(
                                 innerPadding = innerPadding,
-                                navigateBack = { selectedItem = LandingSection.DANGEROUS_COMMANDS },
+                                onBack = { selectedItem = LandingSection.DANGEROUS_COMMANDS },
+                                sendMessage = sendMessage,
+                                sendPumpCommands = sendPumpCommands,
+                                openScheduledTab = true,
                             )
                         }
                         LandingSection.FEATURE_FLAGS -> {

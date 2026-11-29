@@ -25,7 +25,10 @@ internal object PumppanPrefs {
     private const val KEY_SCHEDULED_ADVANCE_MS = "pumppan-scheduled-advance-ms"
     private const val KEY_SCHEDULED_CONFIRM_MS = "pumppan-scheduled-confirm-ms"
     private const val KEY_SCHEDULED_MAX_BG_AGE_MS = "pumppan-scheduled-max-bg-age-ms"
-    private const val KEY_SCHEDULED_CHAIN_JSON = "pumppan-scheduled-chain-json"
+    private const val LEGACY_KEY_SCHEDULED_CHAIN_JSON = "pumppan-scheduled-chain-json"
+    private const val LEGACY_KEY_SCHEDULED_LAST_ARM = "pumppan-scheduled-last-arm"
+    private const val LEGACY_KEY_SCHEDULED_LAST_CLAIM = "pumppan-scheduled-last-claim"
+    private const val LEGACY_KEY_SCHEDULED_LAST_ABORT = "pumppan-scheduled-last-abort"
     /** 控制页开关：定时大剂量入口是否出现。默认关（高手功能，严格隐藏）。 */
     private const val KEY_SCHEDULED_VISIBLE = "pumppan-scheduled-visible"
     /** 危险页开关：「不确认即输注」是否开启。持久化，但入口开关关闭时强制清零。 */
@@ -37,6 +40,10 @@ internal object PumppanPrefs {
     /** 首笔点击「执行」后等待链路就绪的上限与轮询间隔。 */
     private const val KEY_SCHEDULED_FIRST_LINK_WAIT_MS = "pumppan-scheduled-first-link-wait-ms"
     private const val KEY_SCHEDULED_LINK_WAIT_POLL_MS = "pumppan-scheduled-link-wait-poll-ms"
+    private const val KEY_SCHEDULED_REMINDER_DEFAULT_MS = "pumppan-scheduled-reminder-default-ms"
+    private const val KEY_SCHEDULED_REMINDER_MIN_MS = "pumppan-scheduled-reminder-min-ms"
+    private const val KEY_SCHEDULED_REMINDER_MAX_MS = "pumppan-scheduled-reminder-max-ms"
+    private const val KEY_SCHEDULED_REMINDER_TTL_MS = "pumppan-scheduled-reminder-ttl-ms"
     /** 泵侧安全上限缓存：只在 App 启动与进入安全限制页时刷新。 */
     private const val KEY_PUMP_MAX_BOLUS_MILLIUNITS = "pumppan-pump-max-bolus-milliunits"
     private const val KEY_PUMP_MAX_BASAL_MILLIUNITS = "pumppan-pump-max-basal-milliunits"
@@ -176,14 +183,34 @@ internal object PumppanPrefs {
     fun setScheduledMaxBgAgeMs(context: Context, ms: Long) =
         prefs(context).edit().putLong(KEY_SCHEDULED_MAX_BG_AGE_MS, ms).apply()
 
-    /** 链状态单条 JSON（§8.0）；null = 无预约。 */
-    fun scheduledChainJson(context: Context): String? =
-        prefs(context).getString(KEY_SCHEDULED_CHAIN_JSON, null)
+    fun scheduledReminderDefaultOffsetMs(context: Context): Long? =
+        prefs(context).let {
+            if (it.contains(KEY_SCHEDULED_REMINDER_DEFAULT_MS)) it.getLong(KEY_SCHEDULED_REMINDER_DEFAULT_MS, 300_000L) else null
+        }
 
-    fun setScheduledChainJson(context: Context, json: String?) {
-        val editor = prefs(context).edit()
-        if (json == null) editor.remove(KEY_SCHEDULED_CHAIN_JSON) else editor.putString(KEY_SCHEDULED_CHAIN_JSON, json)
-        editor.apply()
+    fun scheduledReminderMinOffsetMs(context: Context): Long? =
+        prefs(context).let {
+            if (it.contains(KEY_SCHEDULED_REMINDER_MIN_MS)) it.getLong(KEY_SCHEDULED_REMINDER_MIN_MS, 60_000L) else null
+        }
+
+    fun scheduledReminderMaxOffsetMs(context: Context): Long? =
+        prefs(context).let {
+            if (it.contains(KEY_SCHEDULED_REMINDER_MAX_MS)) it.getLong(KEY_SCHEDULED_REMINDER_MAX_MS, 7_200_000L) else null
+        }
+
+    fun scheduledReminderTtlMs(context: Context): Long? =
+        prefs(context).let {
+            if (it.contains(KEY_SCHEDULED_REMINDER_TTL_MS)) it.getLong(KEY_SCHEDULED_REMINDER_TTL_MS, 300_000L) else null
+        }
+
+    /** 删除升级前遗留的活跃链现场；纯内存口径下这些字段不再被读取。 */
+    fun clearLegacyScheduledChainState(context: Context) {
+        prefs(context).edit()
+            .remove(LEGACY_KEY_SCHEDULED_CHAIN_JSON)
+            .remove(LEGACY_KEY_SCHEDULED_LAST_ARM)
+            .remove(LEGACY_KEY_SCHEDULED_LAST_CLAIM)
+            .remove(LEGACY_KEY_SCHEDULED_LAST_ABORT)
+            .apply()
     }
 
     /** 控制页开关：定时大剂量是否显示。关闭时由调用方负责作废正在跑的对链。 */

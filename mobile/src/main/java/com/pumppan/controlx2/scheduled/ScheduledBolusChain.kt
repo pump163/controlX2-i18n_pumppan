@@ -57,6 +57,15 @@ object ScheduledBolusChain {
     }
 
     /**
+     * 后续笔的独立提醒：不是胰岛素动作，不接确认，也不计入链长。
+     * [absoluteAtMillis] 用于绝对钟点；[offsetAfterStartMs] 用于从该笔开始证据顺延。
+     */
+    data class Reminder(
+        val absoluteAtMillis: Long? = null,
+        val offsetAfterStartMs: Long? = null,
+    )
+
+    /**
      * 预约池里取出的单笔：剂量 + 相对上一笔开始证据的延迟。
      * [absoluteAtMillis] 非空表示用户按绝对钟点填写；运行时该笔仍按这个钟点走，
      * 不随首笔/上一笔实际开始时间漂移。
@@ -65,6 +74,7 @@ object ScheduledBolusChain {
         val doseMilliunits: Long,
         val delayAfterPreviousMs: Long,
         val absoluteAtMillis: Long? = null,
+        val reminder: Reminder? = null,
     )
 
     /** 该笔的真实到点：绝对时刻笔用钟点，相对笔用「上一笔真实开始 + 间隔」。 */
@@ -83,7 +93,7 @@ object ScheduledBolusChain {
     )
 
     /**
-     * 单条链快照。字段与 `§8.0` 的落盘口径一致：
+     * 单条链快照。字段只在本进程内存中使用：
      * `chainId / state / nextDueAt / dose / chainCount / bolusIds / lastNotifiedAt`。
      */
     data class Snapshot(
@@ -108,13 +118,13 @@ object ScheduledBolusChain {
         /** 链外但已知属于本链历史的 bolusId（首笔）——它的重复回放不算外来大剂量。 */
         val knownBolusIds: Set<Int> = emptySet(),
         /**
-         * 首笔本机交出 `-98` 的时刻。只随链持久化，不依赖内存流水；
-         * 进程重启后「执行列表 · 已发出」仍能显示真实首笔时刻，而不是被推进后的 anchor。
+         * 首笔本机交出 `-98` 的时刻。只保存在内存链中，不依赖内存流水；
+         * 用于在本进程内显示真实首笔时刻，而不是被推进后的 anchor。
          */
         val firstSentAtMillis: Long? = null,
         /**
          * 首笔泵侧开始证据的时刻。用于「第 1 笔 · 已开始」；
-         * 必须在首笔的 [onStartObservation] 里写入，否则重启后只能退回首笔发出时刻。
+         * 必须在首笔的 [onStartObservation] 里写入，否则只能退回首笔发出时刻。
          */
         val firstStartedAtMillis: Long? = null,
         val lastNotifiedAtMillis: Long? = null,
@@ -328,7 +338,7 @@ object ScheduledBolusChain {
         val bolusId = observation.bolusId
         if (bolusId <= 0) return snapshot
         // 首笔（不在 runs 里）的重复回放：已知、不是外来笔。
-        // 但第一次看到它进入「开始」时必须留下时刻，否则进程重启后 UI 只能退回到已推进的 anchor。
+        // 但第一次看到它进入「开始」时必须留下时刻，否则 UI 只能退回到已推进的 anchor。
         if (bolusId in snapshot.knownBolusIds) {
             if (snapshot.firstStartedAtMillis != null) return snapshot
             return snapshot.copy(firstStartedAtMillis = observation.observedAtMillis)
@@ -401,7 +411,7 @@ object ScheduledBolusChain {
         )
     }
 
-    /** 发现链已过期（闹钟失效 / 重启对账）→ 标记 MISSED，只提醒不发送（R10）。 */
+    /** 发现链已过期（闹钟错过 / 超时对账）→ 标记 MISSED，只提醒不发送（R10）。 */
     fun reconcileMissed(snapshot: Snapshot, now: Long, config: ScheduledBolusConfig): Snapshot {
         if (snapshot.isTerminal) return snapshot
         if (snapshot.state == State.COUNTING && now > snapshot.dueAtMillis + config.confirmTimeoutMs) {

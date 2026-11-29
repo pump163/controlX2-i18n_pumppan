@@ -45,6 +45,8 @@ object NotificationRegistry {
     const val LEGACY_SCHEDULED_PROGRESS_CHANNEL_ID = "controlx2.scheduled.progress.v1"
     /** 定时大剂量提醒通道：HIGH，用于 T−N 提醒、两次确认和到点打断。 */
     const val SCHEDULED_ALERT_CHANNEL_ID = "controlx2.scheduled.alert.v1"
+    /** 后续笔独立提醒通道：普通重要性，不承担胰岛素确认或闹钟打断。 */
+    const val SCHEDULED_REMINDER_CHANNEL_ID = "controlx2.scheduled.reminder.v1"
 
     // ---- 现有通知 ID ----
     const val SERVICE_NOTIFICATION_ID = 1
@@ -52,6 +54,7 @@ object NotificationRegistry {
     const val APP_UPDATE_NOTIFICATION_ID = 100
     const val BOLUS_V2_NOTIFICATION_ID = 3001
     const val SCHEDULED_CHAIN_NOTIFICATION_ID = 4102
+    const val SCHEDULED_REMINDER_NOTIFICATION_ID_BASE = 4121
 
     // ---- P1 预留 ID：与 3001 / 4102 不冲突 ----
     const val BOLUS_CLINICAL_NOTIFICATION_ID = 3100

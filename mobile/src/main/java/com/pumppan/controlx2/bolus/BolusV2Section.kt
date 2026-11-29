@@ -88,6 +88,7 @@ fun BolusV2Section(
     onBack: () -> Unit,
     sendMessage: (String, ByteArray) -> Unit,
     sendPumpCommands: (SendType, List<Message>) -> Unit,
+    openScheduledTab: Boolean = false,
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { Prefs(context) }
@@ -216,6 +217,9 @@ fun BolusV2Section(
                 }
                 LaunchedEffect(visibleTabs) {
                     if (session.tab !in visibleTabs) session = session.select(BolusTab.BOLUS)
+                }
+                LaunchedEffect(openScheduledTab, scheduledVisible) {
+                    if (openScheduledTab && scheduledVisible) session = session.select(BolusTab.SCHEDULED)
                 }
                 PrimaryTabRow(
                     selectedTabIndex = visibleTabs.indexOf(session.tab).coerceAtLeast(0),

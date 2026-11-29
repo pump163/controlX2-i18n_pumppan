@@ -19,6 +19,8 @@ class ScheduledPlanTest {
         maxChainCount = 3,
         minLinkIntervalMs = 300_000L,
         maxLinkIntervalMs = 24 * 60 * 60 * 1000L,
+        reminderMinOffsetMs = 60_000L,
+        reminderMaxOffsetMs = 120 * 60_000L,
     )
 
     private fun at(hour: Int, minute: Int): Long {
@@ -81,6 +83,90 @@ class ScheduledPlanTest {
     fun `valid plan has no issues`() {
         val issues = samplePlan().validate(config, x2, now = at(11, 0))
         assertTrue(issues.toString(), issues.isEmpty())
+    }
+
+    @Test
+    fun `relative reminder offset within bounds is accepted and preserved`() {
+        val plan = samplePlan().copy(
+            links = samplePlan().links.mapIndexed { index, link ->
+                link.copy(
+                    reminder = ScheduledBolusChain.Reminder(
+                        offsetAfterStartMs = (5 + index) * 60_000L,
+                    ),
+                )
+            },
+        )
+
+        val issues = plan.validate(config, x2, now = at(11, 0))
+
+        assertTrue(issues.toString(), issues.isEmpty())
+        assertEquals(5 * 60_000L, plan.links[0].reminder?.offsetAfterStartMs)
+        assertEquals(6 * 60_000L, plan.links[1].reminder?.offsetAfterStartMs)
+    }
+
+    @Test
+    fun `relative reminder offset below or above bounds is rejected`() {
+        val tooSmall = samplePlan().copy(
+            links = listOf(
+                samplePlan().links[0].copy(
+                    reminder = ScheduledBolusChain.Reminder(offsetAfterStartMs = 30_000L),
+                ),
+                samplePlan().links[1],
+            ),
+        )
+        assertTrue(
+            tooSmall.validate(config, x2, now = at(11, 0))
+                .any { it is PlanIssue.ReminderOffsetTooSmall && it.step == 2 },
+        )
+
+        val tooLarge = samplePlan().copy(
+            links = listOf(
+                samplePlan().links[0],
+                samplePlan().links[1].copy(
+                    reminder = ScheduledBolusChain.Reminder(offsetAfterStartMs = 121 * 60_000L),
+                ),
+            ),
+        )
+        assertTrue(
+            tooLarge.validate(config, x2, now = at(11, 0))
+                .any { it is PlanIssue.ReminderOffsetTooLarge && it.step == 3 },
+        )
+    }
+
+    @Test
+    fun `absolute reminder before its insulin dose is rejected`() {
+        val plan = samplePlan().copy(
+            links = listOf(
+                samplePlan().links[0].copy(
+                    reminder = ScheduledBolusChain.Reminder(absoluteAtMillis = at(12, 19)),
+                ),
+                samplePlan().links[1],
+            ),
+        )
+
+        assertTrue(
+            plan.validate(config, x2, now = at(11, 0))
+                .any { it is PlanIssue.ReminderBeforeLink && it.step == 2 },
+        )
+    }
+
+    @Test
+    fun `editing interval or absolute time preserves reminder`() {
+        val plan = samplePlan().copy(
+            links = samplePlan().links.mapIndexed { index, link ->
+                link.copy(
+                    reminder = ScheduledBolusChain.Reminder(
+                        offsetAfterStartMs = (5 + index) * 60_000L,
+                    ),
+                )
+            },
+        )
+
+        val afterInterval = plan.withInterval(0, 30 * 60_000L)
+        assertEquals(5 * 60_000L, afterInterval.links[0].reminder?.offsetAfterStartMs)
+
+        val afterAbsolute = plan.withAbsoluteAt(1, at(13, 0))
+        assertEquals(6 * 60_000L, afterAbsolute.links[1].reminder?.offsetAfterStartMs)
     }
 
     @Test

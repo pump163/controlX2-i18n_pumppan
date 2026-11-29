@@ -184,6 +184,7 @@ class MainActivity : ComponentActivity() {
 
     /** 通知门铃的落点：默认首页，临床通知点按后跳到通知页。 */
     private val landingSectionState = mutableStateOf(LandingSection.DASHBOARD)
+    private val openScheduledTabState = mutableStateOf(false)
     private var btPermissionsRequestInFlight = false
     // 蓝牙关闭时只在本次进程内主动请求一次开启。否则用户按 15 分钟提示关掉蓝牙后，
     // 每次 onResume 都会重新弹系统「请求开启蓝牙」，把层级提示盖住并形成死循环。
@@ -229,8 +230,8 @@ class MainActivity : ComponentActivity() {
         BolusLedger.addStartObserver { observation ->
             ScheduledBolusRuntime.onStartObservation(this, observation)
         }
-        // 进程重启后把未完成的预约接回来：过期只补一次提醒，不补发（R10）。
-        ScheduledBolusRuntime.restore(this)
+        // 进程重启/被杀后只清理遗留闹钟、通知和链现场；活跃链不恢复、不补发。
+        ScheduledBolusRuntime.resetAfterProcessDeath(this)
         setupTimber(
             "MUA",
             context = this,
@@ -246,6 +247,7 @@ class MainActivity : ComponentActivity() {
         }
         if (intent?.getBooleanExtra(ScheduledBolusNotifications.EXTRA_OPEN_SCHEDULED, false) == true) {
             landingSectionState.value = LandingSection.SCHEDULED_BOLUS
+            openScheduledTabState.value = true
         }
         if (startDestination == Screen.Landing.route) {
             sheetLaunchRequestState.value = parseSheetLaunchRequest(intent, "onCreate")
@@ -273,6 +275,7 @@ class MainActivity : ComponentActivity() {
                 },
                 historyLogViewModel = historyLogViewModel,
                 landingSection = landingSectionState.value,
+                openScheduledTab = openScheduledTabState.value,
                 sheetLaunchRequest = sheetLaunchRequestState.value,
                 onSheetLaunchHandled = { handledRequestId ->
                     if (sheetLaunchRequestState.value?.requestId == handledRequestId) {
@@ -341,6 +344,7 @@ class MainActivity : ComponentActivity() {
         }
         if (intent.getBooleanExtra(ScheduledBolusNotifications.EXTRA_OPEN_SCHEDULED, false)) {
             landingSectionState.value = LandingSection.SCHEDULED_BOLUS
+            openScheduledTabState.value = true
             return
         }
 

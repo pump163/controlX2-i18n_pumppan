@@ -1533,6 +1533,9 @@
     <string name="ledger_bolus_term_plgs">Terminated (PLGS)</string>
     <!-- 定时大剂量（实验，默认关闭） -->
     <string name="scheduled_bolus_channel_name">Scheduled bolus</string>
+    <string name="scheduled_reminder_channel_name">Reminder</string>
+    <string name="scheduled_reminder_title">Reminder</string>
+    <string name="scheduled_reminder_text">Dose %1$d: %2$s U at %3$s</string>
     <string name="scheduled_bolus_advance">In %1$d min: scheduled bolus %2$s U — check your glucose trend before confirming</string>
     <string name="scheduled_bolus_due">Scheduled now: %1$s U — check your glucose trend before confirming</string>
     <string name="scheduled_bolus_due_alert_title">Bolus %1$d is due: %2$s U</string>
@@ -1628,6 +1631,11 @@
     <string name="scheduled_mode_absolute">Absolute time</string>
     <string name="scheduled_field_interval">Interval (min)</string>
     <string name="scheduled_field_time">Time (HH:mm)</string>
+    <string name="scheduled_field_reminder_interval">Reminder (min)</string>
+    <string name="scheduled_field_reminder_time">Reminder (HH:mm)</string>
+    <string name="scheduled_reminder_issue_too_short">Reminder for dose %1$d is shorter than %2$d min</string>
+    <string name="scheduled_reminder_issue_too_long">Reminder for dose %1$d is longer than %2$d min</string>
+    <string name="scheduled_reminder_issue_before_link">Reminder for dose %1$d must be at or after its dose time</string>
     <string name="scheduled_next">Next</string>
     <string name="scheduled_ui_back">Back</string>
     <string name="scheduled_apply">Apply</string>

@@ -126,6 +126,27 @@ data class ScheduledPlan(
     }
 }
 
+private fun checkReminder(
+    step: Int,
+    link: ScheduledBolusChain.Link,
+    insulinAtMillis: Long,
+    config: ScheduledBolusConfig,
+    issues: MutableList<PlanIssue>,
+) {
+    val reminder = link.reminder ?: return
+    reminder.absoluteAtMillis?.let { reminderAt ->
+        if (reminderAt < insulinAtMillis) issues += PlanIssue.ReminderBeforeLink(step)
+    }
+    reminder.offsetAfterStartMs?.let { offset ->
+        when {
+            offset < config.reminderMinOffsetMs ->
+                issues += PlanIssue.ReminderOffsetTooSmall(step, config.reminderMinOffsetMs)
+            offset > config.reminderMaxOffsetMs ->
+                issues += PlanIssue.ReminderOffsetTooLarge(step, config.reminderMaxOffsetMs)
+        }
+    }
+}
+
 /** 计划校验结果的一项；UI 逐条映射成文案，本层不持有任何字符串资源。 */
 sealed interface PlanIssue {
     /** 笔数（含首笔）超过 `maxChainCount`。 */
@@ -160,6 +181,12 @@ sealed interface PlanIssue {
 
     /** 已锁定的笔被请求修改；`step` 是界面口径的 1 基笔号。 */
     data class LinkLocked(val step: Int) : PlanIssue
+    /** 提醒偏移短于下限。 */
+    data class ReminderOffsetTooSmall(val step: Int, val minMs: Long) : PlanIssue
+    /** 提醒偏移长于上限。 */
+    data class ReminderOffsetTooLarge(val step: Int, val maxMs: Long) : PlanIssue
+    /** 绝对提醒早于对应胰岛素笔。 */
+    data class ReminderBeforeLink(val step: Int) : PlanIssue
 }
 
 /**
@@ -219,6 +246,7 @@ fun ScheduledPlan.validateLocked(
         if (interval > config.maxLinkIntervalMs) {
             issues += PlanIssue.IntervalTooLong(index + 2, config.maxLinkIntervalMs)
         }
+        checkReminder(index + 2, link, at, config, issues)
         previousAt = at
         lastAt = at
     }
@@ -270,6 +298,7 @@ private fun ScheduledPlan.validateInternal(
         if (interval > config.maxLinkIntervalMs) {
             issues += PlanIssue.IntervalTooLong(index + 2, config.maxLinkIntervalMs)
         }
+        checkReminder(index + 2, links[index], point.atMillis, config, issues)
     }
 
     // 不许跨天：提前提醒不能落到前一天，最后一笔的确认窗不能落到次日。

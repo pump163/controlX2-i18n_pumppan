@@ -19,6 +19,10 @@ class ScheduledBolusReceiver : BroadcastReceiver() {
             ScheduledBolusAlarms.ACTION_CANCEL -> ScheduledBolusRuntime.cancel(context)
             ScheduledBolusAlarms.ACTION_CONFIRM -> ScheduledBolusRuntime.confirm(context)
             ScheduledBolusAlarms.ACTION_SECOND_CONFIRM -> ScheduledBolusRuntime.secondConfirm(context)
+            ScheduledBolusAlarms.ACTION_REMINDER -> ScheduledBolusRuntime.showReminder(
+                context,
+                intent.getIntExtra(ScheduledBolusAlarms.EXTRA_REMINDER_INDEX, -1),
+            )
         }
     }
 }

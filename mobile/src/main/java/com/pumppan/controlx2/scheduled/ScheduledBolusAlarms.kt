@@ -10,8 +10,7 @@ import android.os.Build
  * 定时大剂量的时间宿主：**`AlarmManager` + `BroadcastReceiver`**（用户 2026-11-12 选定）。
  *
  * 选它而不是前台服务的原因：预约粒度是「分钟级」，不需要常驻进程；
- * 代价是**进程被杀/厂商冻结会让闹钟晚到**，所以每次延迟/错过都靠
- * [ScheduledBolusRuntime.restore] 在下次打开 App 时对账（R10）。
+ * 活跃链只存在内存，进程被杀/重启后不恢复、不补发，只清理遗留闹钟。
  *
  * 只用 `setExactAndAllowWhileIdle`；拿不到精确闹钟权限时退回 `setAndAllowWhileIdle`，
  * 并在界面标注「可能晚几分钟」，绝不静默声称准点。
@@ -22,8 +21,11 @@ object ScheduledBolusAlarms {
     const val ACTION_CANCEL = "com.pumppan.controlx2.scheduled.action.CANCEL"
     const val ACTION_CONFIRM = "com.pumppan.controlx2.scheduled.action.CONFIRM"
     const val ACTION_SECOND_CONFIRM = "com.pumppan.controlx2.scheduled.action.SECOND_CONFIRM"
+    const val ACTION_REMINDER = "com.pumppan.controlx2.scheduled.action.REMINDER"
 
     private const val REQUEST_TICK = 4101
+    private const val REQUEST_REMINDER_BASE = 4121
+    const val EXTRA_REMINDER_INDEX = "pumppan.reminder_index"
 
     /** 在 [atMillis] 触发一次 [ACTION_TICK]；同一时刻只有一个待触发闹钟（新排程覆盖旧的）。 */
     fun schedule(context: Context, atMillis: Long, now: Long = System.currentTimeMillis()) {
@@ -43,11 +45,43 @@ object ScheduledBolusAlarms {
         context.getSystemService(AlarmManager::class.java)?.cancel(pending(context))
     }
 
+    /** 为后续笔安排独立提醒；索引 0/1 对应链内第 2/3 笔。 */
+    fun scheduleReminder(context: Context, index: Int, atMillis: Long, now: Long = System.currentTimeMillis()) {
+        if (index < 0) return
+        val manager = context.getSystemService(AlarmManager::class.java) ?: return
+        val triggerAt = maxOf(atMillis, now + 1_000L)
+        val pending = reminderPending(context, index)
+        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
+        if (canExact) {
+            manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+        } else {
+            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+        }
+    }
+
+    fun cancelReminder(context: Context, index: Int) {
+        context.getSystemService(AlarmManager::class.java)?.cancel(reminderPending(context, index))
+    }
+
+    fun cancelReminders(context: Context, count: Int = 2) {
+        for (index in 0 until count) cancelReminder(context, index)
+    }
+
     private fun pending(context: Context): PendingIntent =
         PendingIntent.getBroadcast(
             context,
             REQUEST_TICK,
             Intent(context, ScheduledBolusReceiver::class.java).setAction(ACTION_TICK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    private fun reminderPending(context: Context, index: Int): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            REQUEST_REMINDER_BASE + index,
+            Intent(context, ScheduledBolusReceiver::class.java)
+                .setAction(ACTION_REMINDER)
+                .putExtra(EXTRA_REMINDER_INDEX, index),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 }

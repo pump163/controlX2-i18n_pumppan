@@ -36,7 +36,11 @@
       "scheduledFirstSendLinkWaitMs": 60000,
       "scheduledLinkWaitPollMs": 1000,
       "scheduledMinLinkIntervalMs": 300000,
-      "scheduledMaxLinkIntervalMs": 86400000
+      "scheduledMaxLinkIntervalMs": 86400000,
+      "scheduledReminderDefaultOffsetMs": 300000,
+      "scheduledReminderMinOffsetMs": 60000,
+      "scheduledReminderMaxOffsetMs": 7200000,
+      "scheduledReminderTtlMs": 300000
     },
     "ui": {
       "unsupportedHint": null,

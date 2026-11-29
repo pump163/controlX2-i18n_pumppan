@@ -1529,6 +1529,9 @@
     <string name="ledger_bolus_term_plgs">已终止（PLGS）</string>
     <!-- 定时大剂量（实验，默认关闭） -->
     <string name="scheduled_bolus_channel_name">定时大剂量预约</string>
+    <string name="scheduled_reminder_channel_name">提醒</string>
+    <string name="scheduled_reminder_title">提醒</string>
+    <string name="scheduled_reminder_text">第 %1$d 笔：%2$s U，%3$s</string>
     <string name="scheduled_bolus_advance">还有 %1$d 分钟：定时大剂量 %2$s U — 到点需确认，确认前请先查看血糖趋势</string>
     <string name="scheduled_bolus_due">已到预约时间：%1$s U — 请先查看血糖趋势再确认</string>
     <string name="scheduled_bolus_due_alert_title">第 %1$d 笔已到输注时间：%2$s U</string>
@@ -1622,6 +1625,11 @@
     <string name="scheduled_mode_absolute">绝对时刻</string>
     <string name="scheduled_field_interval">间隔（分钟）</string>
     <string name="scheduled_field_time">时刻（HH:mm）</string>
+    <string name="scheduled_field_reminder_interval">提醒（分钟）</string>
+    <string name="scheduled_field_reminder_time">提醒（HH:mm）</string>
+    <string name="scheduled_reminder_issue_too_short">第 %1$d 笔提醒少于 %2$d 分钟</string>
+    <string name="scheduled_reminder_issue_too_long">第 %1$d 笔提醒多于 %2$d 分钟</string>
+    <string name="scheduled_reminder_issue_before_link">第 %1$d 笔提醒不得早于该笔时刻</string>
     <string name="scheduled_next">下一步</string>
     <string name="scheduled_ui_back">上一步</string>
     <string name="scheduled_apply">应用</string>

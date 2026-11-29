@@ -11,11 +11,12 @@ import com.pumppan.controlx2.bolus.state.PumpSafetyLimits
 import com.pumppan.controlx2.ledger.BolusStartObservation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import java.util.UUID
 
 /**
  * 定时大剂量的运行时外壳：把纯状态机 [ScheduledBolusChain] 接到
- * 持久化（[ScheduledBolusStore]）、闹钟（[ScheduledBolusAlarms]）与通知。
+ * 闹钟（[ScheduledBolusAlarms]）与通知。活跃链只存在于本进程内存。
  *
  * **发送触发点只有一个**：状态机进入 `SENDING` 后由这里调用
  * [installSender] 注册的发送器（[ScheduledBolusSender.preflightAndSend]）。
@@ -88,18 +89,24 @@ object ScheduledBolusRuntime {
         action?.invoke(bolusId)
     }
 
-    /** 进程启动/回到前台时对账：过期即作废，并把「已错过」只提醒一次（R10）。 */
-    fun restore(context: Context, now: Long = System.currentTimeMillis()) {
+    /**
+     * 进程重启/被杀后只清理升级前遗留的闹钟、通知和链现场；不恢复、不补发、不续跑后续胰岛素笔。
+     */
+    fun resetAfterProcessDeath(context: Context) {
         synchronized(lock) {
-            val persisted = ScheduledBolusStore.load(context) ?: return
-            planValue = persisted.plan
-            snapshotValue = persisted.snapshot
+            planValue = null
+            snapshotValue = null
         }
-        tick(context, now)
+        PumppanPrefs.clearLegacyScheduledChainState(context)
+        ScheduledBolusAlarms.cancel(context)
+        ScheduledBolusAlarms.cancelReminders(context)
+        ScheduledBolusNotifications.cancel(context)
+        ScheduledBolusNotifications.cancelReminders(context)
+        ScheduledBolusNotifications.cancelLegacyDue(context)
     }
 
     /**
-     * 建立预约（首笔仍由用户手动打）：只落盘 + 排第一条提醒闹钟，不进入倒数的链状态。
+     * 建立预约（首笔仍由用户手动打）：只在内存建立链并安排闹钟，不进入倒数的链状态。
      * 返回校验问题；非空即未建立。
      */
     fun arm(
@@ -125,17 +132,6 @@ object ScheduledBolusRuntime {
         synchronized(lock) {
             planValue = plan
             snapshotValue = idle
-        }
-        persist(context)
-        runCatching {
-            context.getSharedPreferences("WearX2", Context.MODE_PRIVATE)
-                .edit()
-                .putString(
-                    "pumppan-scheduled-last-arm",
-                    "firstDose=${plan.firstDoseMilliunits} firstAt=${plan.firstAtMillis} " +
-                        "links=${plan.links.size} at=${now}",
-                )
-                .apply()
         }
         scheduleNext(context, now)
         return emptyList()
@@ -191,17 +187,6 @@ object ScheduledBolusRuntime {
                 crossingMidnight = true
             } else {
                 snapshotValue = started
-                persist(context)
-                runCatching {
-                    context.getSharedPreferences("WearX2", Context.MODE_PRIVATE)
-                        .edit()
-                        .putString(
-                            "pumppan-scheduled-last-claim",
-                            "bolusId=$firstBolusId dose=${expectedDoseMilliunits ?: plan.firstDoseMilliunits} " +
-                                "sentAt=$sentAtMillis at=${System.currentTimeMillis()}",
-                        )
-                        .apply()
-                }
                 scheduleNext(context, sentAtMillis)
             }
         }
@@ -226,11 +211,11 @@ object ScheduledBolusRuntime {
             if (snapshot.isTerminal) return
             val aborted = ScheduledBolusChain.abort(snapshot, reason)
             snapshotValue = aborted
-            persist(context)
             ScheduledBolusAlarms.cancel(context)
+            ScheduledBolusAlarms.cancelReminders(context)
+            ScheduledBolusNotifications.cancelReminders(context)
             notifyAbort(context, aborted, reason)
         }
-        ScheduledBolusStore.clear(context)
     }
 
     /** 第一次确认；只在该笔处于提醒态时有效。确认后刷新同一条通知。 */
@@ -413,7 +398,6 @@ object ScheduledBolusRuntime {
         )
         planValue = anchoredPlan
         snapshotValue = next
-        persist(context)
         scheduleNext(context, now)
         refreshNotification(context)
         return emptyList()
@@ -499,25 +483,27 @@ object ScheduledBolusRuntime {
         )
     }
 
-    /** 提前结束（权限失败 / 明确拒绝）：整链作废。 */    fun abort(context: Context, reason: ScheduledBolusChain.AbortReason) {
+    /** 提前结束（权限失败 / 明确拒绝）：整链作废。 */
+    fun abort(context: Context, reason: ScheduledBolusChain.AbortReason) {
         cancel(context, reason)
     }
 
     /**
      * 收尾已终止的链（中止 / 完成），让界面回到可新建计划的状态。
      *
-     * 之前只清了持久化，内存里的终止快照还在：界面一直显示红卡，
-     * 而「下一步」只在 snapshot == null 时才渲染，于是用户被锁在终止态、
-     * 无法开始新的一条链（真机 23:29 复现）。这里把内存也清掉。
+     * 终止快照若留在内存里，界面会一直显示红卡，而「下一步」只在 snapshot == null 时渲染，
+     * 于是用户被锁在终止态、无法开始新的一条链（真机 23:29 复现）。这里把内存也清掉。
      */
     fun dismiss(context: Context) {
         synchronized(lock) {
             snapshotValue = null
             planValue = null
         }
-        ScheduledBolusStore.clear(context)
+        PumppanPrefs.clearLegacyScheduledChainState(context)
         ScheduledBolusAlarms.cancel(context)
+        ScheduledBolusAlarms.cancelReminders(context)
         ScheduledBolusNotifications.cancel(context)
+        ScheduledBolusNotifications.cancelReminders(context)
         ScheduledBolusNotifications.cancelLegacyDue(context)
     }
 
@@ -531,10 +517,10 @@ object ScheduledBolusRuntime {
             val after = block(snapshot)
             if (after == snapshot) return
             snapshotValue = after
-            persist(context)
-            if (after.isTerminal) {
-                ScheduledBolusStore.clear(context)
+                if (after.isTerminal) {
                 ScheduledBolusAlarms.cancel(context)
+                ScheduledBolusAlarms.cancelReminders(context)
+                ScheduledBolusNotifications.cancelReminders(context)
                 notifyAbort(context, after, after.abortReason)
             }
         }
@@ -567,9 +553,9 @@ object ScheduledBolusRuntime {
                     ScheduledBolusChain.AbortReason.GRACE_EXPIRED,
                 )
                 snapshotValue = expired
-                persist(context)
-                ScheduledBolusStore.clear(context)
-                ScheduledBolusAlarms.cancel(context)
+                        ScheduledBolusAlarms.cancel(context)
+                ScheduledBolusAlarms.cancelReminders(context)
+                ScheduledBolusNotifications.cancelReminders(context)
                 ScheduledBolusNotifications.cancelLegacyDue(context)
                 notifyAbort(context, expired, expired.abortReason)
                 return@synchronized
@@ -605,11 +591,11 @@ object ScheduledBolusRuntime {
                 return@synchronized
             }
             snapshotValue = after
-            persist(context)
-
+    
             if (after.isTerminal) {
-                ScheduledBolusStore.clear(context)
                 ScheduledBolusAlarms.cancel(context)
+                ScheduledBolusAlarms.cancelReminders(context)
+                ScheduledBolusNotifications.cancelReminders(context)
                 ScheduledBolusNotifications.cancelLegacyDue(context)
                 notifyAbort(context, after, after.abortReason)
                 return@synchronized
@@ -665,8 +651,7 @@ object ScheduledBolusRuntime {
             dose = snapshot.currentDoseMilliunits
             if (dose <= 0L) {
                 snapshotValue = ScheduledBolusChain.abort(snapshot, ScheduledBolusChain.AbortReason.SEND_FAILED)
-                persist(context)
-                return
+                        return
             }
             sendInFlight = true
             lastSendAttemptAtMillis = System.currentTimeMillis()
@@ -695,27 +680,20 @@ object ScheduledBolusRuntime {
         }
     }
 
-    /**
-     * 中止诊断：链被清掉后现场 JSON 不复存在，必须把判定输入留一份，
-     * 才能回答「首笔明明是自己点的，为什么按外来笔处理」。
-     */
+    /** 中止诊断只进 Timber/文件日志；活跃链现场不写持久化。 */
     private fun recordAbortDiagnostic(
-        context: Context,
         reason: String,
         expectedMilliunits: Long?,
         observedMilliunits: Long?,
         bolusId: Int,
     ) {
-        runCatching {
-            context.getSharedPreferences("WearX2", Context.MODE_PRIVATE)
-                .edit()
-                .putString(
-                    "pumppan-scheduled-last-abort",
-                    "reason=$reason expected=$expectedMilliunits observed=$observedMilliunits " +
-                        "bolusId=$bolusId at=${System.currentTimeMillis()}",
-                )
-                .apply()
-        }
+        Timber.w(
+            "scheduled abort: reason=%s expected=%s observed=%s bolusId=%s",
+            reason,
+            expectedMilliunits,
+            observedMilliunits,
+            bolusId,
+        )
     }
 
     /** 流水观测到的「任何一笔开始证据」。链内白名单 → ACTIVATE；白名单外 → 整链作废。 */
@@ -733,7 +711,6 @@ object ScheduledBolusRuntime {
                 // 剂量对不上（且泵确实回显了剂量）→ 用户打的是另一笔，预约按 R22 作废。
                 if (observed != null && observed != expected) {
                     recordAbortDiagnostic(
-                        context = context,
                         reason = "FOREIGN_BOLUS",
                         expectedMilliunits = expected,
                         observedMilliunits = observed,
@@ -744,8 +721,7 @@ object ScheduledBolusRuntime {
                         ScheduledBolusChain.AbortReason.FOREIGN_BOLUS,
                     )
                     snapshotValue = aborted
-                    persist(context)
-                    terminal = aborted to ScheduledBolusChain.AbortReason.FOREIGN_BOLUS
+                                terminal = aborted to ScheduledBolusChain.AbortReason.FOREIGN_BOLUS
                 } else {
                     // 单笔预约在校验层就被拒绝（R21），运行时不再保留「首笔无后续就清状态」的守卫。
                     // 首笔实际开始可能晚于计划：先按真实时刻重排，再看是否会挤进 5 分钟下限。
@@ -767,8 +743,7 @@ object ScheduledBolusRuntime {
                         val aborted = ScheduledBolusChain.abort(snapshot, reason)
                         planValue = actualPlan
                         snapshotValue = aborted
-                        persist(context)
-                        terminal = aborted to reason
+                                        terminal = aborted to reason
                         return@synchronized
                     }
                     val started = ScheduledBolusChain.start(
@@ -785,8 +760,7 @@ object ScheduledBolusRuntime {
                     )
                     planValue = actualPlan
                     snapshotValue = started
-                    persist(context)
-                    // R19：首笔晚开始可能把后续笔推过 24:00，运行时立刻终止（界面只显示 HH:mm）。
+                                // R19：首笔晚开始可能把后续笔推过 24:00，运行时立刻终止（界面只显示 HH:mm）。
                     val nextMidnight = java.time.Instant.ofEpochMilli(observation.observedAtMillis)
                         .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
                         .plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault())
@@ -797,8 +771,7 @@ object ScheduledBolusRuntime {
                             ScheduledBolusChain.AbortReason.CROSSES_MIDNIGHT,
                         )
                         snapshotValue = aborted
-                        persist(context)
-                        terminal = aborted to ScheduledBolusChain.AbortReason.CROSSES_MIDNIGHT
+                                        terminal = aborted to ScheduledBolusChain.AbortReason.CROSSES_MIDNIGHT
                     } else {
                         scheduleNext(context, observation.observedAtMillis)
                     }
@@ -830,8 +803,7 @@ object ScheduledBolusRuntime {
                     val aborted = ScheduledBolusChain.abort(after, reason)
                     planValue = actualPlan
                     snapshotValue = aborted
-                    persist(context)
-                    terminal = aborted to reason
+                                terminal = aborted to reason
                     return@synchronized
                 }
                 planValue = actualPlan
@@ -844,16 +816,16 @@ object ScheduledBolusRuntime {
             } else {
                 snapshotValue = after
             }
-            persist(context)
-            if (after.isTerminal) {
+                if (after.isTerminal) {
                 terminal = after to after.abortReason
             } else {
                 scheduleNext(context, observation.observedAtMillis)
             }
         }
         terminal?.let { (snapshot, reason) ->
-            ScheduledBolusStore.clear(context)
             ScheduledBolusAlarms.cancel(context)
+            ScheduledBolusAlarms.cancelReminders(context)
+            ScheduledBolusNotifications.cancelReminders(context)
             notifyAbort(context, snapshot, reason)
         }
         // 非终态（首笔已开始 / 本链某笔开始）也要把同一条通知切到新文案。
@@ -869,10 +841,10 @@ object ScheduledBolusRuntime {
             val after = ScheduledBolusChain.onTerminal(snapshot, bolusId, terminalStatusId)
             if (after == snapshot) return
             snapshotValue = after
-            persist(context)
-            if (after.isTerminal) {
-                ScheduledBolusStore.clear(context)
+                if (after.isTerminal) {
                 ScheduledBolusAlarms.cancel(context)
+                ScheduledBolusAlarms.cancelReminders(context)
+                ScheduledBolusNotifications.cancelReminders(context)
                 notifyAbort(context, after, after.abortReason)
             } else {
                 scheduleNext(context, now)
@@ -883,17 +855,12 @@ object ScheduledBolusRuntime {
 
     // ---- 内部 ----
 
-    private fun persist(context: Context) {
-        val plan = planValue ?: return
-        val snapshot = snapshotValue ?: return
-        ScheduledBolusStore.save(context, plan, snapshot)
-    }
-
     /** 下一条闹钟：IDLE→首笔提醒；COUNTING→提前量；NOTIFIED/ARMED→到点；ALERTING→确认截止。 */
     private fun scheduleNext(context: Context, now: Long) {
         val config = ScheduledBolusConfig.load(context)
         val plan = planValue ?: return
         val snapshot = snapshotValue ?: return
+        scheduleReminders(context, snapshot, now)
         val at = when (snapshot.state) {
             ScheduledBolusChain.State.IDLE -> plan.firstAtMillis - config.advanceNoticeMs
             ScheduledBolusChain.State.COUNTING -> snapshot.dueAtMillis - config.advanceNoticeMs
@@ -916,6 +883,29 @@ object ScheduledBolusRuntime {
             else -> null
         } ?: return
         ScheduledBolusAlarms.schedule(context, at, now)
+    }
+
+    private fun scheduleReminders(
+        context: Context,
+        snapshot: ScheduledBolusChain.Snapshot,
+        now: Long,
+    ) {
+        ScheduledBolusAlarms.cancelReminders(context)
+        ScheduledBolusNotifications.cancelReminders(context)
+        snapshot.runs.forEachIndexed { index, run ->
+            val reminder = run.link.reminder ?: return@forEachIndexed
+            val atMillis = reminder.absoluteAtMillis
+                ?: reminder.offsetAfterStartMs?.let { offset ->
+                    run.startedAtMillis?.let { it + offset }
+                } ?: return@forEachIndexed
+            ScheduledBolusAlarms.scheduleReminder(context, index, atMillis, now)
+        }
+    }
+
+    /** 独立提醒闹钟入口：只展示非胰岛素通知，不确认、不发送。 */
+    fun showReminder(context: Context, index: Int) {
+        val snapshot = synchronized(lock) { snapshotValue } ?: return
+        ScheduledBolusNotifications.showReminder(context, snapshot, index)
     }
 
     private fun notifyAbort(

@@ -32,7 +32,7 @@ class ScheduledBolusRuntimeFirstDoseTest {
     @After
     fun tearDown() {
         ScheduledBolusRuntime.cancel(context)
-        ScheduledBolusStore.clear(context)
+        ScheduledBolusRuntime.resetAfterProcessDeath(context)
     }
 
     @Test

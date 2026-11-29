@@ -50,6 +50,14 @@ data class ScheduledBolusConfig(
     val firstSendLinkWaitMs: Long = DEFAULT_FIRST_SEND_LINK_WAIT_MS,
     /** 首笔等待链路时的轮询间隔。 */
     val linkWaitPollMs: Long = DEFAULT_LINK_WAIT_POLL_MS,
+    /** 后续笔提醒的默认相对偏移（从该笔开始证据起算）。 */
+    val reminderDefaultOffsetMs: Long = DEFAULT_REMINDER_OFFSET_MS,
+    /** 后续笔提醒相对偏移下限；不能为 0 或负数。 */
+    val reminderMinOffsetMs: Long = DEFAULT_REMINDER_MIN_OFFSET_MS,
+    /** 后续笔提醒相对偏移上限。 */
+    val reminderMaxOffsetMs: Long = DEFAULT_REMINDER_MAX_OFFSET_MS,
+    /** 提醒通知响过后自动清除的存活时间。 */
+    val reminderTtlMs: Long = DEFAULT_REMINDER_TTL_MS,
 ) {
     /** 夹取到合法区间：提前量 0–上限；链长至少 1。 */
     fun normalized(): ScheduledBolusConfig = copy(
@@ -65,6 +73,10 @@ data class ScheduledBolusConfig(
         preflightLinkFreshMs = preflightLinkFreshMs.coerceAtLeast(1_000L),
         firstSendLinkWaitMs = firstSendLinkWaitMs.coerceIn(0L, 5L * 60 * 1000),
         linkWaitPollMs = linkWaitPollMs.coerceIn(200L, 5_000L),
+        reminderMinOffsetMs = reminderMinOffsetMs.coerceAtLeast(1_000L),
+        reminderDefaultOffsetMs = reminderDefaultOffsetMs.coerceIn(reminderMinOffsetMs, reminderMaxOffsetMs),
+        reminderMaxOffsetMs = reminderMaxOffsetMs.coerceAtLeast(reminderMinOffsetMs),
+        reminderTtlMs = reminderTtlMs.coerceAtLeast(1_000L),
     )
 
     companion object {
@@ -84,6 +96,10 @@ data class ScheduledBolusConfig(
         /** 用户 2026-11-22 口径：首笔等人/等链最多 1 分钟，超时判负。 */
         const val DEFAULT_FIRST_SEND_LINK_WAIT_MS = 60_000L
         const val DEFAULT_LINK_WAIT_POLL_MS = 1_000L
+        const val DEFAULT_REMINDER_OFFSET_MS = 5L * 60 * 1000
+        const val DEFAULT_REMINDER_MIN_OFFSET_MS = 1L * 60 * 1000
+        const val DEFAULT_REMINDER_MAX_OFFSET_MS = 120L * 60 * 1000
+        const val DEFAULT_REMINDER_TTL_MS = 5L * 60 * 1000
 
         private const val ASSET_NAME = "pump-capabilities.json"
 
@@ -104,6 +120,10 @@ data class ScheduledBolusConfig(
                     preflightLinkFreshMs = PumppanPrefs.scheduledLinkFreshMs(context),
                     firstSendLinkWaitMs = PumppanPrefs.scheduledFirstSendLinkWaitMs(context) ?: base.firstSendLinkWaitMs,
                     linkWaitPollMs = PumppanPrefs.scheduledLinkWaitPollMs(context) ?: base.linkWaitPollMs,
+                    reminderDefaultOffsetMs = PumppanPrefs.scheduledReminderDefaultOffsetMs(context) ?: base.reminderDefaultOffsetMs,
+                    reminderMinOffsetMs = PumppanPrefs.scheduledReminderMinOffsetMs(context) ?: base.reminderMinOffsetMs,
+                    reminderMaxOffsetMs = PumppanPrefs.scheduledReminderMaxOffsetMs(context) ?: base.reminderMaxOffsetMs,
+                    reminderTtlMs = PumppanPrefs.scheduledReminderTtlMs(context) ?: base.reminderTtlMs,
                 )
             }.normalized()
         }
@@ -129,6 +149,10 @@ data class ScheduledBolusConfig(
                 preflightLinkFreshMs = limits.optLong("scheduledPreflightLinkFreshMs", DEFAULT_PREFLIGHT_LINK_FRESH_MS),
                 firstSendLinkWaitMs = limits.optLong("scheduledFirstSendLinkWaitMs", DEFAULT_FIRST_SEND_LINK_WAIT_MS),
                 linkWaitPollMs = limits.optLong("scheduledLinkWaitPollMs", DEFAULT_LINK_WAIT_POLL_MS),
+                reminderDefaultOffsetMs = limits.optLong("scheduledReminderDefaultOffsetMs", DEFAULT_REMINDER_OFFSET_MS),
+                reminderMinOffsetMs = limits.optLong("scheduledReminderMinOffsetMs", DEFAULT_REMINDER_MIN_OFFSET_MS),
+                reminderMaxOffsetMs = limits.optLong("scheduledReminderMaxOffsetMs", DEFAULT_REMINDER_MAX_OFFSET_MS),
+                reminderTtlMs = limits.optLong("scheduledReminderTtlMs", DEFAULT_REMINDER_TTL_MS),
             )
         }
     }

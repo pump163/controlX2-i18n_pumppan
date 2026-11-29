@@ -33,6 +33,8 @@ object ScheduledBolusNotifications {
 
     const val CHANNEL_ID = NotificationRegistry.SCHEDULED_ALERT_CHANNEL_ID
     const val NOTIFICATION_ID = NotificationRegistry.SCHEDULED_CHAIN_NOTIFICATION_ID
+    private const val REMINDER_CHANNEL_ID = NotificationRegistry.SCHEDULED_REMINDER_CHANNEL_ID
+    private const val REMINDER_ID_BASE = NotificationRegistry.SCHEDULED_REMINDER_NOTIFICATION_ID_BASE
 
     /** 旧版每笔到点通知的 ID 基数；保留只用于清理升级前的残留通知。 */
     private const val LEGACY_DUE_ALERT_ID_BASE = 4300
@@ -52,6 +54,22 @@ object ScheduledBolusNotifications {
             setShowBadge(true)
             enableVibration(true)
             enableLights(true)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun ensureReminderChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val channel = NotificationChannel(
+            REMINDER_CHANNEL_ID,
+            context.getString(R.string.scheduled_reminder_channel_name),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = context.getString(R.string.scheduled_reminder_channel_name)
+            setShowBadge(true)
+            enableVibration(false)
+            enableLights(false)
         }
         manager.createNotificationChannel(channel)
     }
@@ -231,6 +249,53 @@ object ScheduledBolusNotifications {
         runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
     }
 
+    /** 展示后续笔的独立提醒；不是胰岛素确认动作，不携带确认/取消按钮。 */
+    fun showReminder(
+        context: Context,
+        snapshot: ScheduledBolusChain.Snapshot,
+        index: Int,
+    ) {
+        val run = snapshot.runs.getOrNull(index) ?: return
+        val reminder = run.link.reminder ?: return
+        val atMillis = reminder.absoluteAtMillis
+            ?: reminder.offsetAfterStartMs?.let { offset ->
+                run.startedAtMillis?.let { it + offset }
+            } ?: return
+        ensureReminderChannel(context)
+        val ttlMs = ScheduledBolusConfig.load(context).reminderTtlMs
+        val title = context.getString(R.string.scheduled_reminder_title)
+        val text = context.getString(
+            R.string.scheduled_reminder_text,
+            index + 2,
+            doseText(run.link.doseMilliunits),
+            clockText(atMillis),
+        )
+        val builder = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
+            .setSmallIcon(R.drawable.bolus_icon)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openPendingIntent(context))
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setTimeoutAfter(ttlMs)
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(REMINDER_ID_BASE + index, builder.build())
+        }
+    }
+
+    fun cancelReminders(context: Context) {
+        for (index in 0 until 2) {
+            runCatching {
+                NotificationManagerCompat.from(context).cancel(REMINDER_ID_BASE + index)
+            }
+        }
+    }
+
     /** 清理旧版「每笔到点」通知的残留；新实现不再创建这些 ID。 */
     fun cancelLegacyDue(context: Context) {
         for (i in 0 until LEGACY_MAX_LINKS) {
@@ -268,6 +333,6 @@ object ScheduledBolusNotifications {
     private fun doseText(milliunits: Long): String =
         String.format(Locale.US, "%.2f", milliunits / 1000.0)
 
-    /** 从通知进入 App 时用于定位到预约界面；当前只作标记，不改变导航。 */
+    /** 从通知进入 App 时携带；MainActivity 据此定位到大剂量分区的「定时」标签。 */
     const val EXTRA_OPEN_SCHEDULED = "pumppan.open_scheduled"
 }

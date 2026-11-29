@@ -112,6 +112,9 @@ fun ScheduledBolusTab(
     val doses = remember { mutableStateListOf("", "", "") }
     val intervals = remember { mutableStateListOf("", "") }
     val times = remember { mutableStateListOf("", "") }
+    val reminderDefaultMinutes = remember { config.reminderDefaultOffsetMs / 60_000L }
+    val reminderMinutes = remember { mutableStateListOf(reminderDefaultMinutes.toString(), reminderDefaultMinutes.toString()) }
+    val reminderTimes = remember { mutableStateListOf("", "") }
     var absoluteMode by rememberSaveable { mutableStateOf(false) }
 
     var confirming by remember { mutableStateOf(false) }
@@ -144,6 +147,10 @@ fun ScheduledBolusTab(
         doses[2] = ""
         intervals[0] = (preset.intervalAfterPreviousMs / 60_000L).toString()
         intervals[1] = ""
+        reminderMinutes[0] = reminderDefaultMinutes.toString()
+        reminderMinutes[1] = reminderDefaultMinutes.toString()
+        reminderTimes[0] = ""
+        reminderTimes[1] = ""
         toastText = context.getString(
             R.string.scheduled_preset_applied,
             index + 1,
@@ -197,6 +204,8 @@ fun ScheduledBolusTab(
         plan.resolvedLinks().take(2).forEachIndexed { i, link ->
             doses[i + 1] = uPlain(link.doseMilliunits)
             intervals[i] = (link.delayAfterPreviousMs / 60_000L).toString()
+            link.reminder?.offsetAfterStartMs?.let { reminderMinutes[i] = (it / 60_000L).toString() }
+            link.reminder?.absoluteAtMillis?.let { reminderTimes[i] = clock.format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())) }
         }
     }
 
@@ -219,18 +228,35 @@ fun ScheduledBolusTab(
                 if (i == 0 && doses[2].isNotBlank()) return null // 中间空、第三行有值 → 不合法
                 continue
             }
+            val reminder = if (absoluteMode) {
+                val raw = reminderTimes[i].trim()
+                if (raw.isBlank()) null
+                else {
+                    val at = parseClock(raw, now) ?: return null
+                    ScheduledBolusChain.Reminder(absoluteAtMillis = at)
+                }
+            } else {
+                val raw = reminderMinutes[i].trim()
+                if (raw.isBlank()) null
+                else {
+                    val minutes = raw.toLongOrNull() ?: return null
+                    ScheduledBolusChain.Reminder(offsetAfterStartMs = minutes * 60_000L)
+                }
+            }
             if (absoluteMode) {
                 val at = parseClock(times[i], now) ?: return null
                 links += ScheduledBolusChain.Link(
                     doseMilliunits = dose,
                     delayAfterPreviousMs = 0L,
                     absoluteAtMillis = at,
+                    reminder = reminder,
                 )
             } else {
                 val minutes = intervals[i].trim().toLongOrNull() ?: return null
                 links += ScheduledBolusChain.Link(
                     doseMilliunits = dose,
                     delayAfterPreviousMs = minutes * 60_000L,
+                    reminder = reminder,
                 )
             }
         }
@@ -255,7 +281,7 @@ fun ScheduledBolusTab(
     }
 
     /**
-     * 第三阶段「应用」：只改尚未锁定的后续笔，先校验、通过才落盘。
+     * 第三阶段「应用」：只改尚未锁定的后续笔，先校验、通过才更新内存链。
      * 不通过时保留原链，输入框留给用户继续改。
      */
     fun applyEditedPlan() {
@@ -287,7 +313,7 @@ fun ScheduledBolusTab(
             return
         }
 
-        // 点击即生成「本次唯一」的执行链：先落盘 IDLE，后续等待/发送/判定全部读这条链。
+        // 点击即生成「本次唯一」的内存链：先进入 IDLE，后续等待/发送/判定全部读这条链。
         // 点击前界面上的时间只作参考，不参与任何判定。
         val token = ++executionToken
         executing = true
@@ -393,7 +419,7 @@ fun ScheduledBolusTab(
                     executing = false
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                // 页面销毁导致协程取消：已落盘的 IDLE 链不能留在后台无主等待。
+                // 页面销毁导致协程取消：IDLE 内存链不能留在后台无主等待。
                 if (!handedOff && token == executionToken) {
                     ScheduledBolusRuntime.cancel(
                         context,
@@ -418,6 +444,8 @@ fun ScheduledBolusTab(
         for (i in doses.indices) doses[i] = ""
         for (i in intervals.indices) intervals[i] = ""
         for (i in times.indices) times[i] = ""
+        for (i in reminderMinutes.indices) reminderMinutes[i] = reminderDefaultMinutes.toString()
+        for (i in reminderTimes.indices) reminderTimes[i] = ""
         confirming = false
         confirmPlan = null
         issues = emptyList()
@@ -445,7 +473,7 @@ fun ScheduledBolusTab(
         toastText = context.getString(R.string.bolus_v2_preset_added)
     }
 
-    /** 执行中取消：先让入口代际失效，再落盘终止，避免旧协程在取消后继续发首笔。 */
+    /** 执行中取消：先让入口代际失效，再终止内存链，避免旧协程在取消后继续发首笔。 */
     fun cancelActiveRun() {
         executionToken++
         executing = false
@@ -552,8 +580,8 @@ fun ScheduledBolusTab(
                 return context.getString(R.string.scheduled_row_due_at, clockText(at))
             }
 
-            // 首笔的「已开始」时刻优先取链里持久化的值：进程重启会清空内存流水，
-            // 只靠 ledger 会退回 anchorAtMillis（它已被后一笔推进，显示成错误时间）。
+            // 首笔的「已开始」时刻优先取内存链里的值；只靠 ledger 会退回 anchorAtMillis
+            //（它已被后一笔推进，显示成错误时间）。
             BolusLedger.version.value
             val firstStartedAt = snap?.firstStartedAtMillis
                 ?: snap?.knownBolusIds?.firstOrNull()?.let { BolusLedger.entry(it)?.startedAtMillis }
@@ -599,6 +627,16 @@ fun ScheduledBolusTab(
                         times[0] = it
                         issues = emptyList()
                     },
+                    reminderInterval = if (!absoluteMode) reminderMinutes[0] else null,
+                    onReminderInterval = {
+                        reminderMinutes[0] = it
+                        issues = emptyList()
+                    },
+                    reminderTime = if (absoluteMode) reminderTimes[0] else null,
+                    onReminderTime = {
+                        reminderTimes[0] = it
+                        issues = emptyList()
+                    },
                     hint = linkHint(linkIndex),
                     enabled = rowEditable(linkIndex),
                 )
@@ -620,6 +658,16 @@ fun ScheduledBolusTab(
                     time = if (absoluteMode) times[1] else null,
                     onTime = {
                         times[1] = it
+                        issues = emptyList()
+                    },
+                    reminderInterval = if (!absoluteMode) reminderMinutes[1] else null,
+                    onReminderInterval = {
+                        reminderMinutes[1] = it
+                        issues = emptyList()
+                    },
+                    reminderTime = if (absoluteMode) reminderTimes[1] else null,
+                    onReminderTime = {
+                        reminderTimes[1] = it
                         issues = emptyList()
                     },
                     hint = linkHint(linkIndex),
@@ -748,7 +796,7 @@ fun ScheduledBolusTab(
                             BolusDeliveryEvidence.FAILED -> context.getString(R.string.scheduled_row_failed)
                             BolusDeliveryEvidence.SENT -> context.getString(
                                 R.string.scheduled_row_sent_at,
-                                // 已发出：优先链里持久化的首笔发出时刻（跨进程有效）；
+                                // 已发出：优先内存链里的首笔发出时刻；
                                 // 再退回流水 / anchor。不能只用 anchor：它会被后一笔推进。
                                 clockOf(
                                     snapNow.firstSentAtMillis
@@ -971,14 +1019,16 @@ fun ScheduledBolusTab(
                             ),
                         )
                     }
-                    OutlinedButton(
-                        onClick = { addPresetFromForm() },
-                        enabled = !executing,
-                        modifier = Modifier.semantics {
-                            contentDescription = context.getString(R.string.scheduled_preset_add_action)
-                        },
-                    ) {
-                        Text("+", style = MaterialTheme.typography.titleLarge)
+                    if (!absoluteMode) {
+                        OutlinedButton(
+                            onClick = { addPresetFromForm() },
+                            enabled = !executing,
+                            modifier = Modifier.semantics {
+                                contentDescription = context.getString(R.string.scheduled_preset_add_action)
+                            },
+                        ) {
+                            Text("+", style = MaterialTheme.typography.titleLarge)
+                        }
                     }
                     Button(
                         onClick = {
@@ -1101,6 +1151,10 @@ private fun PointRow(
     onInterval: ((String) -> Unit)? = null,
     time: String? = null,
     onTime: ((String) -> Unit)? = null,
+    reminderInterval: String? = null,
+    onReminderInterval: ((String) -> Unit)? = null,
+    reminderTime: String? = null,
+    onReminderTime: ((String) -> Unit)? = null,
     timeLabel: String? = null,
     /** 行首的状态提示（计划 / 预计 / 已开始 / 输注中）；为空即不显示。 */
     hint: String? = null,
@@ -1148,12 +1202,42 @@ private fun PointRow(
             if (time != null && onTime != null) {
                 OutlinedTextField(
                     value = time,
-                    onValueChange = { onTime(it.take(5)) },
+                    onValueChange = { onTime(normalizeClockInput(it)) },
                     label = { Text(stringResource(R.string.scheduled_field_time)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     enabled = enabled,
                     modifier = Modifier.weight(1.6f),
                 )
+            }
+        }
+        if ((reminderInterval != null && onReminderInterval != null) ||
+            (reminderTime != null && onReminderTime != null)
+        ) {
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (reminderInterval != null && onReminderInterval != null) {
+                    OutlinedTextField(
+                        value = reminderInterval,
+                        onValueChange = { onReminderInterval(it.filter { c -> c.isDigit() }.take(3)) },
+                        label = { Text(stringResource(R.string.scheduled_field_reminder_interval)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        enabled = enabled,
+                        modifier = Modifier.weight(1.6f),
+                    )
+                }
+                if (reminderTime != null && onReminderTime != null) {
+                    OutlinedTextField(
+                        value = reminderTime,
+                        onValueChange = { onReminderTime(normalizeClockInput(it)) },
+                        label = { Text(stringResource(R.string.scheduled_field_reminder_time)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        enabled = enabled,
+                        modifier = Modifier.weight(1.6f),
+                    )
+                }
             }
         }
     }
@@ -1188,16 +1272,26 @@ private fun reloadPresets(
 private fun parseDose(text: String): Long? =
     text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }?.let { (it * 1000).toLong() }
 
-/** 把 `HH:mm` 落到「今天」；不跨天，所以不加日期修正。 */
+/** 把 4 位 `hhmm` 或 `HH:mm` 落到「今天」；不跨天，所以不加日期修正。 */
 private fun parseClock(text: String, now: Long): Long? {
-    val parts = text.trim().split(":")
-    if (parts.size != 2) return null
-    val hour = parts[0].toIntOrNull() ?: return null
-    val minute = parts[1].toIntOrNull() ?: return null
+    val clean = text.trim().replace(":", "")
+    if (clean.length != 4) return null
+    val hour = clean.substring(0, 2).toIntOrNull() ?: return null
+    val minute = clean.substring(2, 4).toIntOrNull() ?: return null
     if (hour !in 0..23 || minute !in 0..59) return null
     val date = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
     return LocalDateTime.of(date, java.time.LocalTime.of(hour, minute))
         .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+}
+
+/** 时刻输入只保留 4 位数字；凑满 4 位后显示为 `HH:mm`。 */
+private fun normalizeClockInput(raw: String): String {
+    val digits = raw.filter { it.isDigit() }.take(4)
+    if (digits.length < 4) return digits
+    val hour = digits.substring(0, 2).toIntOrNull() ?: return digits
+    val minute = digits.substring(2, 4).toIntOrNull() ?: return digits
+    if (hour !in 0..23 || minute !in 0..59) return digits
+    return digits.substring(0, 2) + ":" + digits.substring(2, 4)
 }
 
 private fun uText(milliunits: Long): String =
@@ -1275,6 +1369,7 @@ private fun abortLabel(reason: ScheduledBolusChain.AbortReason): String = string
     },
 )
 
+@Composable
 private fun issueText(issue: PlanIssue, limits: BolusLimits): String {
     // 计划/运行时的所有 step 已统一为 1 基界面笔号，这里不再做二次位移。
     val step = when (issue) {
@@ -1285,6 +1380,9 @@ private fun issueText(issue: PlanIssue, limits: BolusLimits): String {
         is PlanIssue.IntervalTooShort -> issue.step
         is PlanIssue.IntervalTooLong -> issue.step
         is PlanIssue.LinkLocked -> issue.step
+        is PlanIssue.ReminderOffsetTooSmall -> issue.step
+        is PlanIssue.ReminderOffsetTooLarge -> issue.step
+        is PlanIssue.ReminderBeforeLink -> issue.step
         else -> 0
     }
     return when (issue) {
@@ -1298,6 +1396,20 @@ private fun issueText(issue: PlanIssue, limits: BolusLimits): String {
         is PlanIssue.IntervalTooLong -> "第 $step 笔间隔多于 ${issue.maxMs / 60_000} 分钟"
         is PlanIssue.FirstTimeInPast -> "第一笔时刻已经过去"
         is PlanIssue.LinkLocked -> "第 $step 笔已锁定，不能修改"
+        is PlanIssue.ReminderOffsetTooSmall -> stringResource(
+            R.string.scheduled_reminder_issue_too_short,
+            step,
+            issue.minMs / 60_000L,
+        )
+        is PlanIssue.ReminderOffsetTooLarge -> stringResource(
+            R.string.scheduled_reminder_issue_too_long,
+            step,
+            issue.maxMs / 60_000L,
+        )
+        is PlanIssue.ReminderBeforeLink -> stringResource(
+            R.string.scheduled_reminder_issue_before_link,
+            step,
+        )
         else -> ""
     }
 }
