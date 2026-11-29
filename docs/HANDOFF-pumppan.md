@@ -2,7 +2,7 @@
 
 > 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-29**（定时链纯内存收口、独立提醒、新定时页深链）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
-> 当前代码 HEAD：`6cd4f89d`（定时链纯内存收口、独立提醒、新定时页深链）；前序 `083d5f38` 为 2026-11-28 大剂量 UI 交接记录，`b3c01636` 为向导/校准/定时预设 UI 收口。工作树个人草稿未入库。
+> 当前代码 HEAD：`9e2e9663`（定时提醒文案收口与残留实验标注清理）；前序 `5e1c654a` 为定时链纯内存收口交接记录，`6cd4f89d` 为纯内存链、独立提醒与新定时页深链代码提交。工作树个人草稿未入库。
 > **提交范围（2026-11-12 历史快照）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。**当前口径以顶部 2026-11-29 节为准。**
 > 本文档自包含，可脱离对话记录直接接手。
 >
@@ -15,16 +15,16 @@
 **已落地**
 - **活跃链纯内存**：App 崩溃、被杀、系统冻结或重启后不恢复、不补发、不续跑后续笔；启动只清理升级前遗留的链 JSON、诊断 prefs、闹钟、链通知与提醒通知。旧 `ScheduledBolusStore` 与 `ScheduledBolusStoreTest` 已删除。
 - **独立提醒**：只挂第 2/3 笔；提醒是独立非胰岛素通知，不接确认、不发 `-98`、不计入 3 笔胰岛素链、不进预设。相对提醒从对应笔开始证据顺延，默认 +5 分钟、下限 +1 分钟、上限 120 分钟；绝对提醒填当天钟点且不得早于对应胰岛素笔；提醒通知响过后按 5 分钟 TTL 自动清除。
-- **文案口径**：UI、渠道、通知标题与字段统一叫「提醒」/`Reminder`；不再使用「进食提醒」「用餐提醒」等用途名。
+- **文案口径**：UI、渠道、通知标题与字段统一叫「提醒」/`Reminder`；不再使用「进食提醒」「用餐提醒」等用途名；残留的「实验/Experimental」定时链标注和未引用旧字符串已清理。
 - **表单与深链**：绝对模式收 4 位 `hhmm`，凑满显示 `HH:mm`；绝对模式隐藏底栏 `+` 存预设；旧 `ScheduledBolusEditor.kt` 删除，通知点击进入 `BolusV2Section` 的 `BolusTab.SCHEDULED`。
 - **配置与清理**：提醒默认/下限/上限/TTL 已进 `pump-capabilities.json`、`PumppanPrefs` 与 `ScheduledBolusConfig`；Manifest 移除未配合 boot 接收器使用的 `RECEIVE_BOOT_COMPLETED`，`ScheduledBolusReceiver` 仍注册。
 
 **验证**
-- `:mobile:testReleaseUnitTest`：**532 tests，0 failures，0 errors，0 skipped**。
-- `:mobile:assembleRelease :wear:assembleRelease`：`BUILD SUCCESSFUL`，4m9s，257 actionable tasks；`:wear:testReleaseUnitTest` 通过。
+- `:mobile:testReleaseUnitTest`：**532 tests，0 failures，0 errors，0 skipped**；`:wear:testReleaseUnitTest`：**7 tests，0 failures，0 errors，0 skipped**。
+- `:mobile:assembleRelease :wear:assembleRelease`：`BUILD SUCCESSFUL`，2m50s，257 actionable tasks。
 - APK 已覆盖 `D:\Programming\apk`：
-  - `mobile-release_pumppan.apk`：23,737,367 B，SHA-256 `98B48411DB267DE5BEFC980CE4DEC3AFD8E127036DF20BAA2CC5E9B3191172E3`。
-  - `wear-release_pumppan.apk`：23,675,731 B，SHA-256 `B599F35E3DEFD0FF0CA47DBB86A2F1FA725351CCEA7D3C20F29A247ACDFC3E6E`。
+  - `mobile-release_pumppan.apk`：23,735,731 B，SHA-256 `19EE6567C6AC80A1E9394C5FDD8900A1927B06115BB9B8638A9E53C17759A8AB`。
+  - `wear-release_pumppan.apk`：23,675,731 B，SHA-256 `1B70135E05CC1EC868D0D5967B0CB3E411C39658380791AEC54A58333A108BF4`。
   - wear APK 不能直装手机；`INSTALL_FAILED_MISSING_SHARED_LIBRARY: com.google.android.wearable` 为预期，需连手表安装。
 
 **未做 / 待验**
