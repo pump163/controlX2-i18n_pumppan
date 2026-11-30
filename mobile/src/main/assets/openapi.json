@@ -526,6 +526,33 @@
         }
       }
     },
+    "/api/scheduled/state": {
+      "get": {
+        "summary": "Scheduled bolus chain runtime state",
+        "description": "Read-only snapshot and planned links for the in-memory scheduled bolus chain. Snapshot is null after the process starts with no active chain.",
+        "responses": {
+          "200": {
+            "description": "Current snapshot and plan",
+            "content": {
+              "application/json": {
+                "schema": {"type": "object"}
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/Error"}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/historylog/status": {
       "get": {
         "summary": "History log status",

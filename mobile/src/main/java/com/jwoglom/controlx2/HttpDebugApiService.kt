@@ -334,6 +334,7 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
                 method == Method.GET && uri == "/api/comm/messages" -> handleMessagingStream(session)
                 method == Method.POST && uri == "/api/comm/messages" -> handleMessagingPost(session)
                 method == Method.GET && uri == "/api/prefs" -> handlePrefsGet()
+                method == Method.GET && uri == "/api/scheduled/state" -> handleScheduledState()
                 method == Method.GET && uri == "/api/historylog/status" -> handleHistoryLogStatus(session)
                 method == Method.GET && uri == "/api/historylog/stats" -> handleHistoryLogStats(session)
                 method == Method.GET && uri == "/api/historylog/entries" -> handleHistoryLogEntries(session)
@@ -590,6 +591,84 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
                     errorJson.toString()
                 )
             }
+        }
+
+        private fun handleScheduledState(): Response {
+            try {
+                val snapshot = com.pumppan.controlx2.scheduled.ScheduledBolusRuntime.currentSnapshot()
+                val plan = com.pumppan.controlx2.scheduled.ScheduledBolusRuntime.currentPlan()
+                val root = JSONObject()
+                root.put("snapshot", snapshot?.let { snapshotJson(it) } ?: JSONObject.NULL)
+                root.put("plan", plan?.let { planJson(it) } ?: JSONObject.NULL)
+                return newFixedLengthResponse(
+                    Response.Status.OK,
+                    "application/json",
+                    root.toString(),
+                )
+            } catch (e: Exception) {
+                Timber.e(e, "Error getting scheduled chain state")
+                val errorJson = JSONObject()
+                errorJson.put("error", e.message)
+                return newFixedLengthResponse(
+                    Response.Status.INTERNAL_ERROR,
+                    "application/json",
+                    errorJson.toString(),
+                )
+            }
+        }
+
+        private fun snapshotJson(snapshot: com.pumppan.controlx2.scheduled.ScheduledBolusChain.Snapshot): JSONObject {
+            val json = JSONObject()
+            json.put("chainId", snapshot.chainId)
+            json.put("state", snapshot.state.name)
+            json.put("index", snapshot.index)
+            json.put("anchorAtMillis", snapshot.anchorAtMillis)
+            json.put("dueAtMillis", snapshot.dueAtMillis)
+            json.put("requireConfirmation", snapshot.requireConfirmation)
+            json.put("confirmDeadlineAtMillis", snapshot.confirmDeadlineAtMillis)
+            json.put("firstSentAtMillis", snapshot.firstSentAtMillis)
+            json.put("firstStartedAtMillis", snapshot.firstStartedAtMillis)
+            json.put("lastNotifiedAtMillis", snapshot.lastNotifiedAtMillis)
+            json.put("abortReason", snapshot.abortReason?.name)
+            json.put("currentDoseMilliunits", snapshot.currentDoseMilliunits)
+
+            val runs = JSONArray()
+            snapshot.runs.forEachIndexed { index, run ->
+                val runJson = JSONObject()
+                runJson.put("index", index)
+                runJson.put("doseMilliunits", run.link.doseMilliunits)
+                runJson.put("delayAfterPreviousMs", run.link.delayAfterPreviousMs)
+                runJson.put("absoluteAtMillis", run.link.absoluteAtMillis)
+                runJson.put("reminderAbsoluteAtMillis", run.link.reminder?.absoluteAtMillis)
+                runJson.put("reminderOffsetAfterStartMs", run.link.reminder?.offsetAfterStartMs)
+                runJson.put("startedAtMillis", run.startedAtMillis)
+                runJson.put("sentAtMillis", run.sentAtMillis)
+                runJson.put("bolusId", run.bolusId)
+                runJson.put("deliveredMilliunits", run.deliveredMilliunits)
+                runJson.put("terminalStatusId", run.terminalStatusId)
+                runs.put(runJson)
+            }
+            json.put("runs", runs)
+            return json
+        }
+
+        private fun planJson(plan: com.pumppan.controlx2.scheduled.ScheduledPlan): JSONObject {
+            val json = JSONObject()
+            json.put("firstAtMillis", plan.firstAtMillis)
+            json.put("firstDoseMilliunits", plan.firstDoseMilliunits)
+            val links = JSONArray()
+            plan.links.forEachIndexed { index, link ->
+                val linkJson = JSONObject()
+                linkJson.put("index", index)
+                linkJson.put("doseMilliunits", link.doseMilliunits)
+                linkJson.put("delayAfterPreviousMs", link.delayAfterPreviousMs)
+                linkJson.put("absoluteAtMillis", link.absoluteAtMillis)
+                linkJson.put("reminderAbsoluteAtMillis", link.reminder?.absoluteAtMillis)
+                linkJson.put("reminderOffsetAfterStartMs", link.reminder?.offsetAfterStartMs)
+                links.put(linkJson)
+            }
+            json.put("links", links)
+            return json
         }
 
         private fun getPumpSidFromSession(session: IHTTPSession?): Int? {

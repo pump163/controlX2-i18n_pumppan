@@ -93,10 +93,12 @@ object ScheduledBolusRuntime {
      * 进程重启/被杀后只清理升级前遗留的闹钟、通知和链现场；不恢复、不补发、不续跑后续胰岛素笔。
      */
     fun resetAfterProcessDeath(context: Context) {
+        val existingState = synchronized(lock) { snapshotValue?.state?.name }
         synchronized(lock) {
             planValue = null
             snapshotValue = null
         }
+        Timber.w("scheduled reset: reason=process-start existingState=%s", existingState)
         PumppanPrefs.clearLegacyScheduledChainState(context)
         ScheduledBolusAlarms.cancel(context)
         ScheduledBolusAlarms.cancelReminders(context)
@@ -133,6 +135,13 @@ object ScheduledBolusRuntime {
             planValue = plan
             snapshotValue = idle
         }
+        Timber.i(
+            "scheduled armed: chainId=%s firstAt=%d firstDose=%d links=%d",
+            idle.chainId,
+            plan.firstAtMillis,
+            plan.firstDoseMilliunits,
+            plan.links.size,
+        )
         scheduleNext(context, now)
         return emptyList()
     }
@@ -211,6 +220,12 @@ object ScheduledBolusRuntime {
             if (snapshot.isTerminal) return
             val aborted = ScheduledBolusChain.abort(snapshot, reason)
             snapshotValue = aborted
+            Timber.w(
+                "scheduled abort: reason=%s chainId=%s index=%d",
+                reason,
+                snapshot.chainId,
+                snapshot.index,
+            )
             ScheduledBolusAlarms.cancel(context)
             ScheduledBolusAlarms.cancelReminders(context)
             ScheduledBolusNotifications.cancelReminders(context)
@@ -913,6 +928,14 @@ object ScheduledBolusRuntime {
         snapshot: ScheduledBolusChain.Snapshot,
         reason: ScheduledBolusChain.AbortReason?,
     ) {
+        Timber.w(
+            "scheduled terminal: chainId=%s state=%s reason=%s index=%d dueAt=%d",
+            snapshot.chainId,
+            snapshot.state,
+            reason,
+            snapshot.index,
+            snapshot.dueAtMillis,
+        )
         // 终态保留一条完成/中止提示；旧的每笔到点通知仍清理。
         ScheduledBolusNotifications.showTerminal(context, snapshot, reason)
         ScheduledBolusNotifications.cancelLegacyDue(context)

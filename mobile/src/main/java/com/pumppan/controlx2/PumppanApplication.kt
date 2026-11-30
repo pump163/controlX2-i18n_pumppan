@@ -18,6 +18,7 @@ import com.jwoglom.controlx2.messaging.MessageBusFactory
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.pumppan.controlx2.bolus.send.BolusEvidenceLog
 import com.pumppan.controlx2.bolus.state.PumpCapabilities
+import com.pumppan.controlx2.ledger.BolusLedger
 import com.pumppan.controlx2.notifications.LegacyNotificationChannels
 import com.pumppan.controlx2.query.QueryPolicyLoader
 import com.pumppan.controlx2.scheduled.ScheduledBolusSender
@@ -64,6 +65,8 @@ class PumppanApplication : Application() {
         )
         // 清掉已无活引用的旧通道，避免 MIUI 通知类别页出现同名重复项。
         LegacyNotificationChannels.deleteOnStartup(this)
+        // 进程启动只做一次遗留链现场清理；Activity 重建/深链回到前台不得清空内存链。
+        ScheduledBolusRuntime.resetAfterProcessDeath(this)
         BolusEvidenceLog.initialize(this)
         FeatureFlag.initState(this)
         // DiagMonitor.initialize(this) // DIAG-TEMP：断连临时监控，已删除
@@ -103,6 +106,10 @@ class PumppanApplication : Application() {
                     doseMilliunits = doseMilliunits,
                 )
             }
+        }
+        // 流水开始证据是链锚点；进程级订阅，避免 Activity 重建时重复注册或丢回调。
+        BolusLedger.addStartObserver { observation ->
+            ScheduledBolusRuntime.onStartObservation(this, observation)
         }
     }
 }

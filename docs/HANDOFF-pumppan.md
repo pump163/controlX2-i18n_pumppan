@@ -1,14 +1,38 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-30**（定时确认通知独立通道；主链闹钟改 `setAlarmClock`；先不做勿扰/静音穿透）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-30**（定时链首响后整链清空排查：生命周期收口 + 只读诊断端点；根因待真机复现闭合；先不做勿扰/静音穿透）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
-> 当前代码 HEAD：`6aa809d4`（定时确认通知独立通道；主链闹钟改 `setAlarmClock`）；前序 `89b78900` 为定时剂量即时校验、提醒默认不勾选，`c95f2bf1` 为提醒文案收口交接记录，`9e2e9663` 为定时提醒文案与残留实验标注清理，`5e1c654a` 为定时链纯内存收口交接记录，`6cd4f89d` 为纯内存链、独立提醒与新定时页深链代码提交。工作树个人草稿未入库。
+> 当前已提交 HEAD：`6aa809d4`（定时确认通知独立通道；主链闹钟改 `setAlarmClock`）；**本轮排查改动仍在工作树未提交**（生命周期归属、诊断日志、`/api/scheduled/state` 端点）。前序 `89b78900` 为定时剂量即时校验、提醒默认不勾选，`c95f2bf1` 为提醒文案收口交接记录，`9e2e9663` 为定时提醒文案与残留实验标注清理，`5e1c654a` 为定时链纯内存收口交接记录，`6cd4f89d` 为纯内存链、独立提醒与新定时页深链代码提交。工作树个人草稿未入库。
 > **提交范围（2026-11-12 历史快照）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。**当前口径以顶部 2026-11-30 节为准。**
 > 本文档自包含，可脱离对话记录直接接手。
 >
 > **2026-11-21 交接**：先读下面「2026-11-21 Phase 0」；再读「2026-11-21 双波按腿收尾」；11-13~11-26 的已拍板/已实现/半成品查 `docs/决策台账.md`（v2）。
 
-## 2026-11-30 定时确认通知独立通道；主链闹钟改 `setAlarmClock`（最新，先读）
+## 2026-11-30 定时链首响后整链清空：生命周期收口 + 只读诊断端点（根因待真机复现闭合）
+
+**现象**：确认模式（`pumppan-scheduled-autosend=false`）下，绝对时刻与相对间隔两种编排都在**第一声提醒后整条定时链消失**；早期还能看到通知，后来连通知也被清掉。
+
+**本轮已落工作树（release 定向单测、全量 `:mobile:testReleaseUnitTest :wear:testReleaseUnitTest`、`:mobile:assembleRelease :wear:assembleRelease` 均通过；改动尚未提交）**
+- **生命周期归属修正（高嫌疑静态点）**：旧 `MainActivity.onCreate` 无条件调 `ScheduledBolusRuntime.resetAfterProcessDeath(this)`。同进程 Activity 重建、深链回前台、`setAlarmClock` 的 `showIntent` 或通知 `contentIntent` 再次拉起 Activity 时，会把内存链与通知一起清空。本轮：
+  - `AndroidManifest.xml`：`MainActivity` 加 `android:launchMode="singleTop"`。
+  - 闹钟 `showIntent`、通知 `contentIntent` 的 PendingIntent Intent 都补 `FLAG_ACTIVITY_SINGLE_TOP`。
+  - `resetAfterProcessDeath()` 与 `BolusLedger.addStartObserver` 从 `MainActivity.onCreate` 移到 `PumppanApplication.onCreate`：**进程级只清理/订阅一次**，Activity 重建不再清链、不再重复注册观察者。
+- **诊断日志**：`ScheduledBolusRuntime` 补进程启动清理、arm、abort、terminal 的 Timber 诊断（chainId/state/index/reason/dueAt）。
+- **只读 HTTP 端点**：新增 `GET /api/scheduled/state`，返回内存链 `snapshot` 与 `plan`；空链两值用 `JSONObject.NULL`（旧 `JSONObject.put(name, null)` 会丢键，导致空链返回 `{}`）。`assets/openapi.json` 已补该路由条目。
+
+**装机与基线核验（设备 `4c49b224`，2026-11-30 13:14）**
+- release mobile/wear APK 已复制到 `D:\Programming\apk`；mobile 已 `adb install -r`。单任务内只剩一条 `MainActivity` 记录（singleTop 生效），合并/打包 Manifest 已确认该字段。
+- `adb forward tcp:18282 tcp:18282` 后 `/api/scheduled/state` 可达；空链返回 `{"snapshot":null,"plan":null}`。当前 `autosend=false`，无活跃闹钟、无 4102/4103/4121 通知。
+- wear APK 不能直装手机（`INSTALL_FAILED_MISSING_SHARED_LIBRARY`），需连手表安装。
+
+**仍未闭合（必须真机复现取证，不能静态断言根因）**
+- 整链清空具体走哪条中止/清理路径尚无证据：`CONFIRM_TIMEOUT`、`MISSED`、`USER_CANCELLED`、`FOREIGN_BOLUS`、`PREFLIGHT_FAILED/TIMEOUT`、`GRACE_EXPIRED`、`LINK_LOSS`、`PUMP_ABORTED`、`SEND_FAILED`、进程死亡纯内存丢失、迟到闹钟/重复广播、定时页协程取消等。
+- 复现前先抓基线：PID、`/api/scheduled/state`、`dumpsys alarm`（u0a279 段 4101/4121）、`dumpsys notification`（4102/4103/4121+）；复现后对照 `snapshot.state`、`abortReason`、闹钟是否取消、通知是否被清。
+- 纯内存口径：App 崩溃/被杀/系统冻结/重启后链不恢复、不补发后续胰岛素笔。若 MIUI 杀进程后由闹钟唤醒新进程，Application 启动清理会丢旧链与旧通知，这属于**持久化缺口**，与本轮「同进程 Activity 重建误清」不是同一问题；是否恢复持久化尚未拍板。
+- 定时链包内未直接发送 force-reload/app-reload；`onTaskRemoved`、服务开关、角色切换、xDrip 设置变更会走 `AppReload.triggerAppReload` → `Runtime.exit(0)` 进程退出重启，重启后纯内存链丢失。force-reload 的具体 UI 触发点尚未裁决。
+- 待回填：真机复现闭合后，本节更新为最终根因与修复结论。
+
+## 2026-11-30 定时确认通知独立通道；主链闹钟改 `setAlarmClock`（上一轮）
 
 **一句话**：本轮先不做勿扰/静音穿透；把定时链进度通知与两次确认通知拆开，主链确认/到点闹钟从 `setExactAndAllowWhileIdle` 改为 `setAlarmClock`，后续笔轻提醒仍保留普通精确闹钟。
 

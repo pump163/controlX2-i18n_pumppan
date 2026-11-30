@@ -226,12 +226,6 @@ class MainActivity : ComponentActivity() {
             retentionMs = PumppanPrefs.ledgerRetentionMs(this),
             purgeIntervalMs = PumppanPrefs.ledgerPurgeIntervalMs(this),
         )
-        // 定时大剂量：流水里的「新笔开始」是链唯一的倒计时锚点（R2/R22）。
-        BolusLedger.addStartObserver { observation ->
-            ScheduledBolusRuntime.onStartObservation(this, observation)
-        }
-        // 进程重启/被杀后只清理遗留闹钟、通知和链现场；活跃链不恢复、不补发。
-        ScheduledBolusRuntime.resetAfterProcessDeath(this)
         setupTimber(
             "MUA",
             context = this,
