@@ -1639,6 +1639,7 @@
     <string name="scheduled_point_index">第 %1$d 笔</string>
     <string name="scheduled_run_status">%1$s · 已完成 %2$d / %3$d 笔</string>
     <string name="scheduled_row_done">已输注</string>
+    <string name="scheduled_row_done_at">已输注 %1$s</string>
     <string name="scheduled_row_unused">不在本链内</string>
     <string name="scheduled_row_failed">已中止</string>
     <string name="scheduled_row_pending">待输注</string>

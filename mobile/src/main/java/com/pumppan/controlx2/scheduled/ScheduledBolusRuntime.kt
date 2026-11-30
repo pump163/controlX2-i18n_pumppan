@@ -546,10 +546,7 @@ object ScheduledBolusRuntime {
             if (after == snapshot) return
             snapshotValue = after
                 if (after.isTerminal) {
-                reminderArmedAtMillis.clear()
-                ScheduledBolusAlarms.cancel(context)
-                ScheduledBolusAlarms.cancelReminders(context)
-                ScheduledBolusNotifications.cancelReminders(context)
+                teardownTerminalAlarms(context, after)
                 notifyAbort(context, after, after.abortReason)
             }
         }
@@ -582,10 +579,7 @@ object ScheduledBolusRuntime {
                     ScheduledBolusChain.AbortReason.GRACE_EXPIRED,
                 )
                 snapshotValue = expired
-                        reminderArmedAtMillis.clear()
-                ScheduledBolusAlarms.cancel(context)
-                ScheduledBolusAlarms.cancelReminders(context)
-                ScheduledBolusNotifications.cancelReminders(context)
+                        teardownTerminalAlarms(context, expired)
                 ScheduledBolusNotifications.cancelLegacyDue(context)
                 notifyAbort(context, expired, expired.abortReason)
                 return@synchronized
@@ -623,10 +617,7 @@ object ScheduledBolusRuntime {
             snapshotValue = after
     
             if (after.isTerminal) {
-                reminderArmedAtMillis.clear()
-                ScheduledBolusAlarms.cancel(context)
-                ScheduledBolusAlarms.cancelReminders(context)
-                ScheduledBolusNotifications.cancelReminders(context)
+                teardownTerminalAlarms(context, after)
                 ScheduledBolusNotifications.cancelLegacyDue(context)
                 notifyAbort(context, after, after.abortReason)
                 return@synchronized
@@ -854,10 +845,7 @@ object ScheduledBolusRuntime {
             }
         }
         terminal?.let { (snapshot, reason) ->
-            reminderArmedAtMillis.clear()
-            ScheduledBolusAlarms.cancel(context)
-            ScheduledBolusAlarms.cancelReminders(context)
-            ScheduledBolusNotifications.cancelReminders(context)
+            teardownTerminalAlarms(context, snapshot)
             notifyAbort(context, snapshot, reason)
         }
         // 非终态（首笔已开始 / 本链某笔开始）也要把同一条通知切到新文案。
@@ -874,10 +862,11 @@ object ScheduledBolusRuntime {
             if (after == snapshot) return
             snapshotValue = after
                 if (after.isTerminal) {
-                reminderArmedAtMillis.clear()
-                ScheduledBolusAlarms.cancel(context)
-                ScheduledBolusAlarms.cancelReminders(context)
-                ScheduledBolusNotifications.cancelReminders(context)
+                // 正常完成：补排尚未武装的事后提醒（小剂量可能在开始证据到来前就已终态回执）。
+                if (after.state == ScheduledBolusChain.State.DONE) {
+                    scheduleReminders(context, after, now)
+                }
+                teardownTerminalAlarms(context, after)
                 notifyAbort(context, after, after.abortReason)
             } else {
                 scheduleNext(context, now)
@@ -955,6 +944,21 @@ object ScheduledBolusRuntime {
         val snapshot = synchronized(lock) { snapshotValue } ?: return
         reminderArmedAtMillis.remove(index)
         ScheduledBolusNotifications.showReminder(context, snapshot, index)
+    }
+
+    /**
+     * 终态收尾：主链到点 / 确认闹钟一律撤销；事后提醒只在异常中止（CHAIN_ABORTED）时
+     * 一并撤掉。正常完成（DONE）时，已开始笔的事后提醒是进食 / 测餐后血糖提示，胰岛素
+     * 已全部交出，提醒仍应按点贴出，不能跟着链收尾一起取消（真机 2026-11-30 复现：
+     * 第 2 笔 COMPLETE、链 DONE 后，5 分钟事后提醒闹钟被终态清理撤销，始终未响）。
+     */
+    private fun teardownTerminalAlarms(context: Context, snapshot: ScheduledBolusChain.Snapshot) {
+        ScheduledBolusAlarms.cancel(context)
+        if (snapshot.state == ScheduledBolusChain.State.CHAIN_ABORTED) {
+            reminderArmedAtMillis.clear()
+            ScheduledBolusAlarms.cancelReminders(context)
+            ScheduledBolusNotifications.cancelReminders(context)
+        }
     }
 
     private fun notifyAbort(

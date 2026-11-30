@@ -734,18 +734,25 @@ fun ScheduledBolusTab(
                                 R.string.scheduled_point_index,
                                 index + 1,
                             ),
-                            modifier = Modifier.weight(0.15f),
+                            maxLines = 1,
+                            modifier = Modifier.weight(0.22f),
                         )
                         Text(
                             text = if (point.linkIndex < 0) "—" else intervalText(point.intervalFromPreviousMs),
-                            modifier = Modifier.weight(0.3f),
+                            maxLines = 1,
+                            modifier = Modifier.weight(0.26f),
                         )
                         Text(
                             text = Instant.ofEpochMilli(point.atMillis).atZone(ZoneId.systemDefault())
                                 .format(clock),
-                            modifier = Modifier.weight(0.3f),
+                            maxLines = 1,
+                            modifier = Modifier.weight(0.27f),
                         )
-                        Text(uText(point.doseMilliunits) + " U", modifier = Modifier.weight(0.25f))
+                        Text(
+                            uText(point.doseMilliunits) + " U",
+                            maxLines = 1,
+                            modifier = Modifier.weight(0.25f),
+                        )
                     }
                 }
                 waitingLinkRemaining?.let { seconds ->
@@ -834,7 +841,10 @@ fun ScheduledBolusTab(
                     )
                     Text(
                         text = when (firstEvidence) {
-                            BolusDeliveryEvidence.DELIVERED -> context.getString(R.string.scheduled_row_done)
+                            BolusDeliveryEvidence.DELIVERED ->
+                                (firstEntry?.startedAtForRowMillis ?: snapNow.firstStartedAtMillis)
+                                    ?.let { context.getString(R.string.scheduled_row_done_at, clockOf(it)) }
+                                    ?: context.getString(R.string.scheduled_row_done)
                             BolusDeliveryEvidence.DELIVERING -> context.getString(R.string.scheduled_row_running)
                             BolusDeliveryEvidence.FAILED -> context.getString(R.string.scheduled_row_failed)
                             BolusDeliveryEvidence.SENT -> context.getString(
@@ -862,13 +872,13 @@ fun ScheduledBolusTab(
                 }
                 snapNow.runs.forEachIndexed { index, run ->
                     // 唯一口径：已发出 ≠ 已输注；只有泵回执 COMPLETE 才允许显示「已输注」。
-                    val evidence = run.bolusId
-                        ?.let { BolusLedger.entry(it) }
-                        ?.deliveryEvidence()
+                    val runEntry = run.bolusId?.let { BolusLedger.entry(it) }
+                    val evidence = runEntry?.deliveryEvidence()
                         ?: bolusDeliveryEvidence(null, run.terminalStatusId, run.bolusId != null)
                     val done = evidence != BolusDeliveryEvidence.NONE
                     val atMillis = run.startedAtMillis ?: dueList.getOrNull(index)
                     val atText = atMillis?.let { clockOf(it) }
+                    val startedAt = run.startedAtMillis ?: runEntry?.startedAtForRowMillis
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Text(
                             text = if (done) "✓" else "○",
@@ -887,7 +897,9 @@ fun ScheduledBolusTab(
                         Text(
                             text = when {
                                 evidence == BolusDeliveryEvidence.DELIVERED ->
-                                    stringResource(R.string.scheduled_row_done)
+                                    startedAt?.let {
+                                        context.getString(R.string.scheduled_row_done_at, clockOf(it))
+                                    } ?: stringResource(R.string.scheduled_row_done)
                                 evidence == BolusDeliveryEvidence.FAILED ->
                                     stringResource(R.string.scheduled_row_failed)
                                 evidence == BolusDeliveryEvidence.DELIVERING ->

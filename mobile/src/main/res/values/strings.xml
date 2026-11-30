@@ -1645,6 +1645,7 @@
     <string name="scheduled_point_index">Bolus %1$d</string>
     <string name="scheduled_run_status">%1$s · delivered %2$d / %3$d</string>
     <string name="scheduled_row_done">Delivered</string>
+    <string name="scheduled_row_done_at">Delivered %1$s</string>
     <string name="scheduled_row_unused">Not part of this chain</string>
     <string name="scheduled_row_failed">Aborted</string>
     <string name="scheduled_row_pending">Pending</string>
