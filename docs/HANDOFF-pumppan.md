@@ -31,6 +31,7 @@
 - 纯内存口径：App 崩溃/被杀/系统冻结/重启后链不恢复、不补发后续胰岛素笔。若 MIUI 杀进程后由闹钟唤醒新进程，Application 启动清理会丢旧链与旧通知，这属于**持久化缺口**，与本轮「同进程 Activity 重建误清」不是同一问题；是否恢复持久化尚未拍板。
 - 定时链包内未直接发送 force-reload/app-reload；`onTaskRemoved`、服务开关、角色切换、xDrip 设置变更会走 `AppReload.triggerAppReload` → `Runtime.exit(0)` 进程退出重启，重启后纯内存链丢失。force-reload 的具体 UI 触发点尚未裁决。
 - 待回填：真机复现闭合后，本节更新为最终根因与修复结论。
+- 复现取证脚本（临时产物，不入库）：`D:\Programming\temp\cx2-scheduled-snapshot.ps1 -Tag before|after`，输出 PID、`/api/scheduled/state`、定时闹钟（4100/4101/4121+）、定时通知（4102/4103/4121+）、Activity 栈与本进程定时/生命周期日志；需先 `adb forward tcp:18282 tcp:18282`。基线（13:27）：PID 9291，空链 `{"snapshot":null,"plan":null}`，无活跃定时闹钟/通知，单条 `MainActivity`。
 
 ## 2026-11-30 定时确认通知独立通道；主链闹钟改 `setAlarmClock`（上一轮）
 
