@@ -1528,7 +1528,8 @@
     <string name="ledger_bolus_term_rejected">已拒绝（无线）</string>
     <string name="ledger_bolus_term_plgs">已终止（PLGS）</string>
     <!-- 定时大剂量 -->
-    <string name="scheduled_bolus_channel_name">定时大剂量预约</string>
+    <string name="scheduled_progress_channel_name">定时链进度</string>
+    <string name="scheduled_confirm_channel_name">定时确认提醒</string>
     <string name="scheduled_reminder_channel_name">提醒</string>
     <string name="scheduled_reminder_title">提醒</string>
     <string name="scheduled_reminder_text">第 %1$d 笔：%2$s U，%3$s</string>

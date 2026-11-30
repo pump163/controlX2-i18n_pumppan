@@ -1,10 +1,13 @@
 package com.pumppan.controlx2.scheduled
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -19,7 +22,7 @@ import java.util.Locale
 /**
  * 定时大剂量的**单条链级通知**。
  *
- * - 整条链只用一个固定 ID（[NOTIFICATION_ID]），状态变化时原地改文案；
+ * - 进度态使用静默进度通知；确认态切换到独立 HIGH 确认通知；
  * - 确认态在通知上提供第一次/第二次确认，点通知本身不等于确认；
  * - 终态保留一条可查看的完成/中止提示，不再立即撤回。
  */
@@ -31,8 +34,10 @@ object ScheduledBolusNotifications {
     private const val REQUEST_SECOND_CONFIRM = 3
     private const val TERMINAL_TTL_MS = 600_000L
 
-    const val CHANNEL_ID = NotificationRegistry.SCHEDULED_ALERT_CHANNEL_ID
-    const val NOTIFICATION_ID = NotificationRegistry.SCHEDULED_CHAIN_NOTIFICATION_ID
+    private const val PROGRESS_CHANNEL_ID = NotificationRegistry.SCHEDULED_PROGRESS_CHANNEL_ID
+    private const val CONFIRM_CHANNEL_ID = NotificationRegistry.SCHEDULED_CONFIRM_CHANNEL_ID
+    private const val PROGRESS_NOTIFICATION_ID = NotificationRegistry.SCHEDULED_CHAIN_NOTIFICATION_ID
+    private const val CONFIRM_NOTIFICATION_ID = NotificationRegistry.SCHEDULED_CONFIRM_NOTIFICATION_ID
     private const val REMINDER_CHANNEL_ID = NotificationRegistry.SCHEDULED_REMINDER_CHANNEL_ID
     private const val REMINDER_ID_BASE = NotificationRegistry.SCHEDULED_REMINDER_NOTIFICATION_ID_BASE
 
@@ -42,18 +47,48 @@ object ScheduledBolusNotifications {
 
     private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 
-    fun ensureChannel(context: Context) {
+    private fun ensureProgressChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val channel = NotificationChannel(
-            CHANNEL_ID,
-            context.getString(R.string.scheduled_bolus_channel_name),
+            PROGRESS_CHANNEL_ID,
+            context.getString(R.string.scheduled_progress_channel_name),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = context.getString(R.string.scheduled_progress_channel_name)
+            setShowBadge(false)
+            enableVibration(false)
+            setSound(null, null)
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            setBypassDnd(false)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun ensureConfirmChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val alarmSound = RingtoneManager.getActualDefaultRingtoneUri(
+            context,
+            RingtoneManager.TYPE_ALARM,
+        )
+        val channel = NotificationChannel(
+            CONFIRM_CHANNEL_ID,
+            context.getString(R.string.scheduled_confirm_channel_name),
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = context.getString(R.string.scheduled_bolus_channel_name)
+            description = context.getString(R.string.scheduled_confirm_channel_name)
             setShowBadge(true)
             enableVibration(true)
             enableLights(true)
+            setSound(alarmSound, audioAttributes)
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            // 尚未申请 ACCESS_NOTIFICATION_POLICY；这里不承诺穿透勿扰。
+            setBypassDnd(false)
         }
         manager.createNotificationChannel(channel)
     }
@@ -129,7 +164,11 @@ object ScheduledBolusNotifications {
             else -> return
         }
 
-        showRunning(context, snapshot.state, title, text)
+        when (snapshot.state) {
+            ScheduledBolusChain.State.ALERTING,
+            ScheduledBolusChain.State.WARNING -> showConfirm(context, snapshot.state, title, text)
+            else -> showProgress(context, snapshot.state, title, text)
+        }
     }
 
     /** 终态提示：完成保留「完成于 HH:mm」，中止保留原因；用户手动关闭或超时后清除。 */
@@ -138,7 +177,8 @@ object ScheduledBolusNotifications {
         snapshot: ScheduledBolusChain.Snapshot,
         reason: ScheduledBolusChain.AbortReason?,
     ) {
-        ensureChannel(context)
+        ensureProgressChannel(context)
+        cancelConfirm(context)
         val open = openPendingIntent(context)
         val (title, text) = if (snapshot.state == ScheduledBolusChain.State.DONE) {
             val finishedAt = snapshot.runs.lastOrNull()
@@ -151,7 +191,7 @@ object ScheduledBolusNotifications {
                 context.getString(R.string.scheduled_notif_aborted_text, abortReasonText(context, reason))
         }
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
             .setSmallIcon(R.drawable.bolus_icon)
             .setContentTitle(title)
             .setContentText(text)
@@ -159,21 +199,54 @@ object ScheduledBolusNotifications {
             .setContentIntent(open)
             .setOngoing(false)
             .setAutoCancel(true)
-            .setOnlyAlertOnce(false)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setTimeoutAfter(TERMINAL_TTL_MS)
 
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build()) }
+        runCatching { NotificationManagerCompat.from(context).notify(PROGRESS_NOTIFICATION_ID, builder.build()) }
     }
 
-    private fun showRunning(
+    private fun showProgress(
         context: Context,
         state: ScheduledBolusChain.State,
         title: String,
         text: String,
     ) {
-        ensureChannel(context)
+        ensureProgressChannel(context)
+        cancelConfirm(context)
+        val open = openPendingIntent(context)
+        val cancel = broadcastPendingIntent(
+            context,
+            ScheduledBolusAlarms.ACTION_CANCEL,
+            REQUEST_CANCEL,
+        )
+
+        val builder = NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
+            .setSmallIcon(R.drawable.bolus_icon)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+
+        builder.addAction(0, context.getString(R.string.scheduled_bolus_action_cancel), cancel)
+
+        runCatching { NotificationManagerCompat.from(context).notify(PROGRESS_NOTIFICATION_ID, builder.build()) }
+    }
+
+    private fun showConfirm(
+        context: Context,
+        state: ScheduledBolusChain.State,
+        title: String,
+        text: String,
+    ) {
+        ensureConfirmChannel(context)
+        cancelProgress(context)
         val open = openPendingIntent(context)
         val cancel = broadcastPendingIntent(
             context,
@@ -191,7 +264,7 @@ object ScheduledBolusNotifications {
             REQUEST_SECOND_CONFIRM,
         )
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CONFIRM_CHANNEL_ID)
             .setSmallIcon(R.drawable.bolus_icon)
             .setContentTitle(title)
             .setContentText(text)
@@ -199,10 +272,7 @@ object ScheduledBolusNotifications {
             .setContentIntent(open)
             .setOngoing(true)
             .setAutoCancel(false)
-            .setOnlyAlertOnce(state !in setOf(
-                ScheduledBolusChain.State.ALERTING,
-                ScheduledBolusChain.State.WARNING,
-            ))
+            .setOnlyAlertOnce(false)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
 
@@ -221,7 +291,7 @@ object ScheduledBolusNotifications {
         }
         builder.addAction(0, context.getString(R.string.scheduled_bolus_action_cancel), cancel)
 
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build()) }
+        runCatching { NotificationManagerCompat.from(context).notify(CONFIRM_NOTIFICATION_ID, builder.build()) }
     }
 
     private fun openPendingIntent(context: Context): PendingIntent = PendingIntent.getActivity(
@@ -246,7 +316,16 @@ object ScheduledBolusNotifications {
     )
 
     fun cancel(context: Context) {
-        runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
+        cancelProgress(context)
+        cancelConfirm(context)
+    }
+
+    private fun cancelProgress(context: Context) {
+        runCatching { NotificationManagerCompat.from(context).cancel(PROGRESS_NOTIFICATION_ID) }
+    }
+
+    private fun cancelConfirm(context: Context) {
+        runCatching { NotificationManagerCompat.from(context).cancel(CONFIRM_NOTIFICATION_ID) }
     }
 
     /** 展示后续笔的独立提醒；不是胰岛素确认动作，不携带确认/取消按钮。 */

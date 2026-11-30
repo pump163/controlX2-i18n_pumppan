@@ -13,7 +13,8 @@ import timber.log.Timber
  * - `controlx2.service.v3`：importance=LOW 无法原地升级，被 v4 取代；
  * - `controlx2.service.v2`：被 v3 取代；
  * - `ControlX2 Background Notification`：旧上游通道，手机端已不再使用；
- * - `scheduled_bolus` / `controlx2.scheduled.progress.v1`：旧定时链通道，已被 HIGH 提醒通道取代。
+ * - `scheduled_bolus` / `controlx2.scheduled.progress.v1` / `controlx2.scheduled.alert.v1`：旧定时链通道，
+ *   已拆分为静默进度通道与独立 HIGH 确认通道。
  *
  * `Confirm Bolus` 仍由 `BolusManager` 使用，不能删。
  *
@@ -28,6 +29,7 @@ object LegacyNotificationChannels {
         NotificationRegistry.LEGACY_BACKGROUND_CHANNEL_ID,
         NotificationRegistry.LEGACY_SCHEDULED_BOLUS_CHANNEL_ID,
         NotificationRegistry.LEGACY_SCHEDULED_PROGRESS_CHANNEL_ID,
+        NotificationRegistry.LEGACY_SCHEDULED_ALERT_CHANNEL_ID,
     )
 
     fun deleteOnStartup(context: Context) {

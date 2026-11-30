@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.jwoglom.controlx2.MainActivity
 
 /**
  * 定时大剂量的时间宿主：**`AlarmManager` + `BroadcastReceiver`**（用户 2026-11-12 选定）。
@@ -12,8 +13,8 @@ import android.os.Build
  * 选它而不是前台服务的原因：预约粒度是「分钟级」，不需要常驻进程；
  * 活跃链只存在内存，进程被杀/重启后不恢复、不补发，只清理遗留闹钟。
  *
- * 只用 `setExactAndAllowWhileIdle`；拿不到精确闹钟权限时退回 `setAndAllowWhileIdle`，
- * 并在界面标注「可能晚几分钟」，绝不静默声称准点。
+ * 主链确认/到点闹钟走 `setAlarmClock`：它在 Doze、厂商待机和通知优先级上都高于
+ * 普通 `setExactAndAllowWhileIdle`；后续笔轻提醒仍用普通精确闹钟，不占用闹钟优先级。
  */
 object ScheduledBolusAlarms {
 
@@ -23,6 +24,7 @@ object ScheduledBolusAlarms {
     const val ACTION_SECOND_CONFIRM = "com.pumppan.controlx2.scheduled.action.SECOND_CONFIRM"
     const val ACTION_REMINDER = "com.pumppan.controlx2.scheduled.action.REMINDER"
 
+    private const val REQUEST_OPEN = 4100
     private const val REQUEST_TICK = 4101
     private const val REQUEST_REMINDER_BASE = 4121
     const val EXTRA_REMINDER_INDEX = "pumppan.reminder_index"
@@ -32,13 +34,8 @@ object ScheduledBolusAlarms {
         val manager = context.getSystemService(AlarmManager::class.java) ?: return
         val triggerAt = maxOf(atMillis, now + 1_000L)
         val pending = pending(context)
-
-        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
-        if (canExact) {
-            manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
-        } else {
-            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
-        }
+        val info = AlarmManager.AlarmClockInfo(triggerAt, openPendingIntent(context))
+        manager.setAlarmClock(info, pending)
     }
 
     fun cancel(context: Context) {
@@ -72,6 +69,17 @@ object ScheduledBolusAlarms {
             context,
             REQUEST_TICK,
             Intent(context, ScheduledBolusReceiver::class.java).setAction(ACTION_TICK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    private fun openPendingIntent(context: Context): PendingIntent =
+        PendingIntent.getActivity(
+            context,
+            REQUEST_OPEN,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(ScheduledBolusNotifications.EXTRA_OPEN_SCHEDULED, true)
+            },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 

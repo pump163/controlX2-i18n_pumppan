@@ -1,14 +1,37 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-29**（定时页剂量即时校验、提醒默认不勾选；定时链纯内存收口、独立提醒、新定时页深链）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-30**（定时确认通知独立通道；主链闹钟改 `setAlarmClock`；先不做勿扰/静音穿透）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
-> 当前代码 HEAD：`89b78900`（定时剂量即时校验、提醒默认不勾选）；前序 `c95f2bf1` 为提醒文案收口交接记录，`9e2e9663` 为定时提醒文案与残留实验标注清理，`5e1c654a` 为定时链纯内存收口交接记录，`6cd4f89d` 为纯内存链、独立提醒与新定时页深链代码提交。工作树个人草稿未入库。
-> **提交范围（2026-11-12 历史快照）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。**当前口径以顶部 2026-11-29 节为准。**
+> 当前代码 HEAD：本轮 WIP 提交后回填；前序 `89b78900` 为定时剂量即时校验、提醒默认不勾选，`c95f2bf1` 为提醒文案收口交接记录，`9e2e9663` 为定时提醒文案与残留实验标注清理，`5e1c654a` 为定时链纯内存收口交接记录，`6cd4f89d` 为纯内存链、独立提醒与新定时页深链代码提交。工作树个人草稿未入库。
+> **提交范围（2026-11-12 历史快照）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。**当前口径以顶部 2026-11-30 节为准。**
 > 本文档自包含，可脱离对话记录直接接手。
 >
 > **2026-11-21 交接**：先读下面「2026-11-21 Phase 0」；再读「2026-11-21 双波按腿收尾」；11-13~11-26 的已拍板/已实现/半成品查 `docs/决策台账.md`（v2）。
 
-## 2026-11-29 定时链收口：纯内存链、独立提醒、深链回到新定时页（最新，先读）
+## 2026-11-30 定时确认通知独立通道；主链闹钟改 `setAlarmClock`（最新，先读）
+
+**一句话**：本轮先不做勿扰/静音穿透；把定时链进度通知与两次确认通知拆开，主链确认/到点闹钟从 `setExactAndAllowWhileIdle` 改为 `setAlarmClock`，后续笔轻提醒仍保留普通精确闹钟。
+
+**已落地**
+- **通道拆分**：新增静默进度通道 `controlx2.scheduled.progress.v2`（通知 ID `4102`）与确认通道 `controlx2.scheduled.confirm.v1`（通知 ID `4103`）；旧混合通道 `controlx2.scheduled.alert.v1` 与更早的 `scheduled_bolus`、`controlx2.scheduled.progress.v1` 一样在 `PumppanApplication.onCreate` 启动时由 `LegacyNotificationChannels.deleteOnStartup` 删除。
+- **通知归属**：`COUNTING`/`NOTIFIED`/`ARMED`/`SENDING`/`ACTIVE` 和终态摘要走进度通道，`PRIORITY_LOW`/`CATEGORY_STATUS`、无声音、无振动、无角标；`ALERTING`/`WARNING` 走确认通道，`PRIORITY_HIGH`/`CATEGORY_ALARM`，振动、灯光、闹钟音频流，`setOnlyAlertOnce(false)`，第一次/第二次确认动作分别挂对应状态；转入进度或终态时取消确认通知。
+- **主链闹钟**：`ScheduledBolusAlarms.schedule` 改用 `AlarmManager.setAlarmClock(AlarmClockInfo, PendingIntent)`；`AlarmClockInfo.showIntent` 打开 `MainActivity` 并携带 `EXTRA_OPEN_SCHEDULED` 深链到定时标签。后续笔独立提醒仍用 `setExactAndAllowWhileIdle`，无精确权限时退回 `setAndAllowWhileIdle`。
+- **本轮未做**：未申请 `ACCESS_NOTIFICATION_POLICY`，确认通道 `setBypassDnd(false)`；未加全屏意图、循环响铃前台服务或勿扰授权引导。
+
+**验证**
+- `:mobile:testDebugUnitTest`：**532 tests，0 failures，0 errors，0 skipped**；`:wear:testDebugUnitTest`：**7 tests，0 failures，0 errors，0 skipped**。
+- `:mobile:assembleRelease :wear:assembleRelease`：`BUILD SUCCESSFUL`，257 actionable tasks（70 executed，3 from cache，184 up-to-date）。
+- APK 已覆盖 `D:\Programming\apk`：
+  - `mobile-release_pumppan.apk`：23,736,731 B，SHA-256 `6D74C7D43322F42A084CA54E0D346CCE53CB6BF93B4F5B1466166270838EC01E`。
+  - `wear-release_pumppan.apk`：23,675,731 B，SHA-256 `6310100EB8BEADE455D814846F8684C7809D6CDE4F8B6AE1095EA796C045983B`。
+  - wear APK 不能直装手机；`INSTALL_FAILED_MISSING_SHARED_LIBRARY: com.google.android.wearable` 为预期，需连手表安装。
+
+**未做 / 待验**
+- 真机待复测关闭自动发送后的两次确认流程：T−N 确认通知是否发声/振动/ heads-up，第一次确认后第二次确认是否重新提醒，未确认到点是否进入中止提示。
+- 需用 `dumpsys notification --noredact` 核对确认通道 importance、声音、振动、`bypassDnd` 与 actions；MIUI 静音、振动、勿扰、同 ID 原地更新等场景本轮未连设备取证。
+- 若新包仍听不到确认提醒，再评估全屏意图、勿扰访问检查、循环响铃前台服务；本轮按用户要求先不做穿透。
+
+## 2026-11-29 定时链收口：纯内存链、独立提醒、深链回到新定时页
 
 **一句话**：以现行新定时页为蓝本收口链式预约；活跃链只存在于进程内存，第 2/3 笔可挂独立「提醒」，旧实验编辑页删除，通知深链进入大剂量分区的「定时」标签。
 
