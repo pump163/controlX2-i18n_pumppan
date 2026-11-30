@@ -37,6 +37,15 @@ object ScheduledBolusRuntime {
     /** 上一次发送尝试时刻；宽限期内按固定间隔重试，避免界面 1s tick 把 BLE 打满。 */
     private var lastSendAttemptAtMillis = 0L
 
+    /**
+     * 已排程的事后提醒：链内下标 → 触发时刻。
+     *
+     * 事后提醒（进食 / 测餐后血糖）锚到本笔自己的开始证据；本笔开始前锚点未知，
+     * 开始证据到来后再排。用这个表避免每秒 tick 把已贴出的提醒通知撤掉、
+     * 也避免提醒闹钟每秒取消重排造成抖动。
+     */
+    private val reminderArmedAtMillis = mutableMapOf<Int, Long>()
+
     private const val SEND_RETRY_INTERVAL_MS = 30_000L
 
     fun currentPlan(): ScheduledPlan? = synchronized(lock) { planValue }
@@ -100,6 +109,7 @@ object ScheduledBolusRuntime {
         }
         Timber.w("scheduled reset: reason=process-start existingState=%s", existingState)
         PumppanPrefs.clearLegacyScheduledChainState(context)
+        reminderArmedAtMillis.clear()
         ScheduledBolusAlarms.cancel(context)
         ScheduledBolusAlarms.cancelReminders(context)
         ScheduledBolusNotifications.cancel(context)
@@ -226,6 +236,7 @@ object ScheduledBolusRuntime {
                 snapshot.chainId,
                 snapshot.index,
             )
+            reminderArmedAtMillis.clear()
             ScheduledBolusAlarms.cancel(context)
             ScheduledBolusAlarms.cancelReminders(context)
             ScheduledBolusNotifications.cancelReminders(context)
@@ -413,6 +424,7 @@ object ScheduledBolusRuntime {
         )
         planValue = anchoredPlan
         snapshotValue = next
+        reminderArmedAtMillis.clear()
         scheduleNext(context, now)
         refreshNotification(context)
         return emptyList()
@@ -515,6 +527,7 @@ object ScheduledBolusRuntime {
             planValue = null
         }
         PumppanPrefs.clearLegacyScheduledChainState(context)
+        reminderArmedAtMillis.clear()
         ScheduledBolusAlarms.cancel(context)
         ScheduledBolusAlarms.cancelReminders(context)
         ScheduledBolusNotifications.cancel(context)
@@ -533,6 +546,7 @@ object ScheduledBolusRuntime {
             if (after == snapshot) return
             snapshotValue = after
                 if (after.isTerminal) {
+                reminderArmedAtMillis.clear()
                 ScheduledBolusAlarms.cancel(context)
                 ScheduledBolusAlarms.cancelReminders(context)
                 ScheduledBolusNotifications.cancelReminders(context)
@@ -568,7 +582,8 @@ object ScheduledBolusRuntime {
                     ScheduledBolusChain.AbortReason.GRACE_EXPIRED,
                 )
                 snapshotValue = expired
-                        ScheduledBolusAlarms.cancel(context)
+                        reminderArmedAtMillis.clear()
+                ScheduledBolusAlarms.cancel(context)
                 ScheduledBolusAlarms.cancelReminders(context)
                 ScheduledBolusNotifications.cancelReminders(context)
                 ScheduledBolusNotifications.cancelLegacyDue(context)
@@ -608,6 +623,7 @@ object ScheduledBolusRuntime {
             snapshotValue = after
     
             if (after.isTerminal) {
+                reminderArmedAtMillis.clear()
                 ScheduledBolusAlarms.cancel(context)
                 ScheduledBolusAlarms.cancelReminders(context)
                 ScheduledBolusNotifications.cancelReminders(context)
@@ -838,6 +854,7 @@ object ScheduledBolusRuntime {
             }
         }
         terminal?.let { (snapshot, reason) ->
+            reminderArmedAtMillis.clear()
             ScheduledBolusAlarms.cancel(context)
             ScheduledBolusAlarms.cancelReminders(context)
             ScheduledBolusNotifications.cancelReminders(context)
@@ -857,6 +874,7 @@ object ScheduledBolusRuntime {
             if (after == snapshot) return
             snapshotValue = after
                 if (after.isTerminal) {
+                reminderArmedAtMillis.clear()
                 ScheduledBolusAlarms.cancel(context)
                 ScheduledBolusAlarms.cancelReminders(context)
                 ScheduledBolusNotifications.cancelReminders(context)
@@ -900,26 +918,42 @@ object ScheduledBolusRuntime {
         ScheduledBolusAlarms.schedule(context, at, now)
     }
 
+    /**
+     * 幂等地安排后续笔的事后提醒闹钟。
+     *
+     * 事后提醒锚到本笔自己的开始证据（进食 / 测餐后血糖）：本笔尚未开始时锚点未知，
+     * 先跳过，等开始证据到来、下一次调度再排。已经贴出的提醒通知不在这里撤销——
+     * 它由自身 TTL / 用户手动清除；每秒 tick 只在闹钟确实需要安排时才写一次。
+     */
     private fun scheduleReminders(
         context: Context,
         snapshot: ScheduledBolusChain.Snapshot,
         now: Long,
     ) {
-        ScheduledBolusAlarms.cancelReminders(context)
-        ScheduledBolusNotifications.cancelReminders(context)
         snapshot.runs.forEachIndexed { index, run ->
             val reminder = run.link.reminder ?: return@forEachIndexed
             val atMillis = reminder.absoluteAtMillis
                 ?: reminder.offsetAfterStartMs?.let { offset ->
                     run.startedAtMillis?.let { it + offset }
-                } ?: return@forEachIndexed
+                } ?: run {
+                    reminderArmedAtMillis.remove(index)
+                    return@forEachIndexed
+                }
+            // 已过期的事后提醒不补排，避免把「餐后/进食提醒」变成到点提醒。
+            if (atMillis <= now) {
+                reminderArmedAtMillis.remove(index)
+                return@forEachIndexed
+            }
+            if (reminderArmedAtMillis[index] == atMillis) return@forEachIndexed
             ScheduledBolusAlarms.scheduleReminder(context, index, atMillis, now)
+            reminderArmedAtMillis[index] = atMillis
         }
     }
 
     /** 独立提醒闹钟入口：只展示非胰岛素通知，不确认、不发送。 */
     fun showReminder(context: Context, index: Int) {
         val snapshot = synchronized(lock) { snapshotValue } ?: return
+        reminderArmedAtMillis.remove(index)
         ScheduledBolusNotifications.showReminder(context, snapshot, index)
     }
 

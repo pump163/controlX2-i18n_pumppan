@@ -1,6 +1,6 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-30**（定时链首响后整链清空排查：生命周期收口 + 只读诊断端点；根因待真机复现闭合；先不做勿扰/静音穿透）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-30 14:20**（真机三笔链跑完，整链清空未复现；修复后续笔事后提醒被每秒撤销/闹钟抖动；持久化口径：任何异常只停链，不跨进程恢复，终态仅给终止提示）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
 > 当前已提交 HEAD：`6aa809d4`（定时确认通知独立通道；主链闹钟改 `setAlarmClock`）；**本轮排查改动仍在工作树未提交**（生命周期归属、诊断日志、`/api/scheduled/state` 端点）。前序 `89b78900` 为定时剂量即时校验、提醒默认不勾选，`c95f2bf1` 为提醒文案收口交接记录，`9e2e9663` 为定时提醒文案与残留实验标注清理，`5e1c654a` 为定时链纯内存收口交接记录，`6cd4f89d` 为纯内存链、独立提醒与新定时页深链代码提交。工作树个人草稿未入库。
 > **提交范围（2026-11-12 历史快照）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。**当前口径以顶部 2026-11-30 节为准。**
@@ -25,13 +25,26 @@
 - `adb forward tcp:18282 tcp:18282` 后 `/api/scheduled/state` 可达；空链返回 `{"snapshot":null,"plan":null}`。当前 `autosend=false`，无活跃闹钟、无 4102/4103/4121 通知。
 - wear APK 不能直装手机（`INSTALL_FAILED_MISSING_SHARED_LIBRARY`），需连手表安装。
 
-**仍未闭合（必须真机复现取证，不能静态断言根因）**
-- 整链清空具体走哪条中止/清理路径尚无证据：`CONFIRM_TIMEOUT`、`MISSED`、`USER_CANCELLED`、`FOREIGN_BOLUS`、`PREFLIGHT_FAILED/TIMEOUT`、`GRACE_EXPIRED`、`LINK_LOSS`、`PUMP_ABORTED`、`SEND_FAILED`、进程死亡纯内存丢失、迟到闹钟/重复广播、定时页协程取消等。
-- 复现前先抓基线：PID、`/api/scheduled/state`、`dumpsys alarm`（u0a279 段 4101/4121）、`dumpsys notification`（4102/4103/4121+）；复现后对照 `snapshot.state`、`abortReason`、闹钟是否取消、通知是否被清。
-- 纯内存口径：App 崩溃/被杀/系统冻结/重启后链不恢复、不补发后续胰岛素笔。若 MIUI 杀进程后由闹钟唤醒新进程，Application 启动清理会丢旧链与旧通知，这属于**持久化缺口**，与本轮「同进程 Activity 重建误清」不是同一问题；是否恢复持久化尚未拍板。
-- 定时链包内未直接发送 force-reload/app-reload；`onTaskRemoved`、服务开关、角色切换、xDrip 设置变更会走 `AppReload.triggerAppReload` → `Runtime.exit(0)` 进程退出重启，重启后纯内存链丢失。force-reload 的具体 UI 触发点尚未裁决。
-- 待回填：真机复现闭合后，本节更新为最终根因与修复结论。
-- 复现取证脚本（临时产物，不入库）：`D:\Programming\temp\cx2-scheduled-snapshot.ps1 -Tag before|after`，输出 PID、`/api/scheduled/state`、定时闹钟（4100/4101/4121+）、定时通知（4102/4103/4121+）、Activity 栈与本进程定时/生命周期日志；需先 `adb forward tcp:18282 tcp:18282`。基线（13:27）：PID 9291，空链 `{"snapshot":null,"plan":null}`，无活跃定时闹钟/通知，单条 `MainActivity`。
+**真机复现结论（2026-11-30 13:44–14:00，设备 `4c49b224`，PID 全程 9291 未重启）**
+- 确认模式三笔各 0.05U、相对间隔 5/10 分钟、各挂 5 分钟提醒：首笔手动交出（回放 bolusId 7092）→ 第 2 笔 7093、第 3 笔 7094 均 COMPLETE，快照终态 `DONE`。链从 arm → ALERTING → 两次确认 → ARMED → SENDING → ACTIVE → 推进下一笔全程存活；logcat 无 `FOREIGN_BOLUS / TIMEOUT / GRACE / LINK_LOSS / abort` 记录，无进程重建。
+- **旧包「首响后整链清空」在本包未复现**。已排除：同进程 Activity 重建误清（reset 已归 Application 进程级）、白名单回放误判（首笔 7092 未被判外来笔）。
+- 仍未覆盖的边界：MIUI 杀进程后由闹钟唤醒**新进程**。当前纯内存设计下 Application 启动清理会丢旧链与旧通知，属持久化缺口；本轮未触发该路径。
+
+**后续笔「事后提醒」修复（本轮落代码，待真机复测）**
+- 真机现象：第 2/3 笔的轻提醒通知（4121/4122）始终没出现；REMINDER 闹钟有排程痕迹但通知栏无提醒。
+- 根因两处叠加（`ScheduledBolusRuntime.scheduleReminders`）：
+  1. 每秒 UI `tick` → `scheduleNext` → `scheduleReminders`，每次先 `cancelReminders`（闹钟）+ `cancelReminderNotifications`（通知）；刚贴出的提醒通知 1 秒内被撤，提醒闹钟也每秒取消重排抖动。
+  2. 相对模式提醒锚到本笔自己的开始证据；pending 笔 `startedAtMillis=null` 算不出时刻，开始前不排闹钟（事后提醒本就该在开始后排，此点保留为跳过语义）。
+- 修复：
+  - 新增内存表 `reminderArmedAtMillis`（下标 → 触发时刻）。`scheduleReminders` 改为幂等：只在闹钟确需安排时写一次；已贴出的提醒通知不在稳态调度路径撤销（靠自身 TTL / 用户清除）；锚点未知的 pending 笔先跳过，开始证据到来后下一次调度再排；已过期的事后提醒不补排。
+  - 闹钟/通知的批量取消只保留在：进程启动清理、整链中止/终态、用户 dismiss、计划整体替换。`showReminder` 触发后从表中移除该下标。
+  - **提醒口径（用户拍板 = B，事后提醒）**：相对模式「提醒 N 分钟」指**本笔开始输注之后 N 分钟**提醒——两笔链用于提醒进食，三笔链偏向提醒测餐后血糖；不做输注前提前预警。
+
+**持久化口径（用户拍板）**
+- 安全原则不变：出任何问题（外来笔、权限失败、宽限超时、断连、泵中止等）**唯一动作是停止整条定时链**，绝不续发/补发后续胰岛素笔。
+- 不做跨进程自动恢复/续跑；持久化最多只给一条终止提示：「由于 XX 原因，定时输注已终止，请检查泵输注记录」（终态通知路径已具备）。进程被杀/重启后旧链与旧通知按现状清理，不重建预约。
+
+**取证脚本（临时产物，不入库）**：`D:\Programming\temp\cx2-scheduled-snapshot.ps1 -Tag before|after`，输出 PID、`/api/scheduled/state`、定时闹钟（4100/4101/4121+）、定时通知（4102/4103/4121+）、Activity 栈与本进程定时/生命周期日志；需先 `adb forward tcp:18282 tcp:18282`。基线（13:27）：PID 9291，空链 `{"snapshot":null,"plan":null}`，无活跃定时闹钟/通知，单条 `MainActivity`。
 
 ## 2026-11-30 定时确认通知独立通道；主链闹钟改 `setAlarmClock`（上一轮）
 
