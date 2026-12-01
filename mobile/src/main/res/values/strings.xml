@@ -1619,7 +1619,7 @@
     <string name="scheduled_issue_first_past">The first bolus time has already passed</string>
     <string name="scheduled_issue_link_locked">Bolus %1$d is locked and cannot be changed</string>
     <string name="scheduled_tab_title">Timed</string>
-    <string name="scheduled_preset_need_values">Fill in Bolus 2 or 3 with a gap and dose first.</string>
+    <string name="scheduled_preset_need_values">Fill in the first dose; later doses need both a gap and a dose.</string>
     <string name="scheduled_row_running">Delivering</string>
     <string name="scheduled_row_planned_at">Planned %1$s</string>
     <string name="scheduled_row_due_at">Due %1$s</string>
@@ -1666,7 +1666,7 @@
     <string name="scheduled_abort">Abort</string>
     <string name="scheduled_preset_add">+ Save as preset</string>
     <string name="scheduled_preset_overwrite_confirm">Applying a preset will overwrite the current form. Continue?</string>
-    <string name="scheduled_preset_applied">Applied preset %1$d: +%2$d min · %3$s U</string>
+    <string name="scheduled_preset_applied">Applied preset %1$d</string>
     <string name="scheduled_slot_manage">Preset slots</string>
     <string name="scheduled_slot_overwrite">Overwrite with current form</string>
     <string name="scheduled_slot_delete">Delete</string>

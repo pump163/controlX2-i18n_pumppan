@@ -1613,7 +1613,7 @@
     <string name="scheduled_issue_first_past">第一笔的时刻已经过去</string>
     <string name="scheduled_issue_link_locked">第 %1$d 笔已锁定，不能修改</string>
     <string name="scheduled_tab_title">定时</string>
-    <string name="scheduled_preset_need_values">请先填好第 2 或第 3 笔的间隔与剂量。</string>
+    <string name="scheduled_preset_need_values">请先填好首笔剂量；后续笔需同时填间隔与剂量。</string>
     <string name="scheduled_row_running">输注中</string>
     <string name="scheduled_row_planned_at">计划 %1$s</string>
     <string name="scheduled_row_due_at">预计 %1$s</string>
@@ -1660,7 +1660,7 @@
     <string name="scheduled_abort">终止</string>
     <string name="scheduled_preset_add">＋ 存为新预设</string>
     <string name="scheduled_preset_overwrite_confirm">套用预设会覆盖当前填写，继续？</string>
-    <string name="scheduled_preset_applied">已套用预设 %1$d：+%2$d 分钟 · %3$s U</string>
+    <string name="scheduled_preset_applied">已套用预设 %1$d</string>
     <string name="scheduled_slot_manage">预约槽管理</string>
     <string name="scheduled_slot_overwrite">覆盖为当前表单值</string>
     <string name="scheduled_slot_delete">删除</string>

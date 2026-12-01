@@ -75,6 +75,7 @@ import com.pumppan.controlx2.scheduled.ScheduledBolusConfig
 import com.pumppan.controlx2.scheduled.ScheduledBolusRuntime
 import com.pumppan.controlx2.scheduled.ScheduledBolusSender
 import com.pumppan.controlx2.scheduled.ScheduledPreset
+import com.pumppan.controlx2.scheduled.ScheduledPresetLink
 import com.pumppan.controlx2.scheduled.ScheduledPresetsStore
 import com.pumppan.controlx2.scheduled.ScheduledPlan
 import com.pumppan.controlx2.scheduled.validate
@@ -150,26 +151,27 @@ fun ScheduledBolusTab(
     var pendingApply by remember { mutableStateOf<Int?>(null) }
     var toastText by remember { mutableStateOf<String?>(null) }
 
-    /** 套用槽位：只灌「时隔 + 剂量」，绝对时刻永不进模板。 */
+    /** 套用槽位：把整条链的首笔剂量与各后续笔间隔、剂量灌回表单，绝对时刻永不进模板。 */
     fun applyPreset(index: Int) {
         val preset = presets.getOrNull(index) ?: return
-        doses[0] = ""
-        doses[1] = uPlain(preset.doseMilliunits)
+        doses[0] = if (preset.firstDoseMilliunits > 0L) uPlain(preset.firstDoseMilliunits) else ""
+        doses[1] = ""
         doses[2] = ""
-        intervals[0] = (preset.intervalAfterPreviousMs / 60_000L).toString()
+        intervals[0] = ""
         intervals[1] = ""
+        preset.links.forEachIndexed { i, link ->
+            if (i < 2) {
+                doses[i + 1] = uPlain(link.doseMilliunits)
+                intervals[i] = (link.delayAfterPreviousMs / 60_000L).toString()
+            }
+        }
         reminderEnabled[0] = false
         reminderEnabled[1] = false
         reminderMinutes[0] = ""
         reminderMinutes[1] = ""
         reminderTimes[0] = ""
         reminderTimes[1] = ""
-        toastText = context.getString(
-            R.string.scheduled_preset_applied,
-            index + 1,
-            preset.intervalAfterPreviousMs / 60_000L,
-            uText(preset.doseMilliunits),
-        )
+        toastText = context.getString(R.string.scheduled_preset_applied, index + 1)
     }
 
     fun setReminderEnabled(index: Int, enabled: Boolean) {
@@ -201,13 +203,21 @@ fun ScheduledBolusTab(
         onPendingRequestConsumed()
     }
 
-    /** 用当前表单（优先第 2 行，其次第 3 行）生成一个模板。 */
+    /** 用当前表单生成整条链模板：首笔剂量 + 各后续笔（间隔、剂量）。 */
     fun currentPresetFromForm(): ScheduledPreset? {
-        val index = if (parseDose(doses[1]) != null) 0 else if (parseDose(doses[2]) != null) 1 else -1
-        if (index < 0) return null
-        val dose = parseDose(doses[index + 1]) ?: return null
-        val minutes = intervals[index].trim().toLongOrNull() ?: return null
-        return ScheduledPreset(intervalAfterPreviousMs = minutes * 60_000L, doseMilliunits = dose)
+        val first = parseDose(doses[0]) ?: return null
+        val links = mutableListOf<ScheduledPresetLink>()
+        for (i in 0 until 2) {
+            val dose = parseDose(doses[i + 1])
+            if (dose == null) {
+                if (doses[i + 1].isNotBlank()) return null
+                if (i == 0 && doses[2].isNotBlank()) return null // 中间空、第三行有值 → 不合法
+                continue
+            }
+            val minutes = intervals[i].trim().toLongOrNull() ?: return null
+            links += ScheduledPresetLink(minutes * 60_000L, dose)
+        }
+        return ScheduledPreset(first, links)
     }
     LaunchedEffect(toastText) {
         toastText?.let {
@@ -506,7 +516,7 @@ fun ScheduledBolusTab(
         toastText = null
     }
 
-    /** 底栏「＋」：把当前表单（第 2 或第 3 行）存为一条新预设。 */
+    /** 底栏「＋」：把当前表单整条链存为一条新预设。 */
     fun addPresetFromForm() {
         if (presets.size >= config.maxPresetCount) {
             toastText = context.getString(R.string.scheduled_preset_full, config.maxPresetCount)

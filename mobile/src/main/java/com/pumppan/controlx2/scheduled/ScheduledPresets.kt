@@ -6,17 +6,29 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 预约槽（模板）：**只存「相对时隔 + 剂量」，不存绝对时间**。
+ * 预约槽（模板）：**存整条定时链的剂量与相对时隔，不存绝对时间**。
  *
- * 这是刻意留白：绝对时间一旦落进模板，第二天再套用就是过期值。套用时只把间隔与剂量
- * 灌进当前表单，绝对时刻永远由执行前的那一刻现算。
+ * 这是刻意留白：绝对时间一旦落进模板，第二天再套用就是过期值。套用时只把首笔剂量与各后续笔
+ * 的间隔、剂量灌进当前表单，绝对时刻永远由执行前的那一刻现算。
+ *
+ * - [firstDoseMilliunits]：首笔剂量（mU）。
+ * - [links]：后续笔，顺序即第 2、第 3 笔；每条含相对上一笔的间隔与剂量。
  *
  * 槽位数由 [ScheduledBolusConfig.maxPresetCount] 决定（默认 6），超出的条目读写时直接丢弃。
  */
-data class ScheduledPreset(
-    val intervalAfterPreviousMs: Long,
+data class ScheduledPresetLink(
+    val delayAfterPreviousMs: Long,
     val doseMilliunits: Long,
 )
+
+data class ScheduledPreset(
+    val firstDoseMilliunits: Long,
+    val links: List<ScheduledPresetLink>,
+) {
+    /** 是否含有可回填内容：首笔有效，或至少一条后续笔有效。 */
+    val isConfigured: Boolean
+        get() = firstDoseMilliunits > 0L || links.any { it.doseMilliunits > 0L }
+}
 
 object ScheduledPresetsStore {
 
@@ -37,7 +49,7 @@ object ScheduledPresetsStore {
         val limit = ScheduledBolusConfig.load(context).maxPresetCount
         if (index !in 0 until limit) return
         val current = load(context, limit).toMutableList()
-        while (current.size <= index) current += ScheduledPreset(0L, 0L)
+        while (current.size <= index) current += ScheduledPreset(0L, emptyList())
         current[index] = preset
         save(context, current, limit)
     }
@@ -64,20 +76,44 @@ object ScheduledPresetsStore {
 
     internal fun encode(presets: List<ScheduledPreset>): JSONArray = JSONArray().apply {
         presets.forEach { preset ->
+            val links = JSONArray()
+            preset.links.forEach { link ->
+                links.put(JSONObject()
+                    .put("delay", link.delayAfterPreviousMs)
+                    .put("dose", link.doseMilliunits))
+            }
             put(JSONObject()
-                .put("delay", preset.intervalAfterPreviousMs)
-                .put("dose", preset.doseMilliunits))
+                .put("first", preset.firstDoseMilliunits)
+                .put("links", links))
         }
     }
 
     internal fun parse(raw: String): List<ScheduledPreset> {
         val arr = JSONArray(raw)
-        return (0 until arr.length()).map { i ->
+        return (0 until arr.length()).mapNotNull { i ->
             val obj = arr.getJSONObject(i)
-            ScheduledPreset(
-                intervalAfterPreviousMs = obj.optLong("delay", 0L),
-                doseMilliunits = obj.optLong("dose", 0L),
-            )
-        }.filter { it.doseMilliunits > 0 && it.intervalAfterPreviousMs > 0 }
+            if (obj.has("first")) parseChain(obj) else parseLegacy(obj)
+        }.filter { it.isConfigured }
+    }
+
+    private fun parseChain(obj: JSONObject): ScheduledPreset {
+        val first = obj.optLong("first", 0L)
+        val links = obj.optJSONArray("links")?.let { linksArr ->
+            (0 until linksArr.length()).mapNotNull { j ->
+                val linkObj = linksArr.getJSONObject(j)
+                val delay = linkObj.optLong("delay", 0L)
+                val dose = linkObj.optLong("dose", 0L)
+                if (delay > 0L && dose > 0L) ScheduledPresetLink(delay, dose) else null
+            }
+        }.orEmpty()
+        return ScheduledPreset(first, links)
+    }
+
+    /** 旧版扁平格式 `{delay, dose}`：仅一条后续笔、无首笔；迁移时保留，首笔留空待回填。 */
+    private fun parseLegacy(obj: JSONObject): ScheduledPreset {
+        val delay = obj.optLong("delay", 0L)
+        val dose = obj.optLong("dose", 0L)
+        val link = if (delay > 0L && dose > 0L) listOf(ScheduledPresetLink(delay, dose)) else emptyList()
+        return ScheduledPreset(0L, link)
     }
 }
