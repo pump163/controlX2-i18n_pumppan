@@ -1,6 +1,6 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-12-01 通知体系收口**（3001 并入常驻 id=1；4121 提醒闹钟升 `setAlarmClock`；提醒并入进度通道，旧 reminder.v1 转 legacy 删除；编译/定向测试/release 包通过，待真机回归）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-12-01 通知体系收口**（3001 并入常驻 id=1；4121 提醒闹钟升 `setAlarmClock`；提醒并入进度通道，旧 reminder.v1 转 legacy 删除；编译/定向测试/release 包通过；真机部分回归通过，延展/UNKNOWN/临床接管场景待补）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
 > 当前已提交 HEAD：`82e791ef`（修复 DONE 终态误撤事后提醒；完成行补输注开始时刻；加宽确认行笔号列）。前序 `524be722` 杀进程边界交接、`fc31453d` 后续笔提醒幂等调度、`6aa809d4` 定时确认通知独立通道。前序 `89b78900` 为定时剂量即时校验、提醒默认不勾选，`c95f2bf1` 为提醒文案收口交接记录，`9e2e9663` 为定时提醒文案与残留实验标注清理，`5e1c654a` 为定时链纯内存收口交接记录，`6cd4f89d` 为纯内存链、独立提醒与新定时页深链代码提交。工作树个人草稿未入库。
 > **提交范围（2026-11-12 历史快照）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。**当前口径以顶部 2026-11-30 节为准。**
@@ -34,9 +34,14 @@
 - `:mobile:testDebugUnitTest` 定向 bolus+scheduled 包：31 个测试类、349 tests，0 failures 0 errors。
 - `:mobile:assembleRelease :wear:assembleRelease` BUILD SUCCESSFUL；APK 已覆盖 `D:\Programming\apk`（`mobile-release_pumppan.apk` / `wear-release_pumppan.apk`）。
 
-**待真机回归（本轮代码尚未上设备）**
-- 普通大剂量进行中/完成；双波延展进行中（常驻 3 按钮：取消+大剂量+临基）；立即段输注中（大剂量导航隐藏、挂取消）；UNKNOWN 未核对（核对动作）；二次确认态（确认取消/继续输注）；临床失败接管（3100 独立、常驻视图清空）。
-- 4121 事后提醒：`dumpsys alarm` 确认 REMINDER 走 AlarmClockInfo、准点拉起；提醒通知落在进度通道。
+**真机部分回归（2026-12-01，设备 4c49b224，链 3b6a9847，0.05U×2 间隔 5min，确认模式）**
+- 常驻完成态视图「大剂量已完成 0.05 U」，动作=关闭通知+大剂量导航；全程无独立 3001 通知。
+- 4102 进度「定时大剂量 · 第 2/2 笔」；4103 确认提醒 15:54:03 张贴并 buzzBeep，用户确认后撤销。
+- 4121 REMINDER 经 `dumpsys alarm` 确认为 AlarmClock 类型（`Alarm clock:` 块 + showIntent）：triggerTime 16:01:05.390，+3ms 触发、+40ms 张贴（旧 `setExactAndAllowWhileIdle` 路径曾被延后 2m21s）；通知落进度通道 `controlx2.scheduled.progress.v2`、category=reminder，文案「第 2 笔：0.05 U，16:01」。
+- 旧 `controlx2.scheduled.reminder.v1` 通道 mDeleted=true（启动清理生效）；链 DONE 后事后提醒闹钟未被终态清理。
+
+**仍未真机覆盖（待补场景）**
+- 双波延展进行中（常驻 3 按钮：取消+大剂量+临基）；立即段输注中（大剂量导航隐藏、挂取消）；UNKNOWN 未核对（核对动作）；二次确认态（确认取消/继续输注）；临床失败接管（3100 独立、常驻视图清空）。0.05U 秒输，进行中常驻快照窗口太短，本轮未抓到「输注中」常驻视图。
 - 待办：4103 确认通道 USAGE_NOTIFICATION 改法（本轮不落码）；若后续确认 alarm 流仍被压低再评估。
 
 ## 2026-11-30 定时链首响后整链清空：生命周期收口 + 只读诊断端点（根因待真机复现闭合）
