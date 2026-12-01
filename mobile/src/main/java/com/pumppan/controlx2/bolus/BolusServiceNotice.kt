@@ -93,6 +93,8 @@ object BolusServiceNotice {
     fun showTerminalView(next: BolusNoticeView, ttlMs: Long) {
         handler.removeCallbacks(clearTerminal)
         terminalText = null
+        // 终态取代进行中：清掉进行中视图，避免 TTL 过期后回退到残留的「输注中」常驻视图。
+        view = null
         terminalView = next
         onChange?.invoke()
         if (ttlMs > 0L) {

@@ -1,12 +1,35 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-12-01 定时页体验收口**（待确认按钮拆独立 item 并进确认态滚动定位+聚焦；键盘弹出只藏底栏右键；移除提醒 5 分钟默认预设；编译/全量单测/release 包通过）。前序：通知体系收口（3001 并入常驻 id=1；4121 提醒闹钟升 `setAlarmClock`；提醒并入进度通道，旧 reminder.v1 转 legacy 删除；真机部分回归通过，延展/UNKNOWN/临床接管场景待补）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-12-01 修复大剂量完成后常驻通知不回落**（终态视图接管时清掉残留进行中视图，避免 TTL 过期后常驻回退「输注中」；补桥层 Robolectric 回归测试；编译/全量单测/release 包通过）。前序：定时页体验收口（待确认按钮定位聚焦；键盘弹出只藏底栏右键；移除提醒 5 分钟默认预设）；通知体系收口（3001 并入常驻 id=1；4121 提醒闹钟升 `setAlarmClock`；提醒并入进度通道，旧 reminder.v1 转 legacy 删除；真机部分回归通过，延展/UNKNOWN/临床接管场景待补）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
 > 当前已提交 HEAD：`82e791ef`（修复 DONE 终态误撤事后提醒；完成行补输注开始时刻；加宽确认行笔号列）。前序 `524be722` 杀进程边界交接、`fc31453d` 后续笔提醒幂等调度、`6aa809d4` 定时确认通知独立通道。前序 `89b78900` 为定时剂量即时校验、提醒默认不勾选，`c95f2bf1` 为提醒文案收口交接记录，`9e2e9663` 为定时提醒文案与残留实验标注清理，`5e1c654a` 为定时链纯内存收口交接记录，`6cd4f89d` 为纯内存链、独立提醒与新定时页深链代码提交。工作树个人草稿未入库。
 > **提交范围（2026-11-12 历史快照）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。**当前口径以顶部 2026-11-30 节为准。**
 > 本文档自包含，可脱离对话记录直接接手。
 >
 > **2026-11-21 交接**：先读下面「2026-11-21 Phase 0」；再读「2026-11-21 双波按腿收尾」；11-13~11-26 的已拍板/已实现/半成品查 `docs/决策台账.md`（v2）。
+
+## 2026-12-01 修复：大剂量完成后常驻通知残留「输注中」不回落
+
+**现象（设备 `4c49b224`，用户反馈，无现场截图）**
+3001 并入常驻 id=1 后，普通大剂量输注完成很久，常驻通知仍挂「大剂量正在输注…」；长按展开是「取消大剂量 / 大剂量」两个动作；点进 app、会话状态刷新后常驻才恢复默认。旧独立 3001 方案无此问题。
+
+**根因（桥视图残留）**
+- `BolusServiceNotice` 有两套常驻视图：进行中 `view` 与终态 `terminalView`，`noticeView() = terminalView ?: view`。
+- 输注中 `setView(进行中视图)` 写 `view`；完成走 `showTerminalView(已完成视图, TTL)` 只写 `terminalView`，**没清 `view`**。
+- TTL 到点 `clearTerminal` 只清 `terminalView`，回退到残留的 `view`（输注中视图），常驻于是变回「正在输注」+ 取消/大剂量动作，长期挂着；直到会话清空 `setView(null)` 才撤。
+- TTL：普通成功终态 `service.bolusStatusTtlMs=30s`，延展终态 `terminalTtlMs=600s`。
+
+**修复**
+- `BolusServiceNotice.showTerminalView()` 接管终态时同步 `view = null`（与 `setView()` 对称清 `terminalView`）；TTL 过期后 `noticeView()` 为 null，回退默认服务状态，不再回退残留进行中视图。
+- 新增 `BolusServiceNoticeTest`（Robolectric）：① 进行中视图 → 终态视图 → TTL 回调跑完后 `noticeView()` 为 null；② 新进行中视图覆盖终态视图。
+
+**验证**
+- `:mobile:testDebugUnitTest` 定向新桥测试通过；全量 `:mobile:testDebugUnitTest` BUILD SUCCESSFUL。
+- `:mobile:assembleRelease :wear:assembleRelease` BUILD SUCCESSFUL；APK 已覆盖 `D:\Programming\apk`（`mobile-release_pumppan.apk` / `wear-release_pumppan.apk`）。
+- 边界：真机回落表现待下次大剂量完成后复核；延展/UNKNOWN/临床接管终态路径同走 `showTerminalView`，一并受益。
+
+**仍挂起（等截图）**
+- 「关掉确认开关后通知仍要求确认」：新链起链读 prefs 方向核对无误，运行中链的确认模式是启动快照、中途切开关不回填旧链。用户已清掉旧通知，先不落码；下次带截图再区分是旧链快照不跟随还是新链误进确认态。
 
 ## 2026-12-01 定时页体验收口：确认按钮定位 / 底栏键盘收口 / 移除提醒默认预设
 
