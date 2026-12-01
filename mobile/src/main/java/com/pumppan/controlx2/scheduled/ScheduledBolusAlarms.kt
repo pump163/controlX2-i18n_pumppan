@@ -4,7 +4,6 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import com.jwoglom.controlx2.MainActivity
 
 /**
@@ -13,8 +12,9 @@ import com.jwoglom.controlx2.MainActivity
  * 选它而不是前台服务的原因：预约粒度是「分钟级」，不需要常驻进程；
  * 活跃链只存在内存，进程被杀/重启后不恢复、不补发，只清理遗留闹钟。
  *
- * 主链确认/到点闹钟走 `setAlarmClock`：它在 Doze、厂商待机和通知优先级上都高于
- * 普通 `setExactAndAllowWhileIdle`；后续笔轻提醒仍用普通精确闹钟，不占用闹钟优先级。
+ * 主链 TICK 与后续笔 REMINDER 都走 `setAlarmClock`：它在 Doze、厂商待机和通知
+ * 优先级上都高于普通 `setExactAndAllowWhileIdle`；MIUI 待机下普通精确闹钟会被
+ * 批量压批（实测延迟约 2 分钟），alarmClock 不被压批。
  */
 object ScheduledBolusAlarms {
 
@@ -42,18 +42,20 @@ object ScheduledBolusAlarms {
         context.getSystemService(AlarmManager::class.java)?.cancel(pending(context))
     }
 
-    /** 为后续笔安排独立提醒；索引 0/1 对应链内第 2/3 笔。 */
+    /**
+     * 为后续笔安排独立提醒；索引 0/1 对应链内第 2/3 笔。
+     *
+     * 与主链 TICK 同级走 `setAlarmClock`：普通 `setExactAndAllowWhileIdle` 在 MIUI 待机下
+     * 会被批量延后（实测息屏累积、亮屏后才派发，延迟约 2 分钟）；alarmClock 在
+     * Doze / 厂商待机里都不被压批，代价是会在系统时钟列表留一条提醒条目。
+     */
     fun scheduleReminder(context: Context, index: Int, atMillis: Long, now: Long = System.currentTimeMillis()) {
         if (index < 0) return
         val manager = context.getSystemService(AlarmManager::class.java) ?: return
         val triggerAt = maxOf(atMillis, now + 1_000L)
         val pending = reminderPending(context, index)
-        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
-        if (canExact) {
-            manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
-        } else {
-            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
-        }
+        val info = AlarmManager.AlarmClockInfo(triggerAt, openPendingIntent(context))
+        manager.setAlarmClock(info, pending)
     }
 
     fun cancelReminder(context: Context, index: Int) {

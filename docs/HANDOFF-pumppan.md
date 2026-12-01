@@ -1,12 +1,43 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-11-30 14:55**（二轮复测定位：链正常完成 DONE 时终态收尾误撤事后提醒，已改为仅异常中止撤提醒；完成行补注输注开始时刻；持久化口径：任何异常只停链，不跨进程恢复）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-12-01 通知体系收口**（3001 并入常驻 id=1；4121 提醒闹钟升 `setAlarmClock`；提醒并入进度通道，旧 reminder.v1 转 legacy 删除；编译/定向测试/release 包通过，待真机回归）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
 > 当前已提交 HEAD：`82e791ef`（修复 DONE 终态误撤事后提醒；完成行补输注开始时刻；加宽确认行笔号列）。前序 `524be722` 杀进程边界交接、`fc31453d` 后续笔提醒幂等调度、`6aa809d4` 定时确认通知独立通道。前序 `89b78900` 为定时剂量即时校验、提醒默认不勾选，`c95f2bf1` 为提醒文案收口交接记录，`9e2e9663` 为定时提醒文案与残留实验标注清理，`5e1c654a` 为定时链纯内存收口交接记录，`6cd4f89d` 为纯内存链、独立提醒与新定时页深链代码提交。工作树个人草稿未入库。
 > **提交范围（2026-11-12 历史快照）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。**当前口径以顶部 2026-11-30 节为准。**
 > 本文档自包含，可脱离对话记录直接接手。
 >
 > **2026-11-21 交接**：先读下面「2026-11-21 Phase 0」；再读「2026-11-21 双波按腿收尾」；11-13~11-26 的已拍板/已实现/半成品查 `docs/决策台账.md`（v2）。
+
+## 2026-12-01 通知体系收口：3001 并入常驻；提醒闹钟升 `setAlarmClock`；提醒并入进度通道
+
+**背景与根因（真机 `4c49b224` / Android 14 MIUI，链 `94539d62`，0.05U×2 间隔 5min）**
+- 3001 独立大剂量进度通知在 MIUI 被折叠，动作按钮收起态不渲染；常驻 id=1 与 3001 两套文案/动作并行。
+- 4103 确认提醒息屏响铃+振动链路完整（STREAM_ALARM、振动 350ms 有 logcat 证据）；4121 事后提醒声音链路正常，但 `setExactAndAllowWhileIdle` 闹钟被 MIUI 待机批量延后约 2m21s（预定 14:59:27.438，15:01:48.933 才拉起进程、15:01:49.229 张贴）。App 已在 Doze 白名单、后台广播/前台服务 allow、PowerKeeper not Controlled，排除 Doze/缓存拦截。
+
+**用户拍板**
+1. 4121 提醒闹钟升级 `setAlarmClock`：准点不被压批，代价是系统时钟列表留一条提醒条目。
+2. 3001 全方案并入常驻 id=1：进行中/终态都上常驻，常驻直接挂「取消大剂量」；延展进行时最多 3 按钮（取消延展、大剂量、临基）；3001 仅留临床兜底。
+3. 4103 通道先维持现状，改 USAGE_NOTIFICATION 列待办，实在不行再升级级别。
+4. 提醒不再单建通道，并入定时进度通道 `controlx2.scheduled.progress.v2`；旧 `reminder.v1` 转 legacy 启动清理。
+
+**本轮落工作树（9 文件，未提交）**
+- 桥 `bolus/BolusServiceNotice.kt`：新增不可变 `BolusNoticeAction`（icon/label/PendingIntent）、`BolusNoticeView`（title/body/bigText/ongoing/startedAtMillis/terminal/actions）；`setView` / `showTerminalView` / `noticeView` / `clear`；保留旧 `activeText / subtitle / hideBolusAction / setActive / onChange`。
+- `bolus/PumppanBolusNotifier.kt`：不再 `notify(3001)`，改为组装视图推给桥。动作组装：UNKNOWN 未核对→核对(2043)；待确认取消→确认取消(2020)+继续输注(2041)；否则可取消→取消(2040)；非 ongoing→关闭(2042)；终态非 UNKNOWN 走 TTL。清空/临床接管/策略关闭/dismiss/已核对 dismissed 分支同步 `setView(null)`。
+- `CommService.kt` `createNotification()`：读 `noticeView()` 覆盖常驻标题/正文，BigTextStyle；ongoing+startedAt 挂 chronometer；业务动作先加，再按 pref / `hideBolusAction` 追加 大剂量导航(2010)、临基导航(2011)。
+- `scheduled/ScheduledBolusAlarms.kt`：REMINDER 改 `setAlarmClock(AlarmClockInfo(triggerAt, openPendingIntent), pending)`；移除 canExact / `setExactAndAllowWhileIdle` / `setAndAllowWhileIdle` 分支与 `android.os.Build` import。
+- `scheduled/ScheduledBolusNotifications.kt`：`showReminder` 通道改 `PROGRESS_CHANNEL_ID`，删 `ensureReminderChannel()` / `REMINDER_CHANNEL_ID`；提醒通知 ID 仍 `REMINDER_ID_BASE+index`，TTL 走 config `reminderTtlMs`。
+- `shared/.../NotificationRegistry.kt`：`SCHEDULED_REMINDER_CHANNEL_ID` 改名 `LEGACY_SCHEDULED_REMINDER_CHANNEL_ID` 归旧通道；`notifications/LegacyNotificationChannels.kt` LEGACY_IDS 纳入。
+- strings：删除未再引用的 `scheduled_reminder_channel_name`（en/zh）；`scheduled_reminder_title` / `scheduled_reminder_text` 保留。
+
+**验证**
+- `:mobile:compileReleaseKotlin`、`:shared:compileReleaseKotlin`、`:wear:compileReleaseKotlin` BUILD SUCCESSFUL（仅既有 deprecation 警告）。
+- `:mobile:testDebugUnitTest` 定向 bolus+scheduled 包：31 个测试类、349 tests，0 failures 0 errors。
+- `:mobile:assembleRelease :wear:assembleRelease` BUILD SUCCESSFUL；APK 已覆盖 `D:\Programming\apk`（`mobile-release_pumppan.apk` / `wear-release_pumppan.apk`）。
+
+**待真机回归（本轮代码尚未上设备）**
+- 普通大剂量进行中/完成；双波延展进行中（常驻 3 按钮：取消+大剂量+临基）；立即段输注中（大剂量导航隐藏、挂取消）；UNKNOWN 未核对（核对动作）；二次确认态（确认取消/继续输注）；临床失败接管（3100 独立、常驻视图清空）。
+- 4121 事后提醒：`dumpsys alarm` 确认 REMINDER 走 AlarmClockInfo、准点拉起；提醒通知落在进度通道。
+- 待办：4103 确认通道 USAGE_NOTIFICATION 改法（本轮不落码）；若后续确认 alarm 流仍被压低再评估。
 
 ## 2026-11-30 定时链首响后整链清空：生命周期收口 + 只读诊断端点（根因待真机复现闭合）
 
@@ -176,6 +207,8 @@
 | #44 | CGM 图表收尾 | 图例 / 图层开关；`PumpClock` 时间线对齐已落代码；不含 TIR/预测线 |
 | #53 | 历史补拉自适应 | 真机观察补拉节拍后再定 |
 | #29 | 跟进上游 PR #167 / #168 | 上游零 review；#168 已部分实现，CI 红灯为既有 DST 测试 |
+| 通知常驻合并回归 | 3001 并入常驻 id=1 后真机验：普通进行/完成、双波延展 3 按钮（取消+大剂量+临基）、立即段隐藏大剂量导航、UNKNOWN 核对、二次确认态、临床失败接管（3100 独立、常驻视图清空）；4121 提醒走 AlarmClockInfo 准点拉起、落进度通道 | 代码已落并出包，待装最新包；见顶部 2026-12-01 节 |
+| 4103 确认通道级别 | 本轮维持 USAGE_ALARM / CATEGORY_ALARM；若后续确认 alarm 流仍被压低，再评估改 USAGE_NOTIFICATION | 本轮不落码，仅挂待办 |
 
 ### C. 明确不做 / 已关闭
 

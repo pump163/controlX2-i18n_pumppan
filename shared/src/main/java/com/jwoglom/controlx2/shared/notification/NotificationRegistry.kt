@@ -45,12 +45,12 @@ object NotificationRegistry {
     const val LEGACY_SCHEDULED_PROGRESS_CHANNEL_ID = "controlx2.scheduled.progress.v1"
     /** 旧定时混合通道：进度/取消/两次确认共用 HIGH，启动时清理。 */
     const val LEGACY_SCHEDULED_ALERT_CHANNEL_ID = "controlx2.scheduled.alert.v1"
-    /** 定时链进度通道：静默展示等待、发送中、输注中和终态摘要。 */
+    /** 定时链进度通道：静默展示等待、发送中、输注中和终态摘要；事后提醒也并入此通道。 */
     const val SCHEDULED_PROGRESS_CHANNEL_ID = "controlx2.scheduled.progress.v2"
     /** 定时确认通道：HIGH/闹钟用途，只用于两次确认打断。 */
     const val SCHEDULED_CONFIRM_CHANNEL_ID = "controlx2.scheduled.confirm.v1"
-    /** 后续笔独立提醒通道：普通重要性，不承担胰岛素确认或闹钟打断。 */
-    const val SCHEDULED_REMINDER_CHANNEL_ID = "controlx2.scheduled.reminder.v1"
+    /** 旧后续笔提醒通道：已并入进度通道，启动时清理残留。 */
+    const val LEGACY_SCHEDULED_REMINDER_CHANNEL_ID = "controlx2.scheduled.reminder.v1"
 
     // ---- 现有通知 ID ----
     const val SERVICE_NOTIFICATION_ID = 1

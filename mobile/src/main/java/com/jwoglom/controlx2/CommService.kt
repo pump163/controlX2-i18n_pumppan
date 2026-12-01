@@ -1126,6 +1126,7 @@ class CommService : Service(), CommServiceCallbacks {
         )
 
         val bolusSubtitle = BolusServiceNotice.subtitle()
+        val notice = BolusServiceNotice.noticeView()
 
         // 临时基础率只有 Mobi 能远程操作（X2 控制页只能看），X2 上不显示按钮
         val canTempRate = canControlPump(
@@ -1137,10 +1138,11 @@ class CommService : Service(), CommServiceCallbacks {
             !BolusServiceNotice.hideBolusAction()
         val showTempRateAction = Prefs(applicationContext).showTempRateNotificationButton() && canTempRate
 
-        val contentText = bolusSubtitle ?: getString(R.string.notification_service_text)
+        val contentTitle = notice?.title ?: getString(R.string.notification_service_title)
+        val contentText = notice?.body ?: bolusSubtitle ?: getString(R.string.notification_service_text)
 
         builder
-            .setContentTitle(getString(R.string.notification_service_title))
+            .setContentTitle(contentTitle)
             .setContentText(contentText)
             .setContentIntent(pendingIntent)
             .setSmallIcon(IconCompat.createWithResource(this, R.drawable.pump_notif_1d))
@@ -1156,6 +1158,19 @@ class CommService : Service(), CommServiceCallbacks {
             // 一旦被并组折叠，常驻通知只会作为组内子项或摘要出现，action 按钮不渲染。
             .setGroup(NotificationRegistry.SERVICE_NOTIFICATION_GROUP)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+
+        if (notice?.bigText != null) {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(notice.bigText))
+        }
+        if (notice != null && notice.ongoing && notice.startedAtMillis != null) {
+            builder.setWhen(notice.startedAtMillis)
+            builder.setUsesChronometer(true)
+        }
+
+        // 大剂量业务动作（取消 / 确认取消 / 继续输注 / 核对 / 关闭）排在导航按钮之前。
+        notice?.actions?.forEach { action ->
+            builder.addAction(action.icon, action.label, action.pendingIntent)
+        }
 
         if (showBolusAction) {
             builder.addAction(

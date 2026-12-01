@@ -1534,7 +1534,6 @@
     <!-- Scheduled bolus -->
     <string name="scheduled_progress_channel_name">Scheduled chain progress</string>
     <string name="scheduled_confirm_channel_name">Scheduled confirmation</string>
-    <string name="scheduled_reminder_channel_name">Reminder</string>
     <string name="scheduled_reminder_title">Reminder</string>
     <string name="scheduled_reminder_text">Dose %1$d: %2$s U at %3$s</string>
     <string name="scheduled_bolus_advance">In %1$d min: scheduled bolus %2$s U — check your glucose trend before confirming</string>

@@ -7,11 +7,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import androidx.annotation.StringRes
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.jwoglom.controlx2.BolusNotificationBroadcastReceiver
-import com.jwoglom.controlx2.MainActivity
 import com.jwoglom.controlx2.R
 import com.jwoglom.controlx2.shared.util.pumpTimeToLocalTz
 import com.jwoglom.controlx2.shared.util.shortTime24
@@ -266,6 +263,7 @@ class PumppanBolusNotifier(
         dismissedBolusId = delivery()?.bolusId
         armedCancelBolusId = null
         unknownAcknowledgedBolusId = null
+        BolusServiceNotice.setView(null)
         cancelNotification()
         hasPosted = false
     }
@@ -304,6 +302,7 @@ class PumppanBolusNotifier(
             lastSnapshot = null
             clinical.clear()
             BolusServiceNotice.setActive(null)
+            BolusServiceNotice.setView(null)
             cancelNotification()
             return
         }
@@ -316,6 +315,7 @@ class PumppanBolusNotifier(
             lastSnapshot = null
             clinical.clear()
             BolusServiceNotice.setActive(null)
+            BolusServiceNotice.setView(null)
             // UNKNOWN 闩锁一旦没有对应会话，必须撤掉，不能留下永久通知。
             if (!terminalShown || previousPhase == BolusDeliveryState.UNKNOWN) {
                 cancelNotification()
@@ -330,19 +330,36 @@ class PumppanBolusNotifier(
             hasPosted = false
             lastSnapshot = null
             BolusServiceNotice.setActive(null)
+            BolusServiceNotice.setView(null)
             cancelNotification()
             return
         }
 
-        // 普通大剂量 / 向导的成功终态：不依赖 3001 是否启用，统一撤掉 3001 并写入常驻副标题。
-        // 延展（双波延展段、纯方波）继续走 3001，并在策略 TTL 后自动关闭。
+        // 普通大剂量 / 向导的成功终态：不依赖 3001 是否启用，统一撤掉 3001 并写入常驻视图。
+        // 延展（双波延展段、纯方波）继续走常驻视图，并在策略 TTL 后自动关闭。
         if (current.isFinished && outcome() == BolusOutcome.Success && !current.hasExtendedSession()) {
             if (current.bolusId != serviceTerminalBolusId) {
                 serviceTerminalBolusId = current.bolusId ?: -1
                 BolusServiceNotice.setActive(null)
                 cancelNotification()
-                BolusServiceNotice.showTerminal(
-                    serviceDoneText(current),
+                val doneBody = serviceDoneText(current)
+                val doneView = BolusNoticeView(
+                    title = appContext.getString(R.string.bolus_notif_title_done),
+                    body = doneBody,
+                    bigText = doneBody,
+                    ongoing = false,
+                    startedAtMillis = null,
+                    terminal = true,
+                    actions = listOf(
+                        BolusNoticeAction(
+                            R.drawable.confirm,
+                            appContext.getString(R.string.bolus_notif_action_dismiss),
+                            selfPendingIntent(ACTION_DISMISS, 2042),
+                        ),
+                    ),
+                )
+                BolusServiceNotice.showTerminalView(
+                    doneView,
                     NotificationPolicyLoader.current().service.bolusStatusTtlMs,
                 )
                 lastSnapshot = null
@@ -366,6 +383,7 @@ class PumppanBolusNotifier(
             hasPosted = false
             lastSnapshot = null
             BolusServiceNotice.setActive(null)
+            BolusServiceNotice.setView(null)
             cancelNotification()
             return
         }
@@ -381,6 +399,7 @@ class PumppanBolusNotifier(
         val terminal = current.isFinished
         if (!terminal) terminalShown = false
         if (terminal && current.bolusId == dismissedBolusId) {
+            BolusServiceNotice.setView(null)
             cancelNotification()
             return
         }
@@ -389,6 +408,7 @@ class PumppanBolusNotifier(
             current.state == BolusDeliveryState.UNKNOWN &&
             current.bolusId == dismissedBolusId
         ) {
+            BolusServiceNotice.setView(null)
             cancelNotification()
             return
         }
@@ -494,28 +514,11 @@ class PumppanBolusNotifier(
         val unknown = snapshot.phase == BolusDeliveryState.UNKNOWN
         // 未核对的 UNKNOWN 保持常驻；已核对后降为普通可关闭提醒。
         val ongoing = isLiveState(snapshot.phase) || (unknown && !snapshot.unknownAcknowledged)
-        val builder = NotificationCompat.Builder(appContext, CHANNEL_ID)
-            .setSmallIcon(R.drawable.bolus_icon)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setOnlyAlertOnce(true)
-            .setContentIntent(contentPendingIntent())
-            .setOngoing(ongoing)
-            .setAutoCancel(!ongoing)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setSilent(true)
+        val startedAt = if (ongoing && !unknown) current.startedAtMillis else null
 
-        // 进行中：用系统 chronometer 显示已过时长，避免每秒 notify。
-        if (ongoing && !unknown) {
-            current.startedAtMillis?.let { startedAt ->
-                builder.setWhen(startedAt)
-                builder.setUsesChronometer(true)
-            }
-        }
-
+        val actions = mutableListOf<BolusNoticeAction>()
         if (unknown && !snapshot.unknownAcknowledged) {
-            builder.addAction(
+            actions += BolusNoticeAction(
                 R.drawable.confirm,
                 appContext.getString(R.string.bolus_notif_action_ack_unknown),
                 selfPendingIntent(ACTION_ACK_UNKNOWN, 2043),
@@ -523,18 +526,18 @@ class PumppanBolusNotifier(
         }
 
         if (snapshot.awaitingCancelConfirm) {
-            builder.addAction(
+            actions += BolusNoticeAction(
                 R.drawable.decline,
                 appContext.getString(R.string.bolus_v2_notif_action_confirm_cancel),
                 legacyCancelPendingIntent(),
             )
-            builder.addAction(
+            actions += BolusNoticeAction(
                 R.drawable.confirm,
                 appContext.getString(R.string.bolus_v2_notif_action_keep),
                 selfPendingIntent(ACTION_ARM_ABORT, 2041),
             )
         } else if (snapshot.cancellable) {
-            builder.addAction(
+            actions += BolusNoticeAction(
                 R.drawable.decline,
                 appContext.getString(R.string.bolus_notif_action_cancel),
                 selfPendingIntent(ACTION_ARM_CANCEL, 2040),
@@ -542,22 +545,32 @@ class PumppanBolusNotifier(
         }
 
         if (!ongoing) {
-            builder.addAction(
+            actions += BolusNoticeAction(
                 R.drawable.confirm,
                 appContext.getString(R.string.bolus_notif_action_dismiss),
                 selfPendingIntent(ACTION_DISMISS, 2042),
             )
-            // 终态按策略保留一段可见时间；UNKNOWN 是闩锁态，不设 TTL。
-            if (!unknown) {
-                val ttl = NotificationPolicyLoader.current()
-                    .spec(NotificationRegistry.KEY_BOLUS_PROGRESS)
-                    .terminalTtlMs ?: 0L
-                if (ttl > 0) builder.setTimeoutAfter(ttl)
-            }
         }
 
-        val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(NotificationRegistry.BOLUS_V2_NOTIFICATION_ID, builder.build())
+        val view = BolusNoticeView(
+            title = title,
+            body = text,
+            bigText = text,
+            ongoing = ongoing,
+            startedAtMillis = startedAt,
+            terminal = snapshot.terminal,
+            actions = actions,
+        )
+
+        // 终态（延展等）按策略保留一段可见时间；UNKNOWN 是闩锁态，不设 TTL。
+        if (snapshot.terminal && !unknown) {
+            val ttl = NotificationPolicyLoader.current()
+                .spec(NotificationRegistry.KEY_BOLUS_PROGRESS)
+                .terminalTtlMs ?: 0L
+            BolusServiceNotice.showTerminalView(view, ttl)
+        } else {
+            BolusServiceNotice.setView(view)
+        }
     }
 
     private fun ensureChannel() {
@@ -595,19 +608,6 @@ class PumppanBolusNotifier(
         val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.cancel(NotificationRegistry.BOLUS_V2_NOTIFICATION_ID)
         hasPosted = false
-    }
-
-    private fun contentPendingIntent(): PendingIntent {
-        val intent = Intent(appContext, MainActivity::class.java).apply {
-            action = MainActivity.ACTION_OPEN_BOLUS
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        return PendingIntent.getActivity(
-            appContext,
-            2010,
-            intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
     }
 
     /**

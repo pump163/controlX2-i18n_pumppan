@@ -38,7 +38,6 @@ object ScheduledBolusNotifications {
     private const val CONFIRM_CHANNEL_ID = NotificationRegistry.SCHEDULED_CONFIRM_CHANNEL_ID
     private const val PROGRESS_NOTIFICATION_ID = NotificationRegistry.SCHEDULED_CHAIN_NOTIFICATION_ID
     private const val CONFIRM_NOTIFICATION_ID = NotificationRegistry.SCHEDULED_CONFIRM_NOTIFICATION_ID
-    private const val REMINDER_CHANNEL_ID = NotificationRegistry.SCHEDULED_REMINDER_CHANNEL_ID
     private const val REMINDER_ID_BASE = NotificationRegistry.SCHEDULED_REMINDER_NOTIFICATION_ID_BASE
 
     /** 旧版每笔到点通知的 ID 基数；保留只用于清理升级前的残留通知。 */
@@ -89,22 +88,6 @@ object ScheduledBolusNotifications {
             lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             // 尚未申请 ACCESS_NOTIFICATION_POLICY；这里不承诺穿透勿扰。
             setBypassDnd(false)
-        }
-        manager.createNotificationChannel(channel)
-    }
-
-    private fun ensureReminderChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val channel = NotificationChannel(
-            REMINDER_CHANNEL_ID,
-            context.getString(R.string.scheduled_reminder_channel_name),
-            NotificationManager.IMPORTANCE_DEFAULT,
-        ).apply {
-            description = context.getString(R.string.scheduled_reminder_channel_name)
-            setShowBadge(true)
-            enableVibration(false)
-            enableLights(false)
         }
         manager.createNotificationChannel(channel)
     }
@@ -342,7 +325,8 @@ object ScheduledBolusNotifications {
             ?: reminder.offsetAfterStartMs?.let { offset ->
                 run.startedAtMillis?.let { it + offset }
             } ?: return
-        ensureReminderChannel(context)
+        // 提醒并入定时进度通道：不再单建 reminder 通道，声音/振动跟随进度通道（静默）。
+        ensureProgressChannel(context)
         val ttlMs = ScheduledBolusConfig.load(context).reminderTtlMs
         val title = context.getString(R.string.scheduled_reminder_title)
         val text = context.getString(
@@ -351,7 +335,7 @@ object ScheduledBolusNotifications {
             doseText(run.link.doseMilliunits),
             clockText(atMillis),
         )
-        val builder = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
             .setSmallIcon(R.drawable.bolus_icon)
             .setContentTitle(title)
             .setContentText(text)

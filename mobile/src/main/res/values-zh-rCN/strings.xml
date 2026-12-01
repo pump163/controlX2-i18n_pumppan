@@ -1530,7 +1530,6 @@
     <!-- 定时大剂量 -->
     <string name="scheduled_progress_channel_name">定时链进度</string>
     <string name="scheduled_confirm_channel_name">定时确认提醒</string>
-    <string name="scheduled_reminder_channel_name">提醒</string>
     <string name="scheduled_reminder_title">提醒</string>
     <string name="scheduled_reminder_text">第 %1$d 笔：%2$s U，%3$s</string>
     <string name="scheduled_bolus_advance">还有 %1$d 分钟：定时大剂量 %2$s U — 到点需确认，确认前请先查看血糖趋势</string>
