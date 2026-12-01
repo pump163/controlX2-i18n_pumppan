@@ -31,6 +31,36 @@
 
 **已知保守边界**：杀进程后内存定时链不持久化恢复（定为可接受低风险，不补持久化）；即时胰岛素/临基控制页 X2 全只读，仅大剂量可执行。
 
+## 2026-12-02 模拟器联调：wear 独立模式旁路（A 路径，仅配置不改码）
+
+无真机手表，用两台模拟器联调 wear↔phone：`emulator-5554`=phone36(Android16)、`emulator-5556`=wearOS33(Android13)。Companion 配对死路：AVD 蓝牙为用户态 stub、两实例间无射频链路；phone 模拟器未登 Google 账号；`www.google.com:443` 超时，两侧 `connectedNodes` 恒空，wear 收不到 `/to-client/connected`。
+
+**A 路径（已落地，仅写 prefs）**：wear `WearX2.xml` 置 `device-role=PUMP_HOST`、`tos-accepted/app-setup-complete/service-enabled=true`、`pump-setup-complete=false`、`glucose-unit=MMOL`、`current-pump-sid=627`。wear 脱离 `WaitingForPhone`，起 `WearPumpCommService` 独立流程，落在 `PumpFinderSelect`（Select pump / Scanning for pumps）；进程存活、无 FATAL/ANR。已授 `BLUETOOTH_SCAN/CONNECT`、`ACCESS_COARSE_LOCATION`、`POST_NOTIFICATIONS`，BLE 空扫（模拟器无设备，预期）。模板：`D:\Programming\temp\ctrlx2-emulator\wear-WearX2.xml`，截图 `w2/w3.png`。
+
+**B 路径（phone 侧 mock 已落地，wear 侧待带）**：纯配置到不了有数据的 Landing——`DataStore` 全内存、不回填持久 prefs（仅 `currentPumpSid` seed）；独立模式仍需 BLE 直连真泵；`PUMP_HOST` 且 `pump-setup-complete=true` 仍落 `WaitingForPhone` 的 else 分支。phone 侧已用调试旁路解决：启动回填 `StatePrefs`→`DataStore`、调试 mock 数据源灌示例泵消息并置 `pumpConnected`、路由直进 Landing；开关走 prefs 不硬编码。
+
+## 2026-12-02 模拟器联调：phone Dashboard CGM mock 旁路（B 路径 phone 侧落地）
+
+无真泵前提下，在 `emulator-5554`=phone36(Android16) 跑通 Dashboard 的 CGM 图表与状态卡片。仅 phone，wear 待 phone 收尾后带（wear 无图表，仅读数+趋势箭头）。
+
+**实现（调试旁路，默认关闭，release/真机不受影响）**
+- 开关：`PumppanPrefs.KEY_DEBUG_MOCK_PUMP`（`pumppan-debug-mock-pump`，默认 false）；`debugMockPumpEnabled/setDebugMockPumpEnabled`。
+- `mobile/.../debug/MockPumpState.kt`（object）：`seed(dataStore, sid)` 灌连接/电量/储药/IOB/基础率/实时 CGM/会话状态与两个首页 Response（`TimeSinceResetResponse`、`BasalLimitSettingsResponse`），并把 `pumpSetupStage` 置终态 `PUMPX2_PUMP_CONNECTED`；`seedHistoryLogs(repo, sid)` 协程注入 72 条 Dexcom G6 历史日志（近 6h、5min 一点、基线 120、幅度 35 正弦，clamp 70..180）。
+- `MainActivity.onCreate`：glucoseUnit 回填后、MessageBus 初始化前挂载 mock 块；sid ≤0 时持久化默认 627，再用同一 sid seed 与入库（避免 ViewModel sid 不一致读不到曲线）。
+- 断连回调短路：`FROM_PUMP_PUMP_DISCONNECTED` / `FROM_PUMP_PUMP_NOT_CONNECTED` 在 mock 开关开启时直接 `return`。模拟器无保存外设，CommService 预检会报 `pump not saved peripheral` 并隐式断连，不短路会把 mock 的 `pumpConnected=true` 冲成 false、顶部横幅停在「已断开，正在重新连接（第 5/7 步）」。
+
+**验证（release APK 装机模拟器，冷启动进 Landing）**
+- 顶部蓝条显示泵图标 + `t:slim X2 ***789`（非断开警告横幅）；电量 82%、储药 125u；读数 128 mg/dL ↗；IOB 0.45U；TIR 100%（mock 全在 70..180 区间）。
+- 图表 3h/6h/12h/24h 切换正常：折线按时间轴定位，高限橙虚线 180、低限红虚线 70；宽窗口左侧无 mock 数据属预期。72 条 G6 入库、cargo 26B 完整、parse 值 >0；6h 窗 70 桶入段、单段连续。
+- 数据链路要点：G6 时间戳走 `PumpClock.pumpTimeSecToPhoneInstant(pumpTimeSec)` 换算到手机 epoch；查询按 `pumpSid` 过滤；`latestItemsForTypes` 只取最近 N 条、时间窗裁剪在 bucket 聚合层做。
+- 真机 production 不可 root，DB 经 `run-as cp` 到 app `files/` 再 `exec-out run-as cat` 字节透传（PowerShell `>` 会按文本改编码，须 `cmd /c` 重定向保字节）。真机标准 CGM 记录不足（G7 仅 11 条、G6/Gx/FSL 为 0），主曲线以可控 mock 为准；真机 DB 仅作叠加图层参考（本地 `D:\Programming\temp\ctrlx2-emulator\databases\`）。
+
+**遗留/未做**
+- 叠加图层未注入：大剂量(280/20)、基础率变更(3)、碳水(48)、模式事件；图表底部基础率轴暂为空。
+- TIR 仅有达标率；对照真机微泰 Aidex 主页，最高/最低/最大波动卡、传感器剩余寿命等扩展项待后续（TIR 细化排期在后）。
+- wear 侧联调、二级页面 Response 空态降级待真机/后续验证。
+- 参考呈现：真机 `com.microtech.aidexx`（微泰 Aidex）主页——大数值+单位、传感器剩余、6/12/24h 图、时段 TIR、最高/最低/最大波动、底部事件 tab。
+
 ## 2026-12-01 修复：大剂量完成后常驻通知残留「输注中」不回落
 
 **现象（设备 `4c49b224`，用户反馈，无现场截图）**

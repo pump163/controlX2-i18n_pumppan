@@ -135,10 +135,12 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TempRateResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetResponse
 import com.pumppan.controlx2.bolus.state.PumpCapabilities
 import com.pumppan.controlx2.bolus.state.PumpSafetyLimits
+import com.pumppan.controlx2.debug.MockPumpState
 import com.pumppan.controlx2.query.PageSettingsPrewarm
 import com.pumppan.controlx2.query.QueryDomainRequests
 import com.pumppan.controlx2.query.SettingsQueryBackoff
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -286,6 +288,20 @@ class MainActivity : ComponentActivity() {
         } else {
             // Default to mg/dL if not set
             dataStore.glucoseUnitPreference.value = GlucoseUnit.MGDL
+        }
+
+        // 调试旁路：模拟器无真机泵时灌入 mock 泵状态与历史曲线；默认关闭，不接 BLE/CommService。
+        if (PumppanPrefs.debugMockPumpEnabled(this)) {
+            val mockPrefs = Prefs(applicationContext)
+            var mockSid = mockPrefs.currentPumpSid()
+            if (mockSid <= 0) {
+                mockSid = MockPumpState.DEFAULT_PUMP_SID
+                mockPrefs.setCurrentPumpSid(mockSid)
+            }
+            MockPumpState.seed(dataStore, mockSid)
+            applicationScope.launch(Dispatchers.IO) {
+                MockPumpState.seedHistoryLogs(historyLogRepo, mockSid)
+            }
         }
 
         // Always initialize MessageBus (factory handles Play Services fallback internally)
@@ -948,6 +964,8 @@ class MainActivity : ComponentActivity() {
 
             // on explicit disconnection
             MessagePaths.FROM_PUMP_PUMP_DISCONNECTED -> {
+                // Mock 旁路：模拟器无保存外设，CommService 预检会上报断开，忽略以保留 mock 连接态。
+                if (PumppanPrefs.debugMockPumpEnabled(this)) return
                 dataStore.pumpSetupStage.value = dataStore.pumpSetupStage.value?.nextStage(PumpSetupStage.PUMPX2_PUMP_DISCONNECTED)
                 dataStore.setupDeviceModel.value = String(data)
                 dataStore.pumpConnected.value = false
@@ -956,6 +974,8 @@ class MainActivity : ComponentActivity() {
 
             // on implicit disconnection (i.e. we didn't get the explicit disconnect)
             MessagePaths.FROM_PUMP_PUMP_NOT_CONNECTED -> {
+                // Mock 旁路：同上，忽略无外设触发的隐式断连。
+                if (PumppanPrefs.debugMockPumpEnabled(this)) return
                 if (dataStore.pumpConnected.value == true) {
                     Timber.i("tracked implicit disconnection (before pump-disconnected)")
                     dataStore.pumpSetupStage.value = dataStore.pumpSetupStage.value?.nextStage(PumpSetupStage.PUMPX2_PUMP_DISCONNECTED)

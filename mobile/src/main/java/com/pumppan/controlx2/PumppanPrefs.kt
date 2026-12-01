@@ -47,6 +47,8 @@ internal object PumppanPrefs {
     private const val KEY_PUMP_MAX_BOLUS_MILLIUNITS = "pumppan-pump-max-bolus-milliunits"
     private const val KEY_PUMP_MAX_BASAL_MILLIUNITS = "pumppan-pump-max-basal-milliunits"
     private const val KEY_PUMP_SAFETY_LIMITS_UPDATED_AT = "pumppan-pump-safety-limits-updated-at"
+    /** 调试旁路：模拟器无真机泵时灌入 mock 泵状态与历史曲线。默认关闭，release/真机不受影响。 */
+    private const val KEY_DEBUG_MOCK_PUMP = "pumppan-debug-mock-pump"
 
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -300,4 +302,12 @@ internal object PumppanPrefs {
 
     fun pumpSafetyLimitsUpdatedAt(context: Context): Long =
         prefs(context).getLong(KEY_PUMP_SAFETY_LIMITS_UPDATED_AT, 0L)
+
+    /** 调试旁路开关：开启后启动时向 DataStore/历史日志库灌入 mock 泵状态与 CGM 曲线。默认关。 */
+    fun debugMockPumpEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_DEBUG_MOCK_PUMP, false)
+
+    fun setDebugMockPumpEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_DEBUG_MOCK_PUMP, enabled).apply()
+    }
 }
