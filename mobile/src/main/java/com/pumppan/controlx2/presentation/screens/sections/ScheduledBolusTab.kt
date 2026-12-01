@@ -12,7 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Divider
@@ -41,7 +45,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -116,7 +123,6 @@ fun ScheduledBolusTab(
     val doses = remember { mutableStateListOf("", "", "") }
     val intervals = remember { mutableStateListOf("", "") }
     val times = remember { mutableStateListOf("", "") }
-    val reminderDefaultMinutes = remember { config.reminderDefaultOffsetMs / 60_000L }
     val reminderMinutes = remember { mutableStateListOf("", "") }
     val reminderTimes = remember { mutableStateListOf("", "") }
     val reminderEnabled = remember { mutableStateListOf(false, false) }
@@ -171,19 +177,12 @@ fun ScheduledBolusTab(
         if (!enabled) {
             reminderMinutes[index] = ""
             reminderTimes[index] = ""
-        } else if (!absoluteMode && reminderMinutes[index].isBlank()) {
-            reminderMinutes[index] = reminderDefaultMinutes.toString()
         }
         issues = emptyList()
     }
 
     fun switchMode(absolute: Boolean) {
         absoluteMode = absolute
-        reminderEnabled.indices.forEach { index ->
-            if (!absolute && reminderEnabled[index] && reminderMinutes[index].isBlank()) {
-                reminderMinutes[index] = reminderDefaultMinutes.toString()
-            }
-        }
         issues = emptyList()
     }
 
@@ -223,6 +222,11 @@ fun ScheduledBolusTab(
     var uiNow by remember { mutableStateOf(System.currentTimeMillis()) }
     val running = snapshot != null && !snapshot!!.isTerminal
 
+    // 待确认按钮定位：进入确认态时把按钮滚入视口并聚焦；键盘可见时收起底栏右键。
+    val confirmFocus = remember { FocusRequester() }
+    val confirmReveal = remember { BringIntoViewRequester() }
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
     // 表单与链共用同一份计划：切页 / 中止后回到本页不再看到空输入框。
     // 只在整张表单都空时才回填，避免覆盖用户正在输入的值。
     LaunchedEffect(snapshot) {
@@ -248,6 +252,15 @@ fun ScheduledBolusTab(
             uiNow = System.currentTimeMillis()
             snapshot = ScheduledBolusRuntime.currentSnapshot()
             delay(1_000L)
+        }
+    }
+
+    // 仅在进入/离开确认态那一帧定位一次，不绑每秒轮询，避免打断手动滚动。
+    LaunchedEffect(snapshot?.state) {
+        val state = snapshot?.state ?: return@LaunchedEffect
+        if (state == ScheduledBolusChain.State.ALERTING || state == ScheduledBolusChain.State.WARNING) {
+            scope.launch { confirmReveal.bringIntoView() }
+            runCatching { confirmFocus.requestFocus() }
         }
     }
 
@@ -1009,20 +1022,32 @@ fun ScheduledBolusTab(
 
                         else -> Unit
                     }
-
-                    // 确认模式：只在 T−2 到到点之间提供两次确认；确认完进 ARMED，等到点自动发。
-                    when (snapNow.state) {
-                        ScheduledBolusChain.State.ALERTING -> Button(
-                            onClick = { ScheduledBolusRuntime.confirm(context) },
-                        ) { Text(stringResource(R.string.scheduled_confirm_once)) }
-                        ScheduledBolusChain.State.WARNING -> Button(
-                            onClick = { ScheduledBolusRuntime.secondConfirm(context) },
-                        ) { Text(stringResource(R.string.scheduled_confirm_twice)) }
-                        else -> Unit
-                    }
                 } else {
                     // 终止后由固定底栏提供唯一出口「完成」，这里不再重复放按钮。
                 }
+            }
+        }
+
+        // 待确认按钮独立成项：从通知/别处进入确认态时，直接滚入视口并聚焦，不用滑动找。
+        snapshot?.let { snapNow ->
+            when (snapNow.state) {
+                ScheduledBolusChain.State.ALERTING -> item {
+                    Button(
+                        onClick = { ScheduledBolusRuntime.confirm(context) },
+                        modifier = Modifier
+                            .bringIntoViewRequester(confirmReveal)
+                            .focusRequester(confirmFocus),
+                    ) { Text(stringResource(R.string.scheduled_confirm_once)) }
+                }
+                ScheduledBolusChain.State.WARNING -> item {
+                    Button(
+                        onClick = { ScheduledBolusRuntime.secondConfirm(context) },
+                        modifier = Modifier
+                            .bringIntoViewRequester(confirmReveal)
+                            .focusRequester(confirmFocus),
+                    ) { Text(stringResource(R.string.scheduled_confirm_twice)) }
+                }
+                else -> Unit
             }
         }
         }
@@ -1085,30 +1110,32 @@ fun ScheduledBolusTab(
                             Text("+", style = MaterialTheme.typography.titleLarge)
                         }
                     }
-                    Button(
-                        onClick = {
-                            when {
-                                confirmNow -> startExecution(false)
-                                activeNow -> applyEditedPlan()
-                                else -> goNext()
-                            }
-                        },
-                        enabled = when {
-                            confirmNow -> !executing
-                            activeNow -> applyEnabled
-                            else -> !executing
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(
-                            stringResource(
+                    if (!imeVisible) {
+                        Button(
+                            onClick = {
                                 when {
-                                    confirmNow -> R.string.scheduled_run
-                                    activeNow -> R.string.scheduled_apply
-                                    else -> R.string.scheduled_next
-                                },
-                            ),
-                        )
+                                    confirmNow -> startExecution(false)
+                                    activeNow -> applyEditedPlan()
+                                    else -> goNext()
+                                }
+                            },
+                            enabled = when {
+                                confirmNow -> !executing
+                                activeNow -> applyEnabled
+                                else -> !executing
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                stringResource(
+                                    when {
+                                        confirmNow -> R.string.scheduled_run
+                                        activeNow -> R.string.scheduled_apply
+                                        else -> R.string.scheduled_next
+                                    },
+                                ),
+                            )
+                        }
                     }
                 }
             }

@@ -40,7 +40,6 @@ class ScheduledBolusConfigTest {
     fun `defaults match reminder offset bounds and ttl`() {
         val config = ScheduledBolusConfig()
 
-        assertEquals(5L * 60_000L, config.reminderDefaultOffsetMs)
         assertEquals(1L * 60_000L, config.reminderMinOffsetMs)
         assertEquals(120L * 60_000L, config.reminderMaxOffsetMs)
         assertEquals(5L * 60_000L, config.reminderTtlMs)
@@ -51,13 +50,11 @@ class ScheduledBolusConfigTest {
         val normalized = ScheduledBolusConfig(
             reminderMinOffsetMs = -1L,
             reminderMaxOffsetMs = 60_000L,
-            reminderDefaultOffsetMs = 300_000L,
             reminderTtlMs = 0L,
         ).normalized()
 
         assertEquals(1_000L, normalized.reminderMinOffsetMs)
         assertEquals(60_000L, normalized.reminderMaxOffsetMs)
-        assertEquals(60_000L, normalized.reminderDefaultOffsetMs)
         assertEquals(1_000L, normalized.reminderTtlMs)
     }
 
@@ -68,7 +65,6 @@ class ScheduledBolusConfigTest {
             {
               "default": {
                 "limits": {
-                  "scheduledReminderDefaultOffsetMs": 120000,
                   "scheduledReminderMinOffsetMs": 60000,
                   "scheduledReminderMaxOffsetMs": 3600000,
                   "scheduledReminderTtlMs": 180000
@@ -78,7 +74,6 @@ class ScheduledBolusConfigTest {
             """.trimIndent(),
         )
 
-        assertEquals(120_000L, parsed.reminderDefaultOffsetMs)
         assertEquals(60_000L, parsed.reminderMinOffsetMs)
         assertEquals(3_600_000L, parsed.reminderMaxOffsetMs)
         assertEquals(180_000L, parsed.reminderTtlMs)

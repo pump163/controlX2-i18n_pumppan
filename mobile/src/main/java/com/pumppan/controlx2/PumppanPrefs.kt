@@ -40,7 +40,6 @@ internal object PumppanPrefs {
     /** 首笔点击「执行」后等待链路就绪的上限与轮询间隔。 */
     private const val KEY_SCHEDULED_FIRST_LINK_WAIT_MS = "pumppan-scheduled-first-link-wait-ms"
     private const val KEY_SCHEDULED_LINK_WAIT_POLL_MS = "pumppan-scheduled-link-wait-poll-ms"
-    private const val KEY_SCHEDULED_REMINDER_DEFAULT_MS = "pumppan-scheduled-reminder-default-ms"
     private const val KEY_SCHEDULED_REMINDER_MIN_MS = "pumppan-scheduled-reminder-min-ms"
     private const val KEY_SCHEDULED_REMINDER_MAX_MS = "pumppan-scheduled-reminder-max-ms"
     private const val KEY_SCHEDULED_REMINDER_TTL_MS = "pumppan-scheduled-reminder-ttl-ms"
@@ -182,11 +181,6 @@ internal object PumppanPrefs {
 
     fun setScheduledMaxBgAgeMs(context: Context, ms: Long) =
         prefs(context).edit().putLong(KEY_SCHEDULED_MAX_BG_AGE_MS, ms).apply()
-
-    fun scheduledReminderDefaultOffsetMs(context: Context): Long? =
-        prefs(context).let {
-            if (it.contains(KEY_SCHEDULED_REMINDER_DEFAULT_MS)) it.getLong(KEY_SCHEDULED_REMINDER_DEFAULT_MS, 300_000L) else null
-        }
 
     fun scheduledReminderMinOffsetMs(context: Context): Long? =
         prefs(context).let {

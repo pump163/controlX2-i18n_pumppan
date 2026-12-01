@@ -1,12 +1,39 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-12-01 通知体系收口**（3001 并入常驻 id=1；4121 提醒闹钟升 `setAlarmClock`；提醒并入进度通道，旧 reminder.v1 转 legacy 删除；编译/定向测试/release 包通过；真机部分回归通过，延展/UNKNOWN/临床接管场景待补）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-12-01 定时页体验收口**（待确认按钮拆独立 item 并进确认态滚动定位+聚焦；键盘弹出只藏底栏右键；移除提醒 5 分钟默认预设；编译/全量单测/release 包通过）。前序：通知体系收口（3001 并入常驻 id=1；4121 提醒闹钟升 `setAlarmClock`；提醒并入进度通道，旧 reminder.v1 转 legacy 删除；真机部分回归通过，延展/UNKNOWN/临床接管场景待补）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
 > 当前已提交 HEAD：`82e791ef`（修复 DONE 终态误撤事后提醒；完成行补输注开始时刻；加宽确认行笔号列）。前序 `524be722` 杀进程边界交接、`fc31453d` 后续笔提醒幂等调度、`6aa809d4` 定时确认通知独立通道。前序 `89b78900` 为定时剂量即时校验、提醒默认不勾选，`c95f2bf1` 为提醒文案收口交接记录，`9e2e9663` 为定时提醒文案与残留实验标注清理，`5e1c654a` 为定时链纯内存收口交接记录，`6cd4f89d` 为纯内存链、独立提醒与新定时页深链代码提交。工作树个人草稿未入库。
 > **提交范围（2026-11-12 历史快照）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。**当前口径以顶部 2026-11-30 节为准。**
 > 本文档自包含，可脱离对话记录直接接手。
 >
 > **2026-11-21 交接**：先读下面「2026-11-21 Phase 0」；再读「2026-11-21 双波按腿收尾」；11-13~11-26 的已拍板/已实现/半成品查 `docs/决策台账.md`（v2）。
+
+## 2026-12-01 定时页体验收口：确认按钮定位 / 底栏键盘收口 / 移除提醒默认预设
+
+**用户拍板**
+1. 步进器本轮**不做**；将来若做，剂量步长跟随泵 increment。间隔 / 提醒分钟保持手输；绝对时刻 TimePicker 不优先（场景很少）。
+2. 键盘弹出时底栏**只隐藏右键**（下一步/执行/应用），左键与「＋存预设」保留；不藏整条动作行。
+3. 保留现有「3 笔编排 + 执行链 + 确认按钮」固定结构与逐笔置灰逻辑；一笔一屏抽屉（C 方案）暂缓，留多笔/延展后续。
+4. 待确认按钮**拆成独立 LazyColumn item**：从通知或别处进入 ALERTING/WARNING 确认态时，直接把按钮滚入视口并聚焦，不用滑动找；确认按钮不上移到页面顶部。
+
+**本轮落工作树（5 文件）**
+- `presentation/screens/sections/ScheduledBolusTab.kt`：
+  - 新增 `confirmFocus`（FocusRequester）/ `confirmReveal`（BringIntoViewRequester）/ `imeVisible`（`WindowInsets.ime`）；`LaunchedEffect(snapshot?.state)` 仅在进入/离开确认态那一帧 `bringIntoView()` + `requestFocus()`，不绑每秒轮询，避免打断手动滚动。
+  - ALERTING「确认一次」/ WARNING「二次确认」按钮从执行态长 item 内移出，成为执行态之后的独立 `item`，挂 reveal + focus 修饰符。
+  - 底栏右键 `Button` 包 `if (!imeVisible)`：键盘可见时不渲染右键。
+  - 移除提醒分钟默认预填：删 `reminderDefaultMinutes`；`setReminderEnabled` 勾选不再灌默认值，`switchMode` 不再回填默认分钟。
+- `scheduled/ScheduledBolusConfig.kt`：删 `reminderDefaultOffsetMs` 字段、`DEFAULT_REMINDER_OFFSET_MS` 常量、normalized 夹取、prefs 读取、JSON parse 项；`reminderMinOffsetMs` / `reminderMaxOffsetMs` / `reminderTtlMs` 保留。
+- `PumppanPrefs.kt`：删 `KEY_SCHEDULED_REMINDER_DEFAULT_MS` 与 `scheduledReminderDefaultOffsetMs()` 读取函数（无对应 set）。
+- `assets/pump-capabilities.json`：删 `scheduledReminderDefaultOffsetMs`。
+- 测试 `ScheduledBolusConfigTest.kt`：同步删默认偏移断言/构造参数/JSON 字段。
+
+**验证**
+- `:mobile:compileReleaseKotlin` BUILD SUCCESSFUL；`:mobile:testDebugUnitTest` 全量通过（0 failures / 0 errors）。
+- `:mobile:assembleRelease :wear:assembleRelease` BUILD SUCCESSFUL；APK 已覆盖 `D:\Programming\apk`（`mobile-release_pumppan.apk` / `wear-release_pumppan.apk`）。
+
+**待观察（未改码，等下次截图）**
+- 用户反馈「关掉确认后通知仍要求确认」。现场排查：`pumppan-scheduled-autosend=true`，当前链 DONE、`requireConfirmation=false`，设备无残留 4103 确认通知；新链起链读取开关方向正确，免确认模式状态机走 `NOTIFIED → SENDING`，不进 ALERTING/WARNING。逻辑核对无错，用户已顺手清掉旧通知。
+- 注意边界：运行中链的 `requireConfirmation` 是启动快照，中途切开关**不回填**旧链；若后续确需「运行中跟随开关降级确认态」，再改状态机与通知撤销。
 
 ## 2026-12-01 通知体系收口：3001 并入常驻；提醒闹钟升 `setAlarmClock`；提醒并入进度通道
 
