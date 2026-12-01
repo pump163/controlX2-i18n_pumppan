@@ -1,6 +1,6 @@
 # HANDOFF · pumppan 分支交接记录
 
-> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-12-02 定时预设整条链模板 + 预设页单列卡片**（预设模型从单笔后续笔改为首笔+links 整条链，修复 3 笔预设只回填 2 笔；定时预设改单列灰卡 + 右侧三点；补存储往返/旧格式迁移测试；定向 + 全量 mobile 单测、release 包通过）。前序：修复大剂量完成后常驻通知不回落；定时页体验收口（待确认按钮定位聚焦；键盘弹出只藏底栏右键；移除提醒 5 分钟默认预设）；通知体系收口（3001 并入常驻 id=1；4121 提醒闹钟升 `setAlarmClock`；提醒并入进度通道，旧 reminder.v1 转 legacy 删除；真机部分回归通过，延展/UNKNOWN/临床接管场景待补）
+> 生成日期：2026-11-02（构建产物时间 2026-11-03 00:02）　最后同步：**2026-12-02 常驻通知取消按钮按腿区分文案**（延展腿→取消延展、立即腿→取消立即、分辨不出兜底取消大剂量；新旧两个通知器同口径；中文按钮/中态文案对齐「立即/延展」；定向 bolus 单测、release mobile+wear 出包并装机）。前序：定时预设整条链模板 + 预设页单列卡片；修复大剂量完成后常驻通知不回落；定时页体验收口（待确认按钮定位聚焦；键盘弹出只藏底栏右键；移除提醒 5 分钟默认预设）；通知体系收口（3001 并入常驻 id=1；4121 提醒闹钟升 `setAlarmClock`；提醒并入进度通道，旧 reminder.v1 转 legacy 删除；真机部分回归通过，延展/UNKNOWN/临床接管场景待补）
 > 分支：`pumppan`　工作树：`D:\Programming\controlX2-i18n_pumppan`
 > 当前已提交 HEAD：`8a96a55f`（定时预设整条链模板 + 预设页单列灰卡与三点菜单；修复 3 笔预设只回填 2 笔；补存储往返/迁移测试）。前序 `98c87053` 修复大剂量完成后常驻通知残留输注中视图、`432f52f8` 定时页体验收口、`50c421de` 通知收口真机部分回归交接、`6a8af40e` 3001 并入常驻 + 提醒闹钟升 setAlarmClock、`82e791ef` 修复 DONE 误撤事后提醒与完成行开始时刻、`524be722` 杀进程边界交接、`fc31453d` 后续笔提醒幂等调度、`6aa809d4` 定时确认通知独立通道。工作树个人草稿未入库。
 > **提交范围（2026-11-12 历史快照）**：代码与 `docs/HANDOFF-pumppan.md`、`docs/upstream-pr-candidates.md`；**其余 docs 一律不入库**（归档 8 份、`README`/索引/设计文档改动只留在工作区）。个人笔记（`docs/doubao 历史.txt`、`docs/trae-cn 历史.txt`、`docs/危险指令 pass.txt`）同样未提交。**当前口径以顶部 2026-11-30 节为准。**
@@ -53,6 +53,26 @@
 
 **仍挂起（等截图）**
 - 「关掉确认开关后通知仍要求确认」：新链起链读 prefs 方向核对无误，运行中链的确认模式是启动快照、中途切开关不回填旧链。用户已清掉旧通知，先不落码；下次带截图再区分是旧链快照不跟随还是新链误进确认态。
+
+## 2026-12-02 常驻通知取消按钮：按当前腿区分文案
+
+**现象（设备 `4c49b224`，用户反馈）**
+常驻通知 3 个按键功能正常，但正文已是「延展大剂量正在…」时，下方按钮仍写兜底的「取消大剂量」。App 已能分清当前是延展腿还是立即腿，取消动作本身也只能停当前这条腿，按钮文案应随腿型区分。
+
+**判定口径（与细条 `BolusStatusStrip` 一致）**
+- 延展腿（`programKind == PURE_EXTENDED` 或 `legPhase == EXTENDED`）→「取消延展」；
+- 立即腿（`legPhase == IMMEDIATE`）→「取消立即」；
+- `current == null` / `legPhase == NONE/UNKNOWN` 分辨不出 → 兜底「取消大剂量」。
+
+**改动**
+- `PumppanBolusNotifier.kt`：`post(..., current)` 已有当前腿；新增私有 `cancelActionRes(current)` 按腿选 key（`bolus_v2_cancel_extended` / `bolus_v2_cancel_immediate` / `bolus_notif_action_cancel`），取消 action 文案由它决定。
+- `BolusNotifications.kt`：`post(...)` 增补 `current: BolusDelivery?` 参数，`render()` 把 `delivery()` 结果下传；同口径 `cancelActionRes(current)`。
+- `values-zh-rCN/strings.xml`：按钮与取消中态文案对齐「立即 / 延展」术语——`取消普通→取消立即`、`取消扩展→取消延展`，`正在取消普通→正在取消立即`、`正在取消扩展→正在取消延展`、`扩展正在输注（连接中断）→延展正在输注（连接中断）`；英文 `standard / extended` 保持不变。细条与通知共用这两条按钮 key，口径随之统一。
+
+**验证**
+- `:mobile:testDebugUnitTest --tests "com.pumppan.controlx2.bolus.*"` 通过；`:mobile:assembleRelease :wear:assembleRelease` BUILD SUCCESSFUL。
+- APK 已覆盖 `D:\Programming\apk`（`mobile-release_pumppan.apk` / `wear-release_pumppan.apk`），mobile 已 `adb install -r` 装机 `4c49b224`。
+- 待真机复核：下次立即段 / 双波延展段进行中时，常驻通知按钮分别显示「取消立即」「取消延展」；证据不足时回落「取消大剂量」。
 
 ## 2026-12-02 定时预设：整条链模板 + 预设页单列卡片
 

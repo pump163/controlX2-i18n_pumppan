@@ -565,12 +565,12 @@
     <!-- 两笔并行时按类型区分，同一行「类型 + 状态」不会误判 -->
     <string name="bolus_v2_leg_immediate_running">立即段正在输注</string>
     <string name="bolus_v2_leg_extended_running">延展段正在输注</string>
-    <string name="bolus_v2_leg_immediate_cancelling">正在取消普通</string>
-    <string name="bolus_v2_leg_extended_cancelling">正在取消扩展</string>
+    <string name="bolus_v2_leg_immediate_cancelling">正在取消立即</string>
+    <string name="bolus_v2_leg_extended_cancelling">正在取消延展</string>
     <string name="bolus_v2_leg_immediate_unknown">普通正在输注（连接中断）</string>
-    <string name="bolus_v2_leg_extended_unknown">扩展正在输注（连接中断）</string>
-    <string name="bolus_v2_cancel_immediate">取消普通</string>
-    <string name="bolus_v2_cancel_extended">取消扩展</string>
+    <string name="bolus_v2_leg_extended_unknown">延展正在输注（连接中断）</string>
+    <string name="bolus_v2_cancel_immediate">取消立即</string>
+    <string name="bolus_v2_cancel_extended">取消延展</string>
     <string name="bolus_v2_cancel_reason_reconciling">对账中，暂不可取消。</string>
     <string name="bolus_v2_cancel_reason_needs_id">大剂量编号未知，需先查询状态。</string>
     <string name="bolus_v2_cancel_reason_disconnected">设备未连接，仅显示状态。</string>

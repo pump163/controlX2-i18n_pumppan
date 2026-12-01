@@ -28,6 +28,7 @@ import com.pumppan.controlx2.bolus.state.BolusDelivery
 import com.pumppan.controlx2.bolus.state.BolusDeliveryState
 import com.pumppan.controlx2.bolus.state.BolusLegPhase
 import com.pumppan.controlx2.bolus.state.BolusOutcome
+import com.pumppan.controlx2.bolus.state.BolusProgramKind
 import com.pumppan.controlx2.bolus.state.CancelStatus
 import timber.log.Timber
 
@@ -495,6 +496,17 @@ class PumppanBolusNotifier(
     private fun BolusDelivery.hasExtendedSession(): Boolean =
         extendedMilliunits != null || isExtendedBolus
 
+    /**
+     * 取消按钮文案按当前在跑的腿区分：取消动作本身只能停当前这条腿。
+     * 延展腿（纯方波 / 双波延展段）→ 取消延展；立即腿 → 取消立即；证据不足分辨不出 → 兜底取消大剂量。
+     */
+    private fun cancelActionRes(current: BolusDelivery): Int = when {
+        current.programKind == BolusProgramKind.PURE_EXTENDED ||
+            current.legPhase == BolusLegPhase.EXTENDED -> R.string.bolus_v2_cancel_extended
+        current.legPhase == BolusLegPhase.IMMEDIATE -> R.string.bolus_v2_cancel_immediate
+        else -> R.string.bolus_notif_action_cancel
+    }
+
     private fun serviceDoneText(current: BolusDelivery): String =
         doseTextFor(current)?.let { appContext.getString(R.string.bolus_v2_service_bolus_done, it) }
             ?: appContext.getString(R.string.bolus_v2_service_bolus_done_no_dose)
@@ -539,7 +551,7 @@ class PumppanBolusNotifier(
         } else if (snapshot.cancellable) {
             actions += BolusNoticeAction(
                 R.drawable.decline,
-                appContext.getString(R.string.bolus_notif_action_cancel),
+                appContext.getString(cancelActionRes(current)),
                 selfPendingIntent(ACTION_ARM_CANCEL, 2040),
             )
         }

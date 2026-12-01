@@ -27,6 +27,7 @@ import com.pumppan.controlx2.bolus.state.BolusError
 import com.pumppan.controlx2.bolus.state.BolusLegPhase
 import com.pumppan.controlx2.bolus.state.BolusLimits
 import com.pumppan.controlx2.bolus.state.BolusOutcome
+import com.pumppan.controlx2.bolus.state.BolusProgramKind
 import com.pumppan.controlx2.bolus.state.CancelStatus
 import timber.log.Timber
 
@@ -179,7 +180,7 @@ class BolusNotifications(
         val canCancel = current.state == BolusDeliveryState.ACTIVE &&
             current.bolusId != null &&
             cancelStatus() != CancelStatus.SENDING
-        post(content, ongoing = isLiveState(current.state), cancellable = canCancel)
+        post(content, ongoing = isLiveState(current.state), cancellable = canCancel, current = current)
 
         if (terminal) {
             terminalShown = true
@@ -191,7 +192,7 @@ class BolusNotifications(
         }
     }
 
-    private fun post(content: BolusNotificationContent, ongoing: Boolean, cancellable: Boolean) {
+    private fun post(content: BolusNotificationContent, ongoing: Boolean, cancellable: Boolean, current: BolusDelivery?) {
         val title = appContext.getString(content.titleRes)
         val text = if (content.textArgs.isEmpty()) {
             appContext.getString(content.textRes)
@@ -208,7 +209,7 @@ class BolusNotifications(
         if (cancellable) {
             builder.addAction(
                 R.drawable.decline,
-                appContext.getString(R.string.bolus_notif_action_cancel),
+                appContext.getString(cancelActionRes(current)),
                 actionPendingIntent(BolusNotificationBroadcastReceiver.ACTION_V2_CANCEL, 2020),
             )
         }
@@ -222,6 +223,18 @@ class BolusNotifications(
 
         val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, builder.build())
+    }
+
+    /**
+     * 取消按钮文案按当前在跑的腿区分：取消动作本身只能停当前这条腿。
+     * 延展腿（纯方波 / 双波延展段）→ 取消延展；立即腿 → 取消立即；证据不足分辨不出 → 兜底取消大剂量。
+     */
+    private fun cancelActionRes(current: BolusDelivery?): Int = when {
+        current == null -> R.string.bolus_notif_action_cancel
+        current.programKind == BolusProgramKind.PURE_EXTENDED ||
+            current.legPhase == BolusLegPhase.EXTENDED -> R.string.bolus_v2_cancel_extended
+        current.legPhase == BolusLegPhase.IMMEDIATE -> R.string.bolus_v2_cancel_immediate
+        else -> R.string.bolus_notif_action_cancel
     }
 
     private fun cancelNotification() {
