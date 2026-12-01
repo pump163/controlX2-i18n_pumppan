@@ -40,6 +40,15 @@ data class PumpCapabilityProfile(
     val clientMinExtendedCheckMilliunits: Int,
     /** 延展时长下限（秒）；UI 以分钟展示（默认 15 分钟）。 */
     val minExtendedSeconds: Int,
+    /**
+     * 泵本体方波/双波延展段的**最小输注速率**（milliunits/hr）；`null` = 证据不足，不登记约束。
+     *
+     * X2 实测 0.1 U/hr（100 mU/hr）：2026-12-01 泵本体发起 0.5 U / 8h 纯方波被泵提示改 5h
+     * （0.5/5 = 0.1 U/hr 踩下限；0.5/8 = 0.0625 U/hr 低于下限）。当前 X2 不远程发起延展、
+     * Mobi 未证实，**暂不接表单闸门**；供后续向导/校验按 `延展段剂量(mU) / 时长(h) ≥ 本值`
+     * 反推最短时长或最小剂量。
+     */
+    val minExtendedRateMilliunitsPerHour: Int? = null,
     val maxBolusMilliunits: Int,
     /** Basal Rate Limit 下限（milliunits/hr）；X2 与 Mobi 说明书均为 0.2 U/hr。 */
     val minBasalLimitMilliunits: Int = 200,
@@ -155,6 +164,7 @@ object PumpCapabilities {
         modelDisplayName = "t:slim X2",
         remoteExtendedBolusStart = false,
         bolusIncrementMilliunits = 50,
+        minExtendedRateMilliunitsPerHour = 100,
         // X2 有屏，延展只能在泵本体发起；Mobi 无屏，故为 null（不渲染任何提示行）。
         unsupportedHint = "请到泵本体操作",
     )
@@ -267,6 +277,13 @@ object PumpCapabilities {
             minExtendedSeconds = limits
                 ?.optInt("minExtendedSeconds", base.minExtendedSeconds)
                 ?: base.minExtendedSeconds,
+            minExtendedRateMilliunitsPerHour = limits?.let { l ->
+                if (l.has("minExtendedRateMilliunitsPerHour")) {
+                    l.optInt("minExtendedRateMilliunitsPerHour", 0)
+                } else {
+                    base.minExtendedRateMilliunitsPerHour
+                }
+            } ?: base.minExtendedRateMilliunitsPerHour,
             maxBolusMilliunits = limits?.optInt("maxBolusMilliunits", base.maxBolusMilliunits)
                 ?: base.maxBolusMilliunits,
             minBasalLimitMilliunits = limits

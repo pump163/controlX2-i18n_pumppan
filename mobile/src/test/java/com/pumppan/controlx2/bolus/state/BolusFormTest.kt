@@ -3,6 +3,7 @@ package com.pumppan.controlx2.bolus.state
 import com.jwoglom.pumpx2.pump.messages.models.KnownDeviceModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -368,6 +369,9 @@ class BolusFormTest {
         assertEquals(25_000, profile.maxBolusMilliunits)
         assertEquals(7_200, profile.maxExtendedSecondsCiq)
         assertEquals(28_800, profile.maxExtendedSecondsNonCiq)
+        assertEquals(100, profile.minExtendedRateMilliunitsPerHour)
+        // Mobi 速率下限未真机证实，留 null 不登记约束。
+        assertNull(PumpCapabilities.forModel(KnownDeviceModel.MOBI).minExtendedRateMilliunitsPerHour)
         assertEquals("seconds", profile.wireDurationUnit)
         assertEquals("minutes", profile.historyExtendedDurationUnit)
         assertEquals(1, profile.historyBolusTypeBitmask["NOW"])

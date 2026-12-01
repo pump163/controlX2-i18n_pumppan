@@ -166,6 +166,7 @@
         "minImmediateMilliunits": "50：total=0 纯方波全被 statusTypeId=1 拒；total=50 被当立即量执行。Mobi 才接受 total=0。见 §9.9.3。",
         "bolusIncrementMilliunits": "50：用户 2026-11-05 已核实 0.05U。",
         "basalLimit": "0.2–15 U/hr：t:slim X2 用户指南 §4.10（默认 3 U/hr）；Temp Rate 同样受此上限约束。",
+        "minExtendedRateMilliunitsPerHour": "100（0.1 U/hr）：2026-12-01 泵本体发起 0.5 U / 8h 纯方波，泵提示后改为 5h（0.5/5=0.1 U/hr 踩下限；0.5/8=0.0625 U/hr 低于下限）。属泵本体方波速率下限；X2 不远程发起延展，暂不接 App 闸门。",
         "units": "wire duration 秒（46 duration=3600 对应 60 分钟）；历史 extendedDurationRequested 分钟（280 dur=60）。",
         "historyBolusTypeBitmask": "实测 6852 为 1=NOW；真实语义 1/2/4/8/16，v1.9.0 库枚举为误读。"
       },
@@ -188,7 +189,8 @@
         "minBasalLimitMilliunits": 200,
         "maxBasalLimitMilliunits": 15000,
         "maxExtendedSecondsCiq": 7200,
-        "maxExtendedSecondsNonCiq": 28800
+        "maxExtendedSecondsNonCiq": 28800,
+        "minExtendedRateMilliunitsPerHour": 100
       },
       "ui": {
         "unsupportedHint": "请到泵本体操作"

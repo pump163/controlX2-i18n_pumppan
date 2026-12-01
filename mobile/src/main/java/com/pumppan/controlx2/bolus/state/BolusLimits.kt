@@ -53,6 +53,12 @@ data class BolusLimits(
     val clientMinExtendedCheckMilliunits: Int = CLIENT_MIN_EXTENDED_CHECK_MILLIUNITS,
     /** 延展时长下限（秒）。UI 以分钟展示：15–480 分钟、1 分钟步进。 */
     val minExtendedSeconds: Int = MIN_EXTENDED_SECONDS,
+    /**
+     * 泵本体方波/双波延展段最小输注速率（milliunits/hr）；null = 证据不足。
+     * X2 实测 0.1 U/hr（100 mU/hr）。当前不接表单闸门，供后续向导/校验按
+     * `延展段剂量(mU)/时长(h) ≥ 本值` 反推最短时长/最小剂量。
+     */
+    val minExtendedRateMilliunitsPerHour: Int? = null,
     val maxExtendedSecondsNonCiq: Int = MAX_EXTENDED_SECONDS_NON_CIQ,
     val maxExtendedSecondsCiq: Int = MAX_EXTENDED_SECONDS_CIQ,
     /**
@@ -151,6 +157,7 @@ data class BolusLimits(
             minImmediateMilliunits = profile.minImmediateMilliunits,
             clientMinExtendedCheckMilliunits = profile.clientMinExtendedCheckMilliunits,
             minExtendedSeconds = profile.minExtendedSeconds,
+            minExtendedRateMilliunitsPerHour = profile.minExtendedRateMilliunitsPerHour,
             maxBolusMilliunits = profile.maxBolusMilliunits,
             maxExtendedSecondsCiq = profile.maxExtendedSecondsCiq,
             maxExtendedSecondsNonCiq = profile.maxExtendedSecondsNonCiq,
