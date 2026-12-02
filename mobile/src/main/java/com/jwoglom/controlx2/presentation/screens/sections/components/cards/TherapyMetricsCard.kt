@@ -1,5 +1,6 @@
 package com.jwoglom.controlx2.presentation.screens.sections.components.cards
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -51,11 +52,13 @@ fun TherapyMetricsCard(
     iob: Float? = null,
     cob: Float? = null,
     timeInRange: Float? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .clickable(enabled = onClick != null) { onClick?.invoke() }
             .padding(horizontal = Spacing.Small, vertical = Spacing.Small),
         colors = CardDefaults.cardColors(containerColor = CardBackground),
         elevation = CardDefaults.cardElevation(defaultElevation = Elevation.Card),
@@ -141,7 +144,8 @@ private fun MetricRow(
 @Composable
 fun TherapyMetricsCardFromDataStore(
     historyLogViewModel: HistoryLogViewModel? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
     val ds = LocalDataStore.current
     val iobUnits = ds.iobUnits.observeAsState()
@@ -165,7 +169,8 @@ fun TherapyMetricsCardFromDataStore(
         iob = iob?.toFloat(),
         cob = null,
         timeInRange = timeInRange,
-        modifier = modifier
+        modifier = modifier,
+        onClick = onClick
     )
 }
 

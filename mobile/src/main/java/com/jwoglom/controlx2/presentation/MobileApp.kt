@@ -23,6 +23,7 @@ import com.jwoglom.controlx2.presentation.screens.Landing
 import com.jwoglom.controlx2.presentation.screens.LandingSection
 import com.jwoglom.controlx2.presentation.screens.PumpSetup
 import com.jwoglom.controlx2.presentation.screens.SettingsSelfCheck
+import com.jwoglom.controlx2.presentation.screens.TimeInRangeScreen
 import com.jwoglom.controlx2.presentation.theme.ControlX2Theme
 import com.jwoglom.controlx2.shared.util.SendType
 
@@ -68,6 +69,12 @@ fun MobileApp(
 
             composable(Screen.SettingsSelfCheck.route) {
                 SettingsSelfCheck(
+                    navController = navController,
+                )
+            }
+
+            composable(Screen.TimeInRange.route) {
+                TimeInRangeScreen(
                     navController = navController,
                 )
             }

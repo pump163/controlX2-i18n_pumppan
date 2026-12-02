@@ -75,15 +75,13 @@ fun GlucoseHeroCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                val displayValue = if (!noCgmConnected && glucoseValue != null) {
-                    when (glucoseUnit) {
-                        GlucoseUnit.MGDL -> glucoseValue.toString()
-                        GlucoseUnit.MMOL -> String.format("%.1f", glucoseValue * GlucoseConverter.MGDL_TO_MMOL_FACTOR)
-                    }
-                } else if (!noCgmConnected) {
-                    "--"
-                } else {
-                    stringResource(R.string.dashboard_na)
+                val displayValue = when {
+                    noCgmConnected -> stringResource(R.string.dashboard_na)
+                    glucoseValue == null -> "--"
+                    glucoseValue < 40 -> stringResource(R.string.cgm_reading_low)
+                    glucoseValue > 400 -> stringResource(R.string.cgm_reading_high)
+                    glucoseUnit == GlucoseUnit.MGDL -> glucoseValue.toString()
+                    else -> String.format("%.1f", glucoseValue * GlucoseConverter.MGDL_TO_MMOL_FACTOR)
                 }
 
                 Text(

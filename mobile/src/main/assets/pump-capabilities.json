@@ -104,6 +104,10 @@
         "requestTimeoutMillis": 15000
       }
     },
+    "cgmChart": {
+      "scatterGapLimitMinutes": 10,
+      "severeLowThresholdMgdl": 55
+    },
     "polling": {
       "immediatePollIntervalMs": 10000,
       "extendedPollIntervalMs": 300000,

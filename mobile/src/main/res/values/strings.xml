@@ -1125,6 +1125,10 @@
     <string name="dashboard_0f_g">%.0f g</string>
     <string name="dashboard_tir">TIR</string>
     <string name="dashboard_tir_short">TIR</string>
+    <string name="cgm_reading_low">LOW</string>
+    <string name="cgm_reading_high">HIGH</string>
+    <string name="tir_placeholder_title">Time in Range</string>
+    <string name="tir_placeholder_body">Time-in-range history and trends are not available yet.</string>
     <string name="app_with_pump_x2">&quot;with PumpX2 &quot;</string>
     <string name="app_build">&quot;Build: &quot;</string>
     <string name="app_build_time">&quot;Build time: &quot;</string>

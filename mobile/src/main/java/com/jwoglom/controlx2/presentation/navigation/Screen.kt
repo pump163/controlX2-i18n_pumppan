@@ -7,5 +7,6 @@ sealed class Screen(
     object PumpSetup : Screen("PumpSetup")
     object AppSetup : Screen("AppSetup")
     object Landing : Screen("Landing")
+    object TimeInRange : Screen("TimeInRange")
     object SettingsSelfCheck : Screen("SettingsSelfCheck")
 }

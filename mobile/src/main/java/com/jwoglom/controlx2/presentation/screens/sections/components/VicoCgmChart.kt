@@ -57,6 +57,7 @@ import com.jwoglom.controlx2.LocalDataStore
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.db.historylog.HistoryLogViewModel
+import com.pumppan.controlx2.bolus.state.PumpCapabilities
 import com.jwoglom.controlx2.presentation.theme.CardBackground
 import com.jwoglom.controlx2.presentation.theme.ControlX2Theme
 import com.jwoglom.controlx2.presentation.theme.Elevation
@@ -386,6 +387,8 @@ private const val CARB_LABEL_TEXT_SIZE_SP = 12f
 private const val CGM_CHART_HEIGHT_DP = 240
 private const val BASAL_CHART_HEIGHT_DP = 90
 private const val CHART_Y_AXIS_WIDTH_DP = 40
+// 16:9 自适应图区高度下限：窄宽下图区按 (宽度-左轴)×9/16 计算，低于此值时取该下限。
+private const val CGM_CHART_MIN_HEIGHT_DP = 150
 
 private data class BolusMarkerPoint(
     val markerTimestamp: Long,  // Snapped chart X position (timestamp in seconds)
@@ -409,10 +412,15 @@ internal data class BasalInterval(
 )
 
 enum class TimeRange(val label: String, val hours: Int) {
+    ONE_HOUR("1h", 1),
     THREE_HOURS("3h", 3),
     SIX_HOURS("6h", 6),
     TWELVE_HOURS("12h", 12),
-    TWENTY_FOUR_HOURS("24h", 24)
+    TWENTY_FOUR_HOURS("24h", 24);
+
+    companion object {
+        val DEFAULT: TimeRange = THREE_HOURS
+    }
 }
 
 private fun String.toTimeRangeOrNull(): TimeRange? {
@@ -1001,14 +1009,18 @@ internal fun buildBasalIntervals(
 fun VicoCgmChart(
     historyLogViewModel: HistoryLogViewModel?,
     modifier: Modifier = Modifier,
-    timeRange: TimeRange = TimeRange.SIX_HOURS,
+    timeRange: TimeRange = TimeRange.DEFAULT,
     previewData: ChartPreviewData? = null
 ) {
     val dataStore = LocalDataStore.current
     val glucoseUnit by dataStore.glucoseUnitPreference.observeAsState(GlucoseUnit.MGDL)
-    val basalLimitSettings by dataStore.basalLimitSettingsResponse.observeAsState()
 
-    // Fetch all chart data
+    // CGM 图表只做 CGM：基础率 / 大剂量 / 碳水 / 睡眠运动图层本阶段停用，
+    // 对应 helper 本体保留在文件下部，供远期独立卡片 / 图层复用。
+    val capabilities = remember { PumpCapabilities.forModel(null) }
+    val scatterGapLimitMinutes = capabilities.cgmChartScatterGapLimitMinutes
+
+    // Fetch chart data
     val currentTimeSeconds = remember(timeRange) {
         previewData?.currentTimeSeconds ?: Instant.now().epochSecond
     }
@@ -1016,37 +1028,6 @@ fun VicoCgmChart(
     val startTimeSeconds = currentTimeSeconds - rangeSeconds
 
     val cgmDataPoints = previewData?.cgmDataPoints ?: rememberCgmChartData(historyLogViewModel, timeRange)
-    val bolusChartData = if (previewData != null) {
-        BolusChartData(
-            events = previewData.bolusEvents,
-            rawLogCount = previewData.bolusEvents.size,
-            zeroUnitCount = 0,
-            parseFailureCount = 0,
-            sampleFailureSeqIds = emptyList()
-        )
-    } else {
-        rememberBolusData(historyLogViewModel, timeRange)
-    }
-    val bolusEvents = bolusChartData.events
-    val basalChartData = if (previewData != null) {
-        BasalChartData(
-            events = previewData.basalDataPoints,
-            rawLogCount = previewData.basalDataPoints.size,
-            parseFailureCount = 0,
-            sampleFailureSeqIds = emptyList(),
-            rawEntries = emptyList()
-        )
-    } else {
-        rememberBasalData(
-            historyLogViewModel = historyLogViewModel,
-            timeRange = timeRange,
-            startTimeSeconds = startTimeSeconds,
-            currentTimeSeconds = currentTimeSeconds
-        )
-    }
-    val basalDataPoints = basalChartData.events
-    val carbEvents = previewData?.carbEvents ?: rememberCarbData(historyLogViewModel, timeRange)
-    val modeEvents = previewData?.modeEvents ?: rememberModeData(historyLogViewModel, timeRange)
 
     val fixedGlucoseRange = Pair(30f, 410f)
     val fixedMaxGlucose = fixedGlucoseRange.second
@@ -1068,8 +1049,11 @@ fun VicoCgmChart(
         val values = MutableList(bucketCount) { Double.NaN }
         cgmDataPoints.forEach { point ->
             if (point.timestamp in startTimeSeconds..currentTimeSeconds) {
+                val rawValue = point.value.toDouble()
+                // 丢弃 NaN / 无穷大等非有限读数，避免进入折线层后在定位阶段 roundToInt(NaN) 崩溃。
+                if (!rawValue.isFinite()) return@forEach
                 val index = ((point.timestamp - startTimeSeconds) / bucketSeconds).toInt().coerceIn(0, bucketCount - 1)
-                values[index] = point.value.toDouble()
+                values[index] = rawValue
             }
         }
         bucketTimes.mapIndexed { index, ts ->
@@ -1080,86 +1064,50 @@ fun VicoCgmChart(
         chartBuckets.associate { it.timestamp to it.value }
     }
 
-    // Split CGM data into segments to avoid drawing lines across gaps > 5 minutes
-    // Each segment contains explicit X (timestamp) and Y (glucose) values
-    // Using separate X,Y lists allows proper positioning on time axis
-    val cgmSegments = remember(chartBuckets, bucketTimes) {
+    // Split CGM data into segments so lines are not drawn across gaps.
+    // 相邻两个有效读数间隔超过可配置阈值（默认 10 分钟）时断开为散点，
+    // 不把稀疏点拉成误导性平线；阈值来自 PumpCapabilities.cgmChartScatterGapLimitMinutes。
+    val scatterGapBuckets = max(1, (scatterGapLimitMinutes * 60L + bucketSeconds - 1L) / bucketSeconds).toInt()
+    val cgmSegments = remember(chartBuckets, bucketTimes, scatterGapBuckets) {
         val segments = mutableListOf<ChartSeries>()
-        var currentSegmentStart: Int? = null
+        var segStart: Int? = null
+        var prevFilled: Int? = null
 
-        chartBuckets.forEachIndexed { index, bucket ->
-            val hasValue = bucket.value != null
-
-            if (hasValue) {
-                // Start a new segment if we don't have one, or continue current segment
-                if (currentSegmentStart == null) {
-                    currentSegmentStart = index
-                }
-            } else {
-                // Gap detected - close current segment if exists
-                if (currentSegmentStart != null) {
-                    // Create series with explicit X (timestamps) and Y (values) for this segment
-                    val xValues = mutableListOf<Long>()
-                    val yValues = mutableListOf<Double>()
-
-                    (currentSegmentStart until index).forEach { idx ->
-                        xValues.add(bucketTimes[idx])
-                        yValues.add(chartBuckets[idx].value ?: Double.NaN)
-                    }
-
-                    if (xValues.isNotEmpty()) {
-                        segments.add(ChartSeries(xValues, yValues))
-                    }
-                    currentSegmentStart = null
-                }
-            }
-        }
-
-        // Close any remaining open segment
-        if (currentSegmentStart != null) {
+        fun flush(endExclusive: Int) {
+            val start = segStart ?: return
             val xValues = mutableListOf<Long>()
             val yValues = mutableListOf<Double>()
-
-            (currentSegmentStart until chartBuckets.size).forEach { idx ->
+            // 段内只保留有效读数桶；空桶以断开 / 散点形式体现，绝不把 NaN 占位值交给折线层。
+            (start until endExclusive).forEach { idx ->
+                val bucketValue = chartBuckets[idx].value ?: return@forEach
                 xValues.add(bucketTimes[idx])
-                yValues.add(chartBuckets[idx].value ?: Double.NaN)
+                yValues.add(bucketValue)
             }
-
             if (xValues.isNotEmpty()) {
                 segments.add(ChartSeries(xValues, yValues))
             }
         }
 
+        chartBuckets.forEachIndexed { index, bucket ->
+            if (bucket.value != null) {
+                if (segStart == null) {
+                    segStart = index
+                } else if (prevFilled != null && index - prevFilled!! > scatterGapBuckets) {
+                    flush(prevFilled!! + 1)
+                    segStart = index
+                }
+                prevFilled = index
+            }
+        }
+        flush(chartBuckets.size)
         segments
     }
 
     val hasValidCgmData = cgmSegments.isNotEmpty() && cgmSegments.any { segment ->
         segment.yValues.any { !it.isNaN() }
     }
-    val basalMaxUnitsPerHour = remember(basalLimitSettings) {
-        val configuredMax = basalLimitSettings?.let { InsulinUnit.from1000To1(it.basalLimit).toDouble() }
-        (configuredMax ?: 5.0).coerceAtLeast(1.0)
-    }
-    val basalSeriesResult = remember(bucketTimes, basalDataPoints) {
-        buildBasalSeries(bucketTimes, basalDataPoints)
-    }
-    val visibleBasalHistoryEntries = remember(
-        basalChartData.rawEntries,
-        startTimeSeconds,
-        currentTimeSeconds
-    ) {
-        basalChartData.rawEntries.filter { it.timestamp in startTimeSeconds..currentTimeSeconds }
-    }
-    val hasBasalSeries = basalSeriesResult.series != null
     var hoveredChartTimestamp by remember { mutableStateOf<Long?>(null) }
     var hoveredChartCanvasX by remember { mutableStateOf<Float?>(null) }
-    var hoverDrivenByBasal by remember { mutableStateOf(false) }
-    val hoveredBasalDataPoint = remember(hoveredChartTimestamp, basalDataPoints) {
-        hoveredChartTimestamp?.let { activeBasalAtTimestamp(basalDataPoints, it) }
-    }
-    val basalIntervals = remember(startTimeSeconds, currentTimeSeconds, basalDataPoints) {
-        buildBasalIntervals(startTimeSeconds, currentTimeSeconds, basalDataPoints)
-    }
     val hoveredGlucoseLabel = remember(hoveredChartTimestamp, glucoseValueByTimestamp, glucoseUnit) {
         hoveredChartTimestamp?.let { timestamp ->
             formatHoverGlucoseLabel(
@@ -1170,180 +1118,8 @@ fun VicoCgmChart(
             )
         }
     }
-    val hoveredBasalRatio = remember(hoveredChartTimestamp, startTimeSeconds, currentTimeSeconds) {
-        hoveredChartTimestamp?.let { hoveredTimestamp ->
-            ((hoveredTimestamp - startTimeSeconds).toFloat() / (currentTimeSeconds - startTimeSeconds).toFloat())
-                .coerceIn(0f, 1f)
-        }
-    }
-    val basalRenderLogSignature = remember(
-        timeRange,
-        startTimeSeconds,
-        currentTimeSeconds,
-        basalDataPoints,
-        basalSeriesResult
-    ) {
-        buildString {
-            append(timeRange.label)
-            append('|')
-            append(startTimeSeconds)
-            append('|')
-            append(currentTimeSeconds)
-            append('|')
-            append(basalDataPoints.size)
-            append('|')
-            append(basalSeriesResult.series?.xValues?.size ?: 0)
-            append('|')
-            append(
-                basalDataPoints.take(5).joinToString(";") {
-                    "${it.timestamp}:${it.rate}:${it.isTemp}"
-                }
-            )
-        }
-    }
-    var lastBasalRenderLogSignature by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(basalRenderLogSignature) {
-        if (lastBasalRenderLogSignature == basalRenderLogSignature) return@LaunchedEffect
-        lastBasalRenderLogSignature = basalRenderLogSignature
-        Timber.i(
-            "VicoCgmChart basal render: range=%s window=%d..%d totalEvents=%d columnPoints=%d",
-            timeRange.label,
-            startTimeSeconds,
-            currentTimeSeconds,
-            basalDataPoints.size,
-            basalSeriesResult.series?.xValues?.size ?: 0
-        )
-        basalDataPoints.take(8).forEachIndexed { index, event ->
-            Timber.i(
-                "VicoCgmChart basal visible[%d]: ts=%d (%s) rate=%.3f temp=%s duration=%s",
-                index,
-                event.timestamp,
-                formatDebugTimestamp(event.timestamp),
-                event.rate,
-                event.isTemp,
-                event.duration?.toString() ?: "null"
-            )
-        }
-        basalSeriesResult.series?.xValues?.zip(basalSeriesResult.series.yValues)?.take(8)?.forEachIndexed { index, (ts, rate) ->
-            Timber.i(
-                "VicoCgmChart basal columnPoint[%d]: ts=%d (%s) rate=%.3f",
-                index,
-                ts,
-                formatDebugTimestamp(ts),
-                rate
-            )
-        }
-    }
-    val basalHistoryLogSignature = remember(
-        timeRange,
-        startTimeSeconds,
-        currentTimeSeconds,
-        visibleBasalHistoryEntries
-    ) {
-        buildString {
-            append(timeRange.label)
-            append('|')
-            append(startTimeSeconds)
-            append('|')
-            append(currentTimeSeconds)
-            append('|')
-            append(visibleBasalHistoryEntries.size)
-            append('|')
-            append(
-                visibleBasalHistoryEntries.joinToString(";") {
-                    "${it.seqId}:${it.timestamp}:${it.details}"
-                }
-            )
-        }
-    }
-    var lastBasalHistoryLogSignature by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(basalHistoryLogSignature) {
-        if (lastBasalHistoryLogSignature == basalHistoryLogSignature) return@LaunchedEffect
-        lastBasalHistoryLogSignature = basalHistoryLogSignature
-        Timber.i(
-            "VicoCgmChart basal history: range=%s window=%d..%d visibleRawLogs=%d",
-            timeRange.label,
-            startTimeSeconds,
-            currentTimeSeconds,
-            visibleBasalHistoryEntries.size
-        )
-        visibleBasalHistoryEntries.forEachIndexed { index, entry ->
-            Timber.i(
-                "VicoCgmChart basal history[%d]: seqId=%d ts=%d (%s) %s",
-                index,
-                entry.seqId,
-                entry.timestamp,
-                formatDebugTimestamp(entry.timestamp),
-                entry.details
-            )
-        }
-    }
-
-    val circleShape = remember { CircleShape.toVicoShape() }
-    val bolusLabelColor = MaterialTheme.colorScheme.onSurface
-    val bolusLabelComponent = remember(bolusLabelColor) {
-        TextComponent(
-            color = bolusLabelColor.toArgb(),
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD),
-            textSizeSp = BOLUS_LABEL_TEXT_SIZE_SP,
-            textAlignment = Layout.Alignment.ALIGN_CENTER,
-            lineHeightSp = null,
-            lineCount = 1,
-            truncateAt = null,
-            margins = Insets(0f, 0f, 0f, 4f),
-            padding = Insets(6f, 2f, 6f, 2f),
-            background = null,
-            minWidth = TextComponent.MinWidth.Companion.fixed(0f)
-        )
-    }
-
-    val manualIndicatorComponent = rememberShapeComponent(
-        fill(InsulinColors.Bolus),
-        circleShape,
-        Insets(),
-        fill(ComposeColor.White),
-        BOLUS_MARKER_STROKE_DP.dp,
-        null
-    )
-    val autoIndicatorComponent = rememberShapeComponent(
-        fill(InsulinColors.AutoBolus),
-        circleShape,
-        Insets(),
-        fill(ComposeColor.White),
-        BOLUS_MARKER_STROKE_DP.dp,
-        null
-    )
-
-    // Carb marker components (orange rounded square)
-    val carbRoundedSquareShape = remember { RoundedCornerShape(CARB_MARKER_CORNER_RADIUS_DP.dp).toVicoShape() }
-    val carbLabelComponent = remember(bolusLabelColor) {
-        TextComponent(
-            color = bolusLabelColor.toArgb(),
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD),
-            textSizeSp = CARB_LABEL_TEXT_SIZE_SP,
-            textAlignment = Layout.Alignment.ALIGN_CENTER,
-            lineHeightSp = null,
-            lineCount = 1,
-            truncateAt = null,
-            margins = Insets(0f, 0f, 0f, 4f),
-            padding = Insets(6f, 2f, 6f, 2f),
-            background = null,
-            minWidth = TextComponent.MinWidth.Companion.fixed(0f)
-        )
-    }
-    val carbIndicatorComponent = rememberShapeComponent(
-        fill(CarbColor),
-        carbRoundedSquareShape,
-        Insets(),
-        fill(ComposeColor.White),
-        CARB_MARKER_STROKE_DP.dp,
-        null
-    )
-
-    // Separate model producers keep the CGM/bolus chart and the basal chart aligned on X
-    // while allowing each chart to have its own Y range.
+    // CGM 图专用 model producer。基础率 / 大剂量 / 碳水图层停用后，不再需要并列 producer。
     val cgmModelProducer = remember { CartesianChartModelProducer() }
-    val basalModelProducer = remember { CartesianChartModelProducer() }
 
     val axisTimeFormatter = remember {
         SimpleDateFormat("h:mm a", Locale.getDefault())
@@ -1395,19 +1171,16 @@ fun VicoCgmChart(
     val cgmMarkerVisibilityListener = remember {
         object : CartesianMarkerVisibilityListener {
             override fun onShown(marker: CartesianMarker, targets: List<CartesianMarker.Target>) {
-                hoverDrivenByBasal = false
                 hoveredChartTimestamp = hoveredChartTimestampFromTargets(targets)
                 hoveredChartCanvasX = targets.firstOrNull()?.canvasX
             }
 
             override fun onUpdated(marker: CartesianMarker, targets: List<CartesianMarker.Target>) {
-                hoverDrivenByBasal = false
                 hoveredChartTimestamp = hoveredChartTimestampFromTargets(targets)
                 hoveredChartCanvasX = targets.firstOrNull()?.canvasX
             }
 
             override fun onHidden(marker: CartesianMarker) {
-                hoverDrivenByBasal = false
                 hoveredChartTimestamp = null
                 hoveredChartCanvasX = null
             }
@@ -1432,23 +1205,11 @@ fun VicoCgmChart(
             }
         }
     }
-    LaunchedEffect(basalSeriesResult, hasBasalSeries) {
-        if (hasBasalSeries) {
-            basalModelProducer.runTransaction {
-                columnSeries {
-                    basalSeriesResult.series?.let { basalSeries ->
-                        series(basalSeries.xValues, basalSeries.yValues)
-                    }
-                }
-            }
-        }
-    }
-
     if (cgmDataPoints.isEmpty() || !hasValidCgmData) {
         // Show placeholder when no data
         Text(
             text = stringResource(R.string.cgm_data_unavailable),
-            modifier = modifier.fillMaxWidth().height(300.dp),
+            modifier = modifier.fillMaxWidth().height(160.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -1466,207 +1227,6 @@ fun VicoCgmChart(
                 }
             }
         }
-        val basalYAxisLabels = remember(basalMaxUnitsPerHour) {
-            listOf(
-                formatBasalAxisLabel(basalMaxUnitsPerHour),
-                formatBasalAxisLabel(basalMaxUnitsPerHour / 2.0),
-                formatBasalAxisLabel(0.0)
-            )
-        }
-
-        // Create persistent markers for bolus events
-        // Use actual timestamps as X positions for markers
-        val bolusMarkerPoints = remember(bolusEvents, startTimeSeconds, currentTimeSeconds, hasValidCgmData) {
-            if (bolusEvents.isEmpty() || !hasValidCgmData) {
-                emptyList<BolusMarkerPoint>()
-            } else {
-                bolusEvents.mapNotNull { bolus ->
-                    // Only include boluses within the time range
-                    if (bolus.timestamp in startTimeSeconds..currentTimeSeconds) {
-                        BolusMarkerPoint(
-                            markerTimestamp = snapTimestampToBucket(
-                                timestampSeconds = bolus.timestamp,
-                                startTimeSeconds = startTimeSeconds,
-                                bucketSeconds = bucketSeconds,
-                                bucketCount = bucketCount
-                            ),
-                            event = bolus
-                        )
-                    } else {
-                        null
-                    }
-                }
-            }
-        }
-        val renderLogSignature = remember(
-            bolusMarkerPoints,
-            bolusEvents,
-            startTimeSeconds,
-            currentTimeSeconds,
-            hasValidCgmData,
-            timeRange
-        ) {
-            buildString {
-                append(timeRange.label)
-                append('|')
-                append(hasValidCgmData)
-                append('|')
-                append(startTimeSeconds)
-                append('|')
-                append(currentTimeSeconds)
-                append('|')
-                append(bolusEvents.size)
-                append('|')
-                append(bolusMarkerPoints.size)
-                append('|')
-                append(bolusMarkerPoints.take(5).joinToString(";") {
-                    "${it.event.timestamp}->${it.markerTimestamp}:${it.event.units}"
-                })
-            }
-        }
-        var lastRenderLogSignature by remember { mutableStateOf<String?>(null) }
-        LaunchedEffect(renderLogSignature) {
-            if (lastRenderLogSignature == renderLogSignature) return@LaunchedEffect
-            lastRenderLogSignature = renderLogSignature
-            Timber.i(
-                "VicoCgmChart bolus render: range=%s hasValidCgmData=%s window=%d..%d totalEvents=%d visibleMarkers=%d",
-                timeRange.label,
-                hasValidCgmData,
-                startTimeSeconds,
-                currentTimeSeconds,
-                bolusEvents.size,
-                bolusMarkerPoints.size
-            )
-            bolusMarkerPoints.take(5).forEachIndexed { index, markerPoint ->
-                Timber.i(
-                    "VicoCgmChart bolus marker[%d]: eventTs=%d (%s) markerTs=%d (%s) units=%.3f auto=%s type=%s",
-                    index,
-                    markerPoint.event.timestamp,
-                    formatDebugTimestamp(markerPoint.event.timestamp),
-                    markerPoint.markerTimestamp,
-                    formatDebugTimestamp(markerPoint.markerTimestamp),
-                    markerPoint.event.units,
-                    markerPoint.event.isAutomated,
-                    markerPoint.event.bolusType
-                )
-            }
-        }
-        
-        // Enhanced label component for detailed tooltips (multi-line)
-        val detailedBolusLabelComponent = remember(bolusLabelColor) {
-            TextComponent(
-                color = bolusLabelColor.toArgb(),
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD),
-                textSizeSp = 10f,  // Slightly smaller for multi-line
-                textAlignment = Layout.Alignment.ALIGN_CENTER,
-                lineHeightSp = null,
-                lineCount = 2,  // Allow 2 lines
-                truncateAt = null,
-                margins = Insets(0f, 0f, 0f, 4f),
-                padding = Insets(6f, 2f, 6f, 2f),
-                background = null,
-                minWidth = TextComponent.MinWidth.Companion.fixed(0f)
-            )
-        }
-
-        val detailedCarbLabelComponent = remember(bolusLabelColor) {
-            TextComponent(
-                color = bolusLabelColor.toArgb(),
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD),
-                textSizeSp = 10f,
-                textAlignment = Layout.Alignment.ALIGN_CENTER,
-                lineHeightSp = null,
-                lineCount = 2,
-                truncateAt = null,
-                margins = Insets(0f, 0f, 0f, 4f),
-                padding = Insets(6f, 2f, 6f, 2f),
-                background = null,
-                minWidth = TextComponent.MinWidth.Companion.fixed(0f)
-            )
-        }
-
-        val bolusMarkers = remember(
-            bolusMarkerPoints,
-            detailedBolusLabelComponent,
-            manualIndicatorComponent,
-            autoIndicatorComponent
-        ) {
-            bolusMarkerPoints.map { markerPoint ->
-                val indicator = if (markerPoint.event.isAutomated) {
-                    autoIndicatorComponent
-                } else {
-                    manualIndicatorComponent
-                }
-                val marker = createBolusMarker(
-                    labelComponent = detailedBolusLabelComponent,
-                    indicatorComponent = indicator,
-                    labelText = formatBolusTooltip(
-                        markerPoint.event.units,
-                        markerPoint.event.isAutomated,
-                        markerPoint.event.timestamp
-                    )
-                )
-                markerPoint.markerTimestamp.toDouble() to marker
-            }
-        }
-
-        // Create carb marker points
-        val carbMarkerPoints = remember(carbEvents, startTimeSeconds, currentTimeSeconds, hasValidCgmData) {
-            if (carbEvents.isEmpty() || !hasValidCgmData) {
-                emptyList<CarbMarkerPoint>()
-            } else {
-                carbEvents.mapNotNull { carb ->
-                    if (carb.timestamp in startTimeSeconds..currentTimeSeconds) {
-                        CarbMarkerPoint(
-                            markerTimestamp = snapTimestampToBucket(
-                                timestampSeconds = carb.timestamp,
-                                startTimeSeconds = startTimeSeconds,
-                                bucketSeconds = bucketSeconds,
-                                bucketCount = bucketCount
-                            ),
-                            event = carb
-                        )
-                    } else {
-                        null
-                    }
-                }
-            }
-        }
-
-        val carbMarkers = remember(
-            carbMarkerPoints,
-            detailedCarbLabelComponent,
-            carbIndicatorComponent
-        ) {
-            carbMarkerPoints.map { markerPoint ->
-                val marker = createCarbMarker(
-                    labelComponent = detailedCarbLabelComponent,
-                    indicatorComponent = carbIndicatorComponent,
-                    labelText = formatCarbTooltip(markerPoint.event.grams, markerPoint.event.timestamp)
-                )
-                markerPoint.markerTimestamp.toDouble() to marker
-            }
-        }
-
-        val persistentMarkers = remember(bolusMarkers, carbMarkers) {
-            if (bolusMarkers.isEmpty() && carbMarkers.isEmpty()) {
-                null
-            } else {
-                { scope: PersistentMarkerScope, _: ExtraStore ->
-                    bolusMarkers.forEach { (xValue, marker) ->
-                        with(scope) {
-                            marker.at(xValue)
-                        }
-                    }
-                    carbMarkers.forEach { (xValue, marker) ->
-                        with(scope) {
-                            marker.at(xValue)
-                        }
-                    }
-                }
-            }
-        }
-        
         val cgmLineRangeProvider = remember {
             object : CartesianLayerRangeProvider {
                 override fun getMinX(minX: Double, maxX: Double, extraStore: ExtraStore): Double = minX
@@ -1675,84 +1235,31 @@ fun VicoCgmChart(
                 override fun getMaxY(minY: Double, maxY: Double, extraStore: ExtraStore): Double = fixedMaxGlucose.toDouble()
             }
         }
-        val basalLineRangeProvider = remember(basalMaxUnitsPerHour) {
-            object : CartesianLayerRangeProvider {
-                override fun getMinX(minX: Double, maxX: Double, extraStore: ExtraStore): Double = minX
-                override fun getMaxX(minX: Double, maxX: Double, extraStore: ExtraStore): Double = maxX
-                override fun getMinY(minY: Double, maxY: Double, extraStore: ExtraStore): Double = 0.0
-                override fun getMaxY(minY: Double, maxY: Double, extraStore: ExtraStore): Double = basalMaxUnitsPerHour
-            }
-        }
         val cgmLineLayer = rememberLineCartesianLayer(
             rangeProvider = cgmLineRangeProvider
         )
-        val basalColumnLayer = rememberColumnCartesianLayer(
-            columnProvider = ColumnCartesianLayer.ColumnProvider.series(
-                rememberLineComponent(
-                    fill(InsulinColors.Basal),
-                    thickness = 28.dp
-                )
-            ),
-            columnCollectionSpacing = 0.dp,
-            rangeProvider = basalLineRangeProvider
-        )
         val cgmScrollState = rememberVicoScrollState(
-            scrollEnabled = false,
-            initialScroll = Scroll.Absolute.End
-        )
-        val basalScrollState = rememberVicoScrollState(
             scrollEnabled = false,
             initialScroll = Scroll.Absolute.End
         )
 
         LaunchedEffect(timeRange, currentTimeSeconds) {
             cgmScrollState.scroll(Scroll.Absolute.End)
-            basalScrollState.scroll(Scroll.Absolute.End)
         }
 
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .height(CGM_CHART_HEIGHT_DP.dp)
+        // 图区按 16:9 自适应宽度：扣除左轴宽度后 ×9/16，设高度下限避免窄宽下图区过矮。
+        BoxWithConstraints(
+            modifier = modifier.fillMaxWidth()
         ) {
-            if (modeEvents.isNotEmpty()) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(16.dp)
-                        .align(Alignment.TopCenter)
-                ) {
-                    val chartWidth = size.width
-                    val bandHeight = size.height
+            val axisWidth = CHART_Y_AXIS_WIDTH_DP.dp
+            val plotWidth = maxWidth - axisWidth
+            val chartHeight = (plotWidth * 9f / 16f).coerceAtLeast(CGM_CHART_MIN_HEIGHT_DP.dp)
 
-                    modeEvents.forEach { modeEvent ->
-                        val modeStartRatio = ((modeEvent.timestamp - startTimeSeconds).toFloat() / rangeSeconds).coerceIn(0f, 1f)
-                        val startX = modeStartRatio * chartWidth
-                        val durationSeconds = (modeEvent.duration ?: 120) * 60L
-                        val modeEndTime = modeEvent.timestamp + durationSeconds
-                        val modeEndRatio = ((modeEndTime - startTimeSeconds).toFloat() / rangeSeconds).coerceIn(0f, 1f)
-                        val endX = modeEndRatio * chartWidth
-
-                        if (endX > 0 && startX < chartWidth) {
-                            val bandColor = when (modeEvent.mode) {
-                                TherapyMode.SLEEP -> ModeColors.SleepBand
-                                TherapyMode.EXERCISE -> ModeColors.ExerciseBand
-                                else -> ComposeColor.Transparent
-                            }
-
-                            drawRect(
-                                color = bandColor,
-                                topLeft = androidx.compose.ui.geometry.Offset(startX.coerceAtLeast(0f), 0f),
-                                size = androidx.compose.ui.geometry.Size(
-                                    width = (endX - startX).coerceAtLeast(8f),
-                                    height = bandHeight
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(chartHeight)
+            ) {
             Row(
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -1778,17 +1285,11 @@ fun VicoCgmChart(
                         .fillMaxHeight()
                         .weight(1f)
                 ) {
-                    val hoveredCgmOffset = hoveredBasalRatio?.let { ratio ->
-                        (maxWidth * ratio) - 26.dp
-                    }
-                    val guidelineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-
                     CartesianChartHost(
                         chart = rememberCartesianChart(
                             cgmLineLayer,
                             marker = dragMarker,
-                            markerVisibilityListener = cgmMarkerVisibilityListener,
-                            persistentMarkers = persistentMarkers
+                            markerVisibilityListener = cgmMarkerVisibilityListener
                         ),
                         scrollState = cgmScrollState,
                         consumeMoveEvents = true,
@@ -1797,6 +1298,8 @@ fun VicoCgmChart(
                     )
 
                     if (highAlertThreshold != null || lowAlertThreshold != null) {
+                        // 目标带颜色在 composable 上下文内取好，Canvas drawScope 内不能调 MaterialTheme。
+                        val targetBandColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f)
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             fun glucoseY(value: Int): Float {
                                 val ratio = ((value.toFloat() - fixedMinGlucose) / fixedGlucoseSpan)
@@ -1806,14 +1309,21 @@ fun VicoCgmChart(
 
                             val highY = highAlertThreshold?.let { glucoseY(it) }
                             val lowY = lowAlertThreshold?.let { glucoseY(it) }
-                            val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
+
+                            // 高低限之间的灰色目标带：浅 / 深主题都用灰 + 低透明度。
+                            if (highY != null && lowY != null) {
+                                drawRect(
+                                    color = targetBandColor,
+                                    topLeft = androidx.compose.ui.geometry.Offset(0f, highY),
+                                    size = androidx.compose.ui.geometry.Size(size.width, lowY - highY)
+                                )
+                            }
                             highY?.let {
                                 drawLine(
                                     color = GlucoseColors.High.copy(alpha = 0.85f),
                                     start = androidx.compose.ui.geometry.Offset(0f, it),
                                     end = androidx.compose.ui.geometry.Offset(size.width, it),
-                                    strokeWidth = 1.5.dp.toPx(),
-                                    pathEffect = dash
+                                    strokeWidth = 1.5.dp.toPx()
                                 )
                             }
                             lowY?.let {
@@ -1821,31 +1331,21 @@ fun VicoCgmChart(
                                     color = GlucoseColors.Low.copy(alpha = 0.85f),
                                     start = androidx.compose.ui.geometry.Offset(0f, it),
                                     end = androidx.compose.ui.geometry.Offset(size.width, it),
-                                    strokeWidth = 1.5.dp.toPx(),
-                                    pathEffect = dash
+                                    strokeWidth = 1.5.dp.toPx()
                                 )
                             }
                         }
                     }
 
-                    if (hoveredBasalRatio != null) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val x = size.width * hoveredBasalRatio
-                            drawLine(
-                                color = guidelineColor,
-                                start = androidx.compose.ui.geometry.Offset(x, 0f),
-                                end = androidx.compose.ui.geometry.Offset(x, size.height),
-                                strokeWidth = 1.dp.toPx()
-                            )
+                    if (hoveredGlucoseLabel != null) {
+                        val hoverOffsetDp = with(LocalDensity.current) {
+                            (hoveredChartCanvasX ?: 0f).toDp() - 26.dp
                         }
-                    }
-
-                    if (hoverDrivenByBasal && hoveredGlucoseLabel != null) {
                         Text(
                             text = hoveredGlucoseLabel,
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = (hoveredCgmOffset ?: 0.dp).coerceAtLeast(0.dp))
+                                .offset(x = hoverOffsetDp.coerceAtLeast(0.dp))
                                 .padding(top = 4.dp),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -1855,120 +1355,6 @@ fun VicoCgmChart(
                 }
             }
         }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(BASAL_CHART_HEIGHT_DP.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .width(CHART_Y_AXIS_WIDTH_DP.dp)
-                    .padding(end = 1.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.End
-            ) {
-                basalYAxisLabels.forEach { label ->
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .weight(1f)
-                    .pointerInput(startTimeSeconds, currentTimeSeconds, bucketSeconds, bucketCount) {
-                        detectDragGestures(
-                            onDragStart = { offset ->
-                                hoverDrivenByBasal = true
-                                hoveredChartTimestamp = hoverTimestampForPosition(
-                                    x = offset.x,
-                                    width = size.width.toFloat(),
-                                    startTimeSeconds = startTimeSeconds,
-                                    currentTimeSeconds = currentTimeSeconds,
-                                    bucketSeconds = bucketSeconds,
-                                    bucketCount = bucketCount
-                                )
-                            },
-                            onDragEnd = {
-                                hoverDrivenByBasal = false
-                                hoveredChartTimestamp = null
-                            },
-                            onDragCancel = {
-                                hoverDrivenByBasal = false
-                                hoveredChartTimestamp = null
-                            }
-                        ) { change, _ ->
-                            hoverDrivenByBasal = true
-                            hoveredChartTimestamp = hoverTimestampForPosition(
-                                x = change.position.x,
-                                width = size.width.toFloat(),
-                                startTimeSeconds = startTimeSeconds,
-                                currentTimeSeconds = currentTimeSeconds,
-                                bucketSeconds = bucketSeconds,
-                                bucketCount = bucketCount
-                            )
-                            change.consume()
-                        }
-                    }
-            ) {
-                val hoveredBasalOffset = hoveredBasalRatio?.let { ratio ->
-                    (maxWidth * ratio) - 18.dp
-                }
-                val guidelineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val chartWidth = size.width
-                    val chartHeight = size.height
-                    val rangeSpan = (currentTimeSeconds - startTimeSeconds).toFloat().coerceAtLeast(1f)
-
-                    basalIntervals.forEach { interval ->
-                        val startRatio = ((interval.startTimestamp - startTimeSeconds).toFloat() / rangeSpan).coerceIn(0f, 1f)
-                        val endRatio = ((interval.endTimestamp - startTimeSeconds).toFloat() / rangeSpan).coerceIn(0f, 1f)
-                        val left = startRatio * chartWidth
-                        val right = endRatio * chartWidth
-                        val normalizedRate = (interval.rate / basalMaxUnitsPerHour.toFloat()).coerceIn(0f, 1f)
-                        val top = chartHeight * (1f - normalizedRate)
-
-                        if (right > left) {
-                            drawRect(
-                                color = if (interval.isTemp) InsulinColors.TempBasal else InsulinColors.Basal,
-                                topLeft = androidx.compose.ui.geometry.Offset(left, top),
-                                size = androidx.compose.ui.geometry.Size(right - left, chartHeight - top)
-                            )
-                        }
-                    }
-                }
-
-                if (hoveredBasalRatio != null) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val x = size.width * hoveredBasalRatio
-                        drawLine(
-                            color = guidelineColor,
-                            start = androidx.compose.ui.geometry.Offset(x, 0f),
-                            end = androidx.compose.ui.geometry.Offset(x, size.height),
-                            strokeWidth = 1.dp.toPx()
-                        )
-                    }
-                }
-
-                if (hoveredBasalDataPoint != null) {
-                    Text(
-                        text = formatBasalRate(hoveredBasalDataPoint.rate),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .offset(x = (hoveredBasalOffset ?: 0.dp).coerceAtLeast(0.dp))
-                            .padding(top = 2.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
         }
 
         if (axisLabels.isNotEmpty()) {
@@ -1993,48 +1379,6 @@ fun VicoCgmChart(
             }
         }
 
-        // Mode legend if modes are present
-        if (modeEvents.isNotEmpty()) {
-            Spacer(Modifier.height(Spacing.ExtraSmall))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val hasSleep = modeEvents.any { it.mode == TherapyMode.SLEEP }
-                val hasExercise = modeEvents.any { it.mode == TherapyMode.EXERCISE }
-
-                if (hasSleep) {
-                    Surface(
-                        modifier = Modifier.width(16.dp).height(8.dp),
-                        color = ModeColors.SleepBand,
-                        shape = RoundedCornerShape(2.dp)
-                    ) {}
-                    Spacer(Modifier.width(Spacing.ExtraSmall))
-                    Text(
-                        stringResource(R.string.cgm_sleep),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (hasSleep && hasExercise) {
-                    Spacer(Modifier.width(Spacing.Medium))
-                }
-                if (hasExercise) {
-                    Surface(
-                        modifier = Modifier.width(16.dp).height(8.dp),
-                        color = ModeColors.ExerciseBand,
-                        shape = RoundedCornerShape(2.dp)
-                    ) {}
-                    Spacer(Modifier.width(Spacing.ExtraSmall))
-                    Text(
-                        stringResource(R.string.cgm_exercise),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -2174,7 +1518,7 @@ fun VicoCgmChartCard(
     val prefs = remember(context) { Prefs(context) }
     var selectedTimeRange by remember {
         mutableStateOf(
-            prefs.dashboardChartTimeRange()?.toTimeRangeOrNull() ?: TimeRange.SIX_HOURS
+            prefs.dashboardChartTimeRangeV2()?.toTimeRangeOrNull() ?: TimeRange.DEFAULT
         )
     }
 
@@ -2206,7 +1550,7 @@ fun VicoCgmChartCard(
                     selectedRange = selectedTimeRange,
                     onRangeSelected = {
                         selectedTimeRange = it
-                        prefs.setDashboardChartTimeRange(it.name)
+                        prefs.setDashboardChartTimeRangeV2(it.name)
                     }
                 )
             }

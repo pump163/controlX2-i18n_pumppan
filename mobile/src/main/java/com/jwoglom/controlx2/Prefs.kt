@@ -274,12 +274,20 @@ class Prefs(val context: Context) {
     /**
      * Time range selected for the dashboard CGM/basal chart.
      */
+    /**
+     * 旧版时间窗记忆 key。已作废：旧用户升级后不迁移旧选择，首次进入回落默认 3h。
+     * 保留方法仅为可读旧值排查，新读写一律走 [dashboardChartTimeRangeV2]。
+     */
     fun dashboardChartTimeRange(): String? {
         return prefs().getString("dashboard-chart-time-range", null)
     }
 
-    fun setDashboardChartTimeRange(timeRange: String) {
-        prefs().edit().putString("dashboard-chart-time-range", timeRange).commit()
+    fun dashboardChartTimeRangeV2(): String? {
+        return prefs().getString("dashboard-chart-time-range-v2", null)
+    }
+
+    fun setDashboardChartTimeRangeV2(timeRange: String) {
+        prefs().edit().putString("dashboard-chart-time-range-v2", timeRange).commit()
     }
 
     /**

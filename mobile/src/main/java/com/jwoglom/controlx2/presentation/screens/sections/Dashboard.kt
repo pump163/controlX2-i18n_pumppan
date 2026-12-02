@@ -39,6 +39,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.navigation.NavHostController
+import com.jwoglom.controlx2.presentation.navigation.Screen
 import com.jwoglom.pumpx2.pump.PumpState
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.builders.ControlIQInfoRequestBuilder
@@ -291,7 +292,8 @@ fun Dashboard(
                         // value/label cluster so changing digits do not shift the label.
                         TherapyMetricsCardFromDataStore(
                             historyLogViewModel = historyLogViewModel,
-                            modifier = Modifier.weight(1.1f).fillMaxHeight()
+                            modifier = Modifier.weight(1.1f).fillMaxHeight(),
+                            onClick = { navController?.navigate(Screen.TimeInRange.route) }
                         )
                     }
                 }

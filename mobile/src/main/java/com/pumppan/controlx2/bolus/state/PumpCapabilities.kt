@@ -106,6 +106,16 @@ data class PumpCapabilityProfile(
     val endingPageDismissMs: Long = 15_000L,
     /** 百分比快捷项默认值（仅作为 Prefs 的首次默认，之后以用户编辑为准）。 */
     val extendedPercentPresets: List<Int> = listOf(0, 50, 75),
+    /**
+     * CGM 趋势图：相邻两个有效读数间隔超过该分钟数时断开连线、只画散点，
+     * 不把稀疏点拉成误导性平线。默认 10 分钟（2× 正常 5 分钟采样）。
+     */
+    val cgmChartScatterGapLimitMinutes: Int = 10,
+    /**
+     * CGM 趋势图：严重低血糖阈值（mg/dL）。≤ 该值的读数后续可强制红色呈现；
+     * 本轮仅落可配置读取，不接视觉着色。默认 55 mg/dL。
+     */
+    val cgmChartSevereLowThresholdMgdl: Int = 55,
     /** 向导（大剂量计算器）的阈值与上报开关；配置缺失时用 [WizardConfig.Default]。 */
     val wizard: WizardConfig = WizardConfig.Default,
 ) {    fun maxExtendedSeconds(ciqEnabled: Boolean?): Int =
@@ -239,6 +249,7 @@ object PumpCapabilities {
         val timing = obj.optJSONObject("timing")
         val notifications = obj.optJSONObject("notifications")
         val wizard = obj.optJSONObject("wizard")
+        val cgmChart = obj.optJSONObject("cgmChart")
 
         return PumpCapabilityProfile(
             modelKey = key,
@@ -359,6 +370,12 @@ object PumpCapabilities {
             extendedPercentPresets = readIntList(
                 ui, "extendedPercentPresets", base.extendedPercentPresets,
             ),
+            cgmChartScatterGapLimitMinutes = cgmChart
+                ?.optInt("scatterGapLimitMinutes", base.cgmChartScatterGapLimitMinutes)
+                ?: base.cgmChartScatterGapLimitMinutes,
+            cgmChartSevereLowThresholdMgdl = cgmChart
+                ?.optInt("severeLowThresholdMgdl", base.cgmChartSevereLowThresholdMgdl)
+                ?: base.cgmChartSevereLowThresholdMgdl,
             wizard = parseWizard(wizard, base.wizard),
         )
     }
