@@ -1,151 +1,115 @@
-# ControlX2
+# ControlX2 (pumppan customized build)
 
-Android app for phones and Wear OS watches which controls a Tandem t:slim X2 or Mobi pump with [PumpX2](https://github.com/jwoglom/pumpx2). 
+An Android client for Tandem t:slim X2 / Mobi insulin pumps, with a phone app and a Wear OS watch app; built on top of the upstream [ControlX2](https://github.com/jwoglom/controlX2) with Simplified Chinese localization and personal modifications.
 
-> **Warning**\
-> **This application is for EXPERIMENTAL USE ONLY and can be used to MODIFY ACTIVE INSULIN DELIVERY ON YOUR INSULIN PUMP.**\
-> There is NO WARRANTY IMPLIED OR EXPRESSED DUE TO USE OF THIS SOFTWARE.\
-> YOU ASSUME ALL RISK FOR ANY MALFUNCTIONS, BUGS, OR INSULIN DELIVERY ACTIONS.\
-> \
-> It is NOT AFFILIATED WITH OR SUPPORTED by Tandem, Dexcom, or any other manufacturer.\
-> **It has not been officially approved for use and is provided as a RESEARCH TOOL ONLY.**
+> **⚠️ Experimental use warning**
+> This app is for experimental and research use only and can affect insulin currently being delivered by your pump. No warranty, express or implied, is provided; you assume all risk for any malfunctions, defects, or insulin delivery actions. This app is not affiliated with or supported by Tandem, Dexcom, or any other manufacturer, has not been officially approved, and cannot replace the manufacturer's official app or medical advice.
 
-<div>
-<img src="https://user-images.githubusercontent.com/192620/213893870-9a3954db-7482-458f-955a-16e2f13a99d1.png" alt="Bolus from phone" title="Bolus from phone" width=300 />
-<img src="https://user-images.githubusercontent.com/192620/213893894-a2e63958-3934-47cc-86f2-6eaa6d1212c9.png" alt="Bolus delivery from phone" title="Bolus delivery from phone" width=300 />
-</div>
+---
 
-<div>
-<img src="https://user-images.githubusercontent.com/192620/213893946-4aba8e56-cfa5-4166-9e7b-2cd570bd6e2a.png" alt="Bolus from watch" title="Bolus from watch" height=300 />
-<img src="https://user-images.githubusercontent.com/192620/206879740-0f0b2a03-8b9d-4c63-b806-a19b23c44675.png" alt="Bolus delivery from watch" title="Bolus delivery from watch" height=300 />
-</div>
+## Project baseline
 
-**Supported features:**
+| Item | Details |
+| --- | --- |
+| Upstream project | jwoglom/controlX2 (forked from its `dev` branch) |
+| Protocol library | PumpX2 1.9.3 (`pumpx2-android` / `pumpx2-messages` / `pumpx2-shared`) |
+| Platform | Android phone + Wear OS watch (Kotlin, Jetpack Compose) |
+| Modules | `mobile` (phone), `wear` (watch), `shared` (common utilities / serializers), `pumpcomm` (pump communication link), `clientcomm` (inter-device messaging), `db` (local history database) |
+| Languages | Simplified Chinese, English (bilingual) |
+| Package name | `com.jwoglom.controlx2` |
 
-* Viewing pump status information (IOB, cartridge amount, battery, basal rate) 
-* Viewing connected CGM information (current reading, arrow trend, sensor and transmitter status)
-* Delivering a bolus (with units, carbs, and BG amounts) from wearable
-* Delivering a bolus (with units, carbs, and BG amounts) from phone
-* Accepting/rejecting insulin corrections 
-* Bolus calculator (to compute units based on entered carbs and BG)
-* Bolus cancellation
-* Temp Basal and Profile settings (Tandem Mobi only)
+---
 
-**Work in progress features:**
+## Feature overview
 
-* CGM history graph
-* Watch face complications
-* App background service stability
-* Mobile UI
+### Redesigned bolus
 
-**Planned features:**
+- **Standard bolus**: immediate delivery; the dose upper limit is validated against pump-side safety limits through a single source of truth.
+- **Bolus wizard (calculator)**: computes a suggested dose from carbs, glucose / SGV, IOB / COB, and pump configuration.
+- **Scheduled bolus**: chained multi-dose scheduled delivery, with per-dose due reminders and notifications.
+- **Preset bolus**: standard and scheduled doses can be saved as presets for quick recall.
+- Bolus cancellation is supported; dose confirmation and safety validation are constrained to pump-side limits.
 
-* Watch tile
-* Send pump alerts/alarms as notifications
-* Upload data to Nightscout
+### CGM and glucose
 
+- CGM glucose curve (with high / low glucose alert lines, time-range switching, and a full-screen view).
+- Dexcom G7 / G6 session status, start / stop, and session code entry.
+- Dedicated CGM calibration entry; history logs are back-filled through the local database and overlaid on the chart.
 
-<table border=0><tr valign=top>
-<td>
-<a href="https://www.youtube.com/watch?v=FybrFaLCs9Y">
-<b>Demo video from phone:</b>
-<br />
-<img src="https://img.youtube.com/vi/FybrFaLCs9Y/0.jpg" width=300 alt="PumpX2 Alpha for Android - December 2022" title="PumpX2 Alpha for Android - December 2022" />
-</a>
-</td>
-<td>
-<a href="https://www.youtube.com/watch?v=jUUlqxDBQdQ">
-<b>Demo video from watch:</b>
-<br />
-<img src="https://img.youtube.com/vi/jUUlqxDBQdQ/0.jpg" width=300 alt="PumpX2 Alpha for Wear OS - December 2022" title="PumpX2 Alpha for Wear OS - December 2022" />
-</a>
-</td>
-</tr></table>
+### Notifications and history feed
 
-### Phone Screenshots
-<div>
-<img src="https://user-images.githubusercontent.com/192620/213893772-d1fcd8e7-7e7f-41d3-ad47-3e856dfdeb93.png" alt="App home screen" title="App home screen" height=450 />
-<img src="https://user-images.githubusercontent.com/192620/213893867-2e08401f-ca06-4cdc-8a32-9ac2a0cc1d3b.png" alt="Bolus window" title="Bolus window" height=450 />
-<img src="https://user-images.githubusercontent.com/192620/213893870-9a3954db-7482-458f-955a-16e2f13a99d1.png" alt="Bolus correction" title="Bolus correction" height=450 />
-<img src="https://user-images.githubusercontent.com/192620/213893894-a2e63958-3934-47cc-86f2-6eaa6d1212c9.png" alt="Bolus delivery" title="Bolus delivery" height=450 />
-<img src="https://user-images.githubusercontent.com/192620/213893904-13b715cf-2bfa-46fb-b527-b641a4691ffa.png" alt="Bolus notification" title="Bolus notification" height=450 />
-<img src="https://user-images.githubusercontent.com/192620/213893911-fac52b14-50f3-40ab-96ea-aacd9fedd63f.png" alt="Bolus cancellation" title="Bolus cancellation" height=450 />
-<img src="https://user-images.githubusercontent.com/192620/213893923-152b07c7-3de3-45c0-b9d5-0c0d83a8af8b.png" alt="Bolus cancelled" title="Bolus cancelled" height=450 />
-</div>
+- Notification page bug fixes; added the X2 pump bolus delivery feed.
+- Notifications are tiered by purpose: persistent status notification, clinical alerts, scheduled reminders, dose confirmation, and post-event reminders.
 
-### Wear OS Screenshots
+### Pump status and control
 
-![App home screen](https://user-images.githubusercontent.com/192620/206879718-91b90287-dbad-4a9d-9905-a43144025a0c.png)
-![Selecting bolus units](https://user-images.githubusercontent.com/192620/206879726-5c13adad-0c05-4786-8e1a-b4bd63faae7f.png)
-![Selecting bolus carbs](https://user-images.githubusercontent.com/192620/206879731-cc83616b-d4f2-4f06-97ae-0577ebe30d94.png)
-![Delivering a bolus](https://user-images.githubusercontent.com/192620/206879740-0f0b2a03-8b9d-4c63-b806-a19b23c44675.png)
-![Delivering a bolus](https://user-images.githubusercontent.com/192620/206879749-5b6f6e32-2573-4f7d-acb4-b18448a5d880.png)
-![Delivering a bolus](https://user-images.githubusercontent.com/192620/206879759-6ec60327-8d6a-45ae-9f94-4900dbbbc6cd.png)
+- View connection status, battery, cartridge remaining, IOB, basal rate, current mode, and Control-IQ status.
+- Connection / pairing / status-read link bug fixes, with optimizations for the t:slim X2.
+- **Capability gating**: on X2, everything is read-only except bolus and one CGM calibration path. Control items such as temp basal, profiles, suspend / resume, and mode switching are gated open only for the Mobi model and have not been verified on a real device here.
 
+### Query and link layer
 
-## Setup
+- Query logic moved to **event-driven with polling fallback**; query cadence and policy are configured via external JSON, with code-level defaults as a fallback.
+- Bluetooth connection logic was corrected based on packet captures; the data link, reconnection, and throttling strategies were optimized.
 
-### Installing APK via GitHub Releases
+### UI and settings
 
-**This is the recommended installation option.**
+- Standard i18n localization (currently Simplified Chinese and English only).
+- Some home-screen cards can be hidden / shown from the settings page.
+- Settings and the overall UI have been cleaned up and optimized.
 
-1. On the right-hand side of the GitHub page for ControlX2, select ["Releases"](https://github.com/jwoglom/controlX2/releases)
-2. Under the most recent release, download the `mobile-release.apk` file for the phone application, and optional `wear-release.apk` file for the Wear OS application.
-3. Install the APK file on your device(s).
+---
 
-### Installing APK via GitHub Actions
+## Verification scope and known limitations
 
-1. [Open this link to view the most recent GitHub Actions runs to the `main` branch.](https://github.com/jwoglom/controlX2/actions?query=branch%3Amain)
-2. Select the most recent entry from the list.
-3. Download the `mobile-release.apk` file for the phone application, and optional `wear-release.apk` file for the Wear OS application.
-<img width="400" alt="image" src="https://user-images.githubusercontent.com/192620/213935162-84dc8b92-4131-497c-8c0b-bdd6a08df8f0.png">
-4. Install the APK file on your device(s).
+- **Real device**: only one t:slim X2 pump; most features have been run through on that real device.
+- **Unverified models**: no Tandem Mobi real device and no Wear OS watch real device; related features were verified only in the emulator.
+- **Environment**: access to Google and other services is restricted in mainland China; there is no communication channel or external user feedback.
+- Features not confirmed on a real device are based on emulator results; verify the actual pump behavior before use.
 
-### Building from source
-Clone the repo, open in Android Studio, and build the module for:
+---
 
-* `mobile` - Android phone application
-* `wear` - Android Wear OS application
+## Not yet implemented / planned
 
-Enable ADB debugging on your phone or watch and then select "Run" using the correct module:
-<img width="350" alt="Screenshot of Android Studio" src="https://user-images.githubusercontent.com/192620/213927714-8338cda1-0b36-4023-9f21-8b84cf8fc7a5.png">
+- **TIR (Time in Range)**: currently an empty placeholder only; multi-day summaries, AGP, GRI, LBGI, and other core features are not implemented yet.
+- **CGM chart**: some history-graph capabilities planned upstream are not yet completed; planned to be finished together with the TIR work.
+- **UI polish**: continue refining the UI, especially the watch and Mobi sides that cannot be verified on real hardware.
+- Others to be added later.
 
-### Building with local PumpX2
-Clone the PumpX2 repository and publish it to the local Maven repository. You can do this with:
+---
+
+## Building from source
+
+Run from the repository root (requires Android Studio / Android SDK and JDK 17+):
 
 ```bash
-$ git clone https://github.com/jwoglom/pumpx2
-$ cd pumpx2
-$ ./gradlew build
-$ ./gradlew publishToMavenLocal 
+# Phone release
+./gradlew :mobile:assembleRelease
+
+# Watch release
+./gradlew :wear:assembleRelease
+
+# JVM unit tests
+./gradlew testDebugUnitTest
 ```
 
-The PumpX2 library files will be published to `$HOME/.m2/repository/com/jwoglom/pumpx2/`.
+The outputs are the phone and watch release APKs respectively. The in-repo debug signing key is used by default, matching the signing configuration of the installed builds.
 
-Then, set the `use_local_pumpx2` Gradle property `true` in either your command-line execution with `./gradlew build -Duse_local_pumpx2=true`,
-or edit your `local.properties` file for it to be reflected in Android Studio.
+---
 
-If the PumpX2 libraries are rebuilt, either bump the version number in both PumpX2 and ControlX2's gradle
-configurations or run `./gradlew build --refresh-dependencies` in ControlX2. Otherwise, if the version
-number was not bumped, rebuilding ControlX2 may still use a cached version of the old code from that version.
+## Disclaimer
 
-## Roborazzi snapshot baselines
+This app is an independent third-party client with no affiliation or cooperation with insulin pump or CGM manufacturers. All dose, basal, and mode operations can directly affect insulin delivery in the body; use it only with diabetes-management knowledge and medical guidance. The app does not provide medical advice and does not replace a doctor's orders, the manufacturer's official app, or proper clinical care. In case of hypoglycemia, hyperglycemia, or delivery abnormalities, defer to the pump and medical personnel.
 
-Snapshot tests for both modules use Roborazzi and write golden images to stable, versioned paths:
+---
 
-* `mobile/src/test/snapshots/roborazzi/ComposePreviewSnapshotTests/*.png`
-* `wear/src/test/snapshots/roborazzi/ComposePreviewSnapshotTests/*.png`
+## Acknowledgements
 
-Record snapshots with:
+- Thanks to jwoglom, developer of PumpX2 and ControlX2 — I don't know why you stopped; wish you health and happiness.
+- Thanks to the various AI large language models: the author has no programming background and completed this work relying on AI tools; it still feels incredible to me.
 
-```bash
-./gradlew :mobile:recordRoborazziDebug :wear:recordRoborazziDebug
-```
+---
 
-When UI changes are intentional, update baselines in the same PR:
+## Screenshots
 
-1. Re-run the record tasks.
-2. Review changed snapshot PNG files.
-3. Commit updated baselines together with the UI/code changes.
-
-Roborazzi diff/actual report artifacts should remain untracked; `.gitignore` is configured for that.
+> To be added (phone / watch UI screenshots).
