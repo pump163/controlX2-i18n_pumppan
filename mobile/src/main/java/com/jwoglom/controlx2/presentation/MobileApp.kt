@@ -18,6 +18,7 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetRes
 import com.jwoglom.controlx2.presentation.navigation.Screen
 import com.jwoglom.controlx2.presentation.navigation.SheetLaunchRequest
 import com.jwoglom.controlx2.presentation.screens.AppSetup
+import com.jwoglom.controlx2.presentation.screens.CgmChartFullScreen
 import com.jwoglom.controlx2.presentation.screens.FirstLaunch
 import com.jwoglom.controlx2.presentation.screens.Landing
 import com.jwoglom.controlx2.presentation.screens.LandingSection
@@ -76,6 +77,13 @@ fun MobileApp(
             composable(Screen.TimeInRange.route) {
                 TimeInRangeScreen(
                     navController = navController,
+                )
+            }
+
+            composable(Screen.CgmChartFull.route) {
+                CgmChartFullScreen(
+                    navController = navController,
+                    historyLogViewModel = historyLogViewModel,
                 )
             }
 

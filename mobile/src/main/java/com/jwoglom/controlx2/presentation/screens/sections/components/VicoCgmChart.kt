@@ -24,13 +24,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1477,13 +1480,14 @@ private fun LegendItem(
 fun ChartTimeRangeSelector(
     selectedRange: TimeRange,
     onRangeSelected: (TimeRange) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    ranges: List<TimeRange> = TimeRange.values().toList()
 ) {
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(Spacing.ExtraSmall)
     ) {
-        TimeRange.values().forEach { range ->
+        ranges.forEach { range ->
             FilterChip(
                 modifier = Modifier.height(28.dp),
                 selected = range == selectedRange,
@@ -1512,7 +1516,8 @@ fun ChartTimeRangeSelector(
 fun VicoCgmChartCard(
     historyLogViewModel: HistoryLogViewModel?,
     modifier: Modifier = Modifier,
-    previewData: ChartPreviewData? = null
+    previewData: ChartPreviewData? = null,
+    onEnterFullScreen: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { Prefs(context) }
@@ -1553,6 +1558,18 @@ fun VicoCgmChartCard(
                         prefs.setDashboardChartTimeRangeV2(it.name)
                     }
                 )
+                if (onEnterFullScreen != null) {
+                    IconButton(
+                        onClick = onEnterFullScreen,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.Fullscreen,
+                            contentDescription = stringResource(R.string.cgm_fullscreen_open),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(Spacing.Medium))

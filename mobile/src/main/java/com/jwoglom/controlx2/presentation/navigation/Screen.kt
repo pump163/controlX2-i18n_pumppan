@@ -8,5 +8,6 @@ sealed class Screen(
     object AppSetup : Screen("AppSetup")
     object Landing : Screen("Landing")
     object TimeInRange : Screen("TimeInRange")
+    object CgmChartFull : Screen("CgmChartFull")
     object SettingsSelfCheck : Screen("SettingsSelfCheck")
 }

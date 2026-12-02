@@ -1129,6 +1129,11 @@
     <string name="cgm_reading_high">HIGH</string>
     <string name="tir_placeholder_title">Time in Range</string>
     <string name="tir_placeholder_body">Time-in-range history and trends are not available yet.</string>
+    <string name="cgm_fullscreen_open">Open fullscreen chart</string>
+    <string name="cgm_fullscreen_exit">Exit fullscreen chart</string>
+    <string name="cgm_tir_report">Time in Range</string>
+    <string name="cgm_calendar_select_title">Select date</string>
+    <string name="cgm_calendar_confirm">OK</string>
     <string name="app_with_pump_x2">&quot;with PumpX2 &quot;</string>
     <string name="app_build">&quot;Build: &quot;</string>
     <string name="app_build_time">&quot;Build time: &quot;</string>

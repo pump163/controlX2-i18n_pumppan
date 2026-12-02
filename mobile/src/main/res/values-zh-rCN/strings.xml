@@ -1126,6 +1126,11 @@
     <string name="cgm_reading_high">高</string>
     <string name="tir_placeholder_title">达标时间</string>
     <string name="tir_placeholder_body">达标时间的历史记录与趋势暂未提供。</string>
+    <string name="cgm_fullscreen_open">打开全屏图表</string>
+    <string name="cgm_fullscreen_exit">退出全屏图表</string>
+    <string name="cgm_tir_report">达标时间</string>
+    <string name="cgm_calendar_select_title">选择日期</string>
+    <string name="cgm_calendar_confirm">确定</string>
     <string name="app_with_pump_x2">&quot;基于 PumpX2 &quot;</string>
     <string name="app_build">构建版本：</string>
     <string name="app_build_time">构建时间：</string>

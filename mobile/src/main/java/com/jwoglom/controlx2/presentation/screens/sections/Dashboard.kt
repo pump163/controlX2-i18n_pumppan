@@ -303,7 +303,10 @@ fun Dashboard(
                 if (FeatureFlag.cgmChartVisibleState.value) {
                     item {
                         VicoCgmChartCard(
-                            historyLogViewModel = historyLogViewModel
+                            historyLogViewModel = historyLogViewModel,
+                            onEnterFullScreen = {
+                                navController?.navigate(Screen.CgmChartFull.route)
+                            }
                         )
                     }
                 }
