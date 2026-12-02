@@ -159,6 +159,11 @@ This document summarizes the structure, design, and common workflows inside the 
 - Connection sharing (`Prefs.connectionSharingEnabled()`) toggles whether the service enables PumpX2 features that coexist with the official t:connect app. Preserve this behaviour when altering pairing/connection flows.
 - Many screens abort their refresh loops if `Prefs.serviceEnabled()` is false—keep this guard in mind when adding new polling coroutines to avoid busy loops when the service is stopped.
 
+## Push & PR policy
+- Daily commits and pushes go only to the Gitee remote `i18n-origin` (branch `pumppan`); this local checkout has no GitHub remote configured.
+- Never open, submit, merge, or close a pull request against the upstream `jwoglom` repos on your own. Existing upstream PRs stay as-is unless the user explicitly asks.
+- If a push to the GitHub fork (`pump163/controlX2`) is ever needed, it is done manually by the user (browser or an explicitly confirmed manual command). The agent must not push to GitHub or open a PR through the MCP connector. See `docs/github-push-pumppan.md` for the manual snapshot procedure.
+
 ## Additional development tips
 - LiveData observers in `DataStore` log aggressively. When adding new fields, follow the same pattern (initialize `MutableLiveData`, optionally seed a default, and add `observeForever` logging if useful).
 - When creating new pump commands, prefer using PumpX2 request builders (`CurrentBatteryRequestBuilder`, etc.) to ensure correct opcode/cargo formatting.

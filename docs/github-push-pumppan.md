@@ -2,6 +2,12 @@
 
 > 本文件只在本机磁盘，被 GitHub 排除配置挡在仓库外；Gitee 侧不受影响。
 
+## 约定（硬约束）
+
+- **日常只推 Gitee**：`git push i18n-origin pumppan`；本机 git 不配置 GitHub 远程，agent 不主动推 GitHub。
+- **不开 / 不提 PR**：不向上游 `jwoglom/controlX2`、`jwoglom/pumpX2` 开 PR；既有上游 PR 维持现状，不擅自关闭、合并或改稿。
+- **GitHub 仅手动推**：确需向 fork `pump163/controlX2` 推送时，由用户本人在浏览器或经其明确确认的手动命令执行；agent / MCP 连接器不得代开 PR、不得主动推 GitHub。
+
 ## 0. 前提与边界
 
 - 工作树：`D:\Programming\controlX2-i18n_pumppan`，分支 `pumppan`（Gitee 同步脚本正在用这条分支，**不要在这里提交**）。

@@ -720,7 +720,7 @@ pumppan 分支已完成「只读表达改造 + 设置页/Debug 页重排 + 暗�
 |----|------|------|------|
 | i18n main | `D:\Programming\controlX2-i18n` | main | **i18n main 分支**：紧跟英文 `main`，基本不做改动（发行版）。超出汉化的改动必须先报备获准 |
 | i18n dev | `D:\Programming\controlX2-i18n-dev` | dev | **i18n dev 分支**：紧跟上游 `dev` 做汉化版，**基本不提新功能**；上游 bug 只记录、不在这条线提 PR |
-| pumppan | `D:\Programming\controlX2-i18n_pumppan` | pumppan | **个人订制版 / 主战场**：查 bug、改 UI、定制功能；不合入上游、不提上游 PR，只推 `i18n-origin/pumppan` |
+| pumppan | `D:\Programming\controlX2-i18n_pumppan` | pumppan | **个人订制版 / 主战场**：查 bug、改 UI、定制功能；不合入上游、**不提/不开上游 PR**；日常只推 `i18n-origin/pumppan`；GitHub fork 仅由用户手动推，agent 不主动推 GitHub、不开 PR |
 | lab assets | `D:\Programming\controlX2-i18n-lab` | assets | **汉化工具与产物**：TM、rules、tools、WORKLOG、HANDOFF，不含产品代码 |
 
 其余目录（只读/产物，全量见 lab HANDOFF §二）：`controlX2-main_dev` = 英文上游 main+dev 镜像；`controlX2-main-zh` = 硬替换老版本，已冻结；`pumpx2-main-dev` = 底层库镜像（main+dev）；`apk` = 唯一产物目录（`_dev` / `_pumppan` 后缀）。
@@ -883,7 +883,7 @@ cd D:\Programming\controlX2-i18n_pumppan
 # 构建 release 包（输出 mobile\build\outputs\apk\release\mobile-release.apk）
 .\gradlew :mobile:assembleRelease --console=plain
 
-# 推送（不带 --force）
+# 推送（不带 --force）：日常只推 Gitee；不开/不提上游 PR，GitHub 仅由用户手动推
 git push i18n-origin pumppan
 
 # 核对远端与本地
