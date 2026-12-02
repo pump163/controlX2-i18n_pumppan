@@ -69,6 +69,7 @@ import com.pumppan.controlx2.bolus.state.BolusDoseSegment
 import com.pumppan.controlx2.bolus.state.BolusLimits
 import com.pumppan.controlx2.ledger.BolusLedger
 import com.pumppan.controlx2.ledger.deliveryEvidence
+import com.pumppan.controlx2.PumppanPrefs
 import com.pumppan.controlx2.scheduled.PlanIssue
 import com.pumppan.controlx2.scheduled.ScheduledBolusChain
 import com.pumppan.controlx2.scheduled.ScheduledBolusConfig
@@ -114,6 +115,9 @@ fun ScheduledBolusTab(
     val context = LocalContext.current
     val dataStore = LocalDataStore.current
     val config = remember { ScheduledBolusConfig.load(context) }
+    // 危险开关：开 = 到点自动输注（免两次确认）；关 = 到点前需两次确认。
+    // 链在启动时按当时开关固化，这里只用于编辑页提示文案，不回溯已 arm 的旧链。
+    val autoSendEnabled = remember { PumppanPrefs.scheduledAutoSend(context) }
     val scope = rememberCoroutineScope()
     val clock = remember { DateTimeFormatter.ofPattern("HH:mm") }
 
@@ -575,7 +579,10 @@ fun ScheduledBolusTab(
         }
         item {
             Text(
-                text = stringResource(R.string.scheduled_tab_hint),
+                text = stringResource(
+                    if (autoSendEnabled) R.string.scheduled_tab_hint_auto
+                    else R.string.scheduled_tab_hint,
+                ),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
@@ -969,7 +976,12 @@ fun ScheduledBolusTab(
                         ) {
                             Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
                                 Text(
-                                    text = stringResource(R.string.scheduled_cgm_check_title),
+                                    text = stringResource(
+                                        if (snapNow.state == ScheduledBolusChain.State.ALERTING ||
+                                            snapNow.state == ScheduledBolusChain.State.WARNING
+                                        ) R.string.scheduled_cgm_check_title
+                                        else R.string.scheduled_cgm_check_title_auto
+                                    ),
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(

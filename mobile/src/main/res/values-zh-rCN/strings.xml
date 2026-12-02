@@ -1622,7 +1622,8 @@
     <string name="scheduled_row_planned_at">计划 %1$s</string>
     <string name="scheduled_row_due_at">预计 %1$s</string>
     <string name="scheduled_row_started_at">已开始 %1$s</string>
-    <string name="scheduled_tab_hint">三行一次校验。第 1 笔立即发出，第 2–3 笔到点提醒确认。</string>
+    <string name="scheduled_tab_hint">三行一次校验。第 1 笔立即发出；第 2–3 笔到点前需两次确认，逾期整链作废。</string>
+    <string name="scheduled_tab_hint_auto">三行一次校验。第 1 笔立即发出；第 2–3 笔到点自动输注，无需确认。</string>
     <string name="scheduled_mode_relative">相对时隔</string>
     <string name="scheduled_mode_absolute">绝对时刻</string>
     <string name="scheduled_field_interval">间隔（分钟）</string>
@@ -1648,6 +1649,7 @@
     <string name="scheduled_row_pending">待输注</string>
     <string name="scheduled_row_not_sent">未发出</string>
     <string name="scheduled_cgm_check_title">确认前请先查看血糖趋势</string>
+    <string name="scheduled_cgm_check_title_auto">请查看血糖趋势</string>
     <string name="scheduled_cgm_current">当前血糖：%1$s</string>
     <string name="scheduled_cgm_none">暂无近期血糖读数</string>
     <string name="scheduled_cancel_hint">执行中每输完一笔即锁定；下一笔剂量只在倒数期可改，进入提醒态后锁死。</string>

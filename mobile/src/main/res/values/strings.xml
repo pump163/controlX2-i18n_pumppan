@@ -1628,7 +1628,8 @@
     <string name="scheduled_row_planned_at">Planned %1$s</string>
     <string name="scheduled_row_due_at">Due %1$s</string>
     <string name="scheduled_row_started_at">Started %1$s</string>
-    <string name="scheduled_tab_hint">Three rows, one check. Bolus 1 sends now; 2–3 remind you when due.</string>
+    <string name="scheduled_tab_hint">Three rows, one check. Bolus 1 sends now; 2–3 require two confirmations before the due time; otherwise the chain is cancelled.</string>
+    <string name="scheduled_tab_hint_auto">Three rows, one check. Bolus 1 sends now; 2–3 deliver automatically at the scheduled time, no confirmation needed.</string>
     <string name="scheduled_mode_relative">Relative interval</string>
     <string name="scheduled_mode_absolute">Absolute time</string>
     <string name="scheduled_field_interval">Interval (min)</string>
@@ -1654,6 +1655,7 @@
     <string name="scheduled_row_pending">Pending</string>
     <string name="scheduled_row_not_sent">Not sent</string>
     <string name="scheduled_cgm_check_title">Check your glucose trend before confirming</string>
+    <string name="scheduled_cgm_check_title_auto">Check your glucose trend</string>
     <string name="scheduled_cgm_current">Current CGM: %1$s</string>
     <string name="scheduled_cgm_none">No recent CGM reading</string>
     <string name="scheduled_cancel_hint">Each delivered bolus locks immediately. The next dose is editable only during the countdown; it locks at the advance reminder.</string>

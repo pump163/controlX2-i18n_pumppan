@@ -18,9 +18,10 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +48,9 @@ import android.os.SystemClock
 import com.jwoglom.controlx2.LocalDataStore
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.R
+import com.jwoglom.controlx2.presentation.theme.CardBackground
+import com.jwoglom.controlx2.presentation.theme.Elevation
+import com.jwoglom.controlx2.presentation.theme.Spacing
 import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.controlx2.shared.util.determinePumpModel
 import com.jwoglom.pumpx2.pump.messages.Message
@@ -180,18 +184,20 @@ fun BolusV2Section(
         modifier = Modifier
             .fillMaxSize()
             .padding(innerPadding)
-            // 半屏/全屏边界：页面用主题底色，面板用半透明 surfaceVariant 叠成灰卡。
-            // 浅色模式自动变成浅灰卡，深色模式是黑底灰卡，不写死任何颜色。
+            // 页面用主题底色；卡片用首页同款白底/深色底，圆角 + 轻阴影划出边界。
             .background(MaterialTheme.colorScheme.background)
     ) {
-        Surface(
-            // 图2 的通知页流水卡同款：半透明灰卡靠明度差划出边界，随亮/暗主题自适应。
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-            shape = RoundedCornerShape(18.dp),
-            shadowElevation = if (effectiveMode == BolusPanelMode.HALF) 10.dp else 3.dp,
+        Card(
+            // 与首页卡片同款（GlucoseHeroCard / TherapyMetricsCard）：
+            // CardBackground 容器色、12dp 圆角、轻阴影；半透明 surfaceVariant 灰卡的大灰边去掉。
+            colors = CardDefaults.cardColors(containerColor = CardBackground),
+            elevation = CardDefaults.cardElevation(
+                defaultElevation = if (effectiveMode == BolusPanelMode.HALF) Elevation.Modal else Elevation.Card,
+            ),
+            shape = RoundedCornerShape(Spacing.CardCornerRadius),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(8.dp)
+                .padding(Spacing.Small)
                 .then(
                     if (effectiveMode == BolusPanelMode.HALF) {
                         Modifier
