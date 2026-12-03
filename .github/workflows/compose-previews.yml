@@ -50,6 +50,56 @@ jobs:
           use_local_pumpx2=false
           PROPS
 
+      # Cache the Robolectric framework jars across runs. Kept in sync with
+      # android.yml: the snapshot tests run Robolectric offline and expect the
+      # framework jars at ~/.robolectric/.
+      - name: Cache Robolectric jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.robolectric
+          key: robolectric-jars-${{ runner.os }}-${{ hashFiles('.github/workflows/compose-previews.yml') }}
+          restore-keys: |
+            robolectric-jars-${{ runner.os }}-
+
+      - name: Download Robolectric jars
+        # See android.yml: --fail turns HTTP errors into failures and the size
+        # assertion catches a Maven Central 200 with a tiny error body.
+        run: |
+          mkdir -p ~/.robolectric
+          # apiLevel:versionString — keep in sync with @Config(sdk=[...]) in snapshot tests.
+          versions=(
+            "26:8.0.0_r4-robolectric-r1"
+            "27:8.1.0-robolectric-4611349"
+            "28:9-robolectric-4913185-2"
+            "29:10-robolectric-5803371"
+            "30:11-robolectric-6757853"
+            "31:12-robolectric-7732740"
+            "32:12.1-robolectric-8229987"
+            "33:13-robolectric-9030017"
+            "34:14-robolectric-10818077"
+            "35:15-robolectric-13954326"
+            "36:16-robolectric-13921718"
+          )
+          for entry in "${versions[@]}"; do
+            v="${entry#*:}-i7"
+            jar=~/.robolectric/android-all-instrumented-$v.jar
+            if [ -f "$jar" ] && [ "$(stat -c%s "$jar")" -ge 50000000 ]; then
+              echo "Cached: $v ($(stat -c%s "$jar") bytes)"
+              continue
+            fi
+            echo "Downloading $v"
+            curl -L --fail --retry 5 --retry-delay 10 --retry-all-errors \
+              -o "$jar" \
+              "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/android-all-instrumented-$v.jar"
+            size=$(stat -c%s "$jar")
+            if [ "$size" -lt 50000000 ]; then
+              echo "Robolectric framework jar too small ($size bytes) — likely a Maven Central error page, not the real jar."
+              head -c 512 "$jar" || true
+              exit 1
+            fi
+            echo "  OK: $size bytes"
+          done
+
       - name: Record snapshots (push to main/dev)
         if: github.event_name == 'push'
         run: ./gradlew --stacktrace :mobile:recordRoborazziDebug :wear:recordRoborazziDebug

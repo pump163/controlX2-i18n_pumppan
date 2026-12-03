@@ -20,8 +20,20 @@ class ScheduledBolusRuntimeFirstDoseTest {
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
+    private fun at(hour: Int, minute: Int): Long {
+        // 固定一个白天钟点，避免依赖当前时钟；时刻落在当天日间，
+        // 跨天判断在 UTC 与 UTC+8 下都不会误触发。
+        return java.time.LocalDateTime.of(2026, 11, 12, hour, minute)
+            .atZone(java.time.ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+    }
+
+    private val firstAtMillis = at(12, 0)
+    private val nowMillis = at(11, 59)
+
     private fun plan(firstDose: Long) = ScheduledPlan(
-        firstAtMillis = 10_000L,
+        firstAtMillis = firstAtMillis,
         firstDoseMilliunits = firstDose,
         links = listOf(
             ScheduledBolusChain.Link(1_000L, 300_000L),
@@ -37,14 +49,14 @@ class ScheduledBolusRuntimeFirstDoseTest {
 
     @Test
     fun `dose mismatch cannot claim the first slot`() {
-        assertTrue(ScheduledBolusRuntime.arm(context, plan(50L), now = 10_000L).isEmpty())
+        assertTrue(ScheduledBolusRuntime.arm(context, plan(50L), now = nowMillis).isEmpty())
 
         // 发送器拿到 -94 的 bolusId，但本地要发的剂量不是计划首笔 → 不认领。
         assertFalse(
             ScheduledBolusRuntime.startAfterFirstSend(
                 context = context,
                 firstBolusId = 7023,
-                sentAtMillis = 10_000L,
+                sentAtMillis = firstAtMillis,
                 expectedDoseMilliunits = 500L,
             ),
         )
@@ -57,14 +69,14 @@ class ScheduledBolusRuntimeFirstDoseTest {
 
     @Test
     fun `matching dose claims the first slot before the pump can echo a start`() {
-        assertTrue(ScheduledBolusRuntime.arm(context, plan(50L), now = 10_000L).isEmpty())
+        assertTrue(ScheduledBolusRuntime.arm(context, plan(50L), now = nowMillis).isEmpty())
 
         // 模拟 sendBolus：拿到 -94 后、交出 -98 前先认领。
         assertTrue(
             ScheduledBolusRuntime.startAfterFirstSend(
                 context = context,
                 firstBolusId = 7023,
-                sentAtMillis = 10_000L,
+                sentAtMillis = firstAtMillis,
                 expectedDoseMilliunits = 50L,
             ),
         )
@@ -80,7 +92,7 @@ class ScheduledBolusRuntimeFirstDoseTest {
                 bolusId = 7023,
                 statusId = 2,
                 phase = com.pumppan.controlx2.ledger.BolusLedgerPhase.REQUESTING,
-                observedAtMillis = 12_000L,
+                observedAtMillis = firstAtMillis + 2_000L,
                 requestedMilliunits = 50L,
             ),
         )
